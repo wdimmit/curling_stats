@@ -47,7 +47,10 @@ class EndPaint:
     dark or grey on video, kept to the ring's box."""
 
     ring: tuple
-    inner_radius_m: float
+    # None fits on the outer edge alone, where the inner edge cannot be read:
+    # Coyotes paints the 4-foot too, and far off the white 8-to-4 between
+    # them is too thin to keep them apart.
+    inner_radius_m: float | None
     also: tuple = ()
     # The hog line's paint: "red", "blue", or "dark" for a grey-black line. And where
     # the centre line comes from: its "paint", or the midpoint of the two
@@ -224,8 +227,10 @@ def solve(plate, rect, paint: EndPaint, name: str = "end", end_camera: bool = Tr
     outer, inner = ring_edges(view, paint)
     below = int(outer[:, 1].max()) + 20
     hog = dark_hog_row(view, below) if paint.hog == "dark" else hog_row(view, below, paint.hog)
+    if paint.inner_radius_m is None:
+        inner = inner[:0]
     pts = np.vstack([outer, inner])
-    radii = np.r_[np.full(len(outer), C.R_12FT_M), np.full(len(inner), paint.inner_radius_m)]
+    radii = np.r_[np.full(len(outer), C.R_12FT_M), np.full(len(inner), paint.inner_radius_m or 0.0)]
     xl, xr = outer[:, 0].min(), outer[:, 0].max()
     tee0 = (outer[np.abs(outer[:, 0] - xl) < 3, 1].mean() + outer[np.abs(outer[:, 0] - xr) < 3, 1].mean()) / 2
     lat0 = (xr - xl) / (2 * C.R_12FT_M)
@@ -283,5 +288,7 @@ def _finish(view, rect, pts, radii, outer, hog, p, line, centre_rows, name, end_
     if ring > (MAX_RING_RESIDUAL_M if end_camera else MAX_RING_RESIDUAL_LONG_M):
         raise SideViewError(f"{name}: the 12-foot ring fits only to {ring * 100:.1f} cm")
     v = _view(rect, hog, t[0], t[1], line[0], line[1], t[2], end_camera)
-    return EndFit(view=v, ring_residual_m=ring, inner_residual_m=float(np.median(np.abs(r[len(outer):]))),
+    inner = r[len(outer):]
+    return EndFit(view=v, ring_residual_m=ring,
+                  inner_residual_m=float(np.median(np.abs(inner))) if len(inner) else float("nan"),
                   centre_rows=centre_rows)

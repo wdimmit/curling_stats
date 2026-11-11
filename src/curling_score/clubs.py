@@ -44,6 +44,10 @@ class Club:
     panel_layout: PanelLayout | None = None
     # The rows of the side views that are ice and not broadcast graphics.
     side_rows: tuple[int, int] | None = None
+    # The side views as fixed rects, name -> (x, y, w, h), where they are not
+    # either side of an overhead strip (Coyotes: the overheads are insets in
+    # the long cameras' corners). Overrides `side_rows`.
+    side_views: dict | None = None
     # Rows of each long camera that hold a logo painted on the ice that both
     # see, to tie the two cameras' fits together by (`logotie`): side -> rows.
     logo_rows: dict | None = None
@@ -191,7 +195,34 @@ DALLAS = Club("dallas", (
     # or read them as yellow (dfw1, dfw2).
     overhead_model="dfw1a.pt", side_model="dfw2b.pt")
 
-CLUBS = {c.name: c for c in (GRANITE, CINCINNATI, SWIFT_CURRENT, ARDSLEY, MARTENSVILLE, DALLAS)}
+# Coyotes Curling Club's stream (Tempe, 1920x1080): two long cameras side by
+# side, full height, each looking from behind the thrower at the house shown
+# in the overhead inset in its own lower corner -- the left camera at the left
+# inset's house, which is "top" here. A sponsor tile sits between the insets.
+# The overheads are fisheye and show the house and ~1.5 m in front of the
+# 12-foot, both front at the top. The house is Arizona's flag: the 12-to-8 band
+# red and yellow rays over its front two thirds and blue behind, the 8-to-4
+# white, and an orange star with rays inside the 4-foot -- no 4-foot circle to
+# check by. Hog lines are dark; the centre line is painted red. The long
+# cameras' views stop at row 549, where the insets begin.
+_COYOTES_YELLOW = ((15, 80, 80), (35, 255, 255))
+_COYOTES_BLUE = ((100, 30, 30), (150, 255, 255))
+_COYOTES_HOUSE = HousePaint(twelve_ft=RED_HSV + (_COYOTES_YELLOW, _COYOTES_BLUE))
+# As the long cameras see it: the rays paler, and the blue a grey-violet
+# (H 110-135, S 7-57, V 108-148 against ice at S <10, V 165-190).
+_COYOTES_FAR = ((0, 35, 60), (35, 255, 255)), ((165, 35, 60), (179, 255, 255)), ((100, 7, 50), (150, 255, 148))
+COYOTES = Club("coyotes", (
+    ("top", Panel("top", _COYOTES_HOUSE)),
+    ("bottom", Panel("top", _COYOTES_HOUSE)),
+), long_cameras={
+    house: (side, EndPaint(ring=_COYOTES_FAR, inner_radius_m=None, hog="dark"))
+    for house, side in (("top", "left"), ("bottom", "right"))
+}, panel_layout=PanelLayout(top=(0, 560, 375, 520), bottom=(1527, 562, 393, 518)),
+    side_views={"left": (0, 336, 955, 213), "right": (965, 330, 955, 219)},
+    far_hog_from_long=True, guards_from_long_m=3.3,
+    channel_ids=("UC9UxStfKtgUd60o0mkmxlpw",))
+
+CLUBS = {c.name: c for c in (GRANITE, CINCINNATI, SWIFT_CURRENT, ARDSLEY, MARTENSVILLE, DALLAS, COYOTES)}
 
 
 def for_channel(channel_id) -> Club:
