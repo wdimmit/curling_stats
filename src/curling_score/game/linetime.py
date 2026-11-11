@@ -440,8 +440,11 @@ def find_path(model, video, view, color, t_hog, t_rest, fit, *, decode, detect):
     colors = (color, other_color(color))
     far = detect(model, frames, times, int(view.tee_row) - 80, PATH_SPLIT_ROW + 20, colors,
                  imgsz=800, conf=PATH_CONF)
-    near_boxes = detect(model, frames, times, PATH_SPLIT_ROW - 20, view.rect[3], colors,
-                        imgsz=416, conf=PATH_CONF)
+    # A view that stops above the split (Coyotes': its insets start at row
+    # 549) has no near part; the far read covers all of it.
+    near_boxes = (detect(model, frames, times, PATH_SPLIT_ROW - 20, view.rect[3], colors,
+                         imgsz=416, conf=PATH_CONF)
+                  if view.rect[3] > PATH_SPLIT_ROW - 20 else [[[] for _ in frames] for _ in colors])
     rec = fp_record.active()
     with (rec.side_view(view) if rec is not None else nullcontext()):
         per, other = (path_points([a + b for a, b in zip(f, n)], times, view)
