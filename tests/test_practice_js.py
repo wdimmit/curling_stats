@@ -270,3 +270,15 @@ def test_practice_shots_has_a_route_and_a_link():
     page = (SITE / "PracticeShots.jsx").read_text()
     for api in ("/api/me/practice/throws", "/practice/throws/", "curlchart:practice-off"):
         assert api in page, api
+
+
+def test_a_throw_with_no_clip_keeps_its_row_whole_on_a_wide_screen():
+    # The site's bare `.actions` is a flex box. In a table that makes the
+    # actions cell a box of its own height rather than a cell of the row, so
+    # an empty one (a throw with no clip) drew its rule across the middle of
+    # the row (seen at 1280 px). Wider than a phone, it is a table cell again;
+    # a phone lays every row out as a card instead (the 640 px block).
+    css = (SITE.parents[1] / "src/curling_score/service/static/site.css").read_text()
+    assert ".actions { display:flex;" in css
+    wide = "@media (min-width: 641px) {\n  #shots.practice-shots table.rocks td.actions { display:table-cell; }"
+    assert wide in css

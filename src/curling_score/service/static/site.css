@@ -650,6 +650,12 @@ body[data-page="shots"] main { max-width:980px; }
               font-variant-numeric:tabular-nums; }
 .spread-set b { margin-right:3px; color:var(--set-ink); font:700 12px var(--display);
                 text-transform:uppercase; letter-spacing:.06em; }
+/* The bare `.actions` above is a flex box, which in a table is a box of its
+   own height, not a cell of the row: a throw with no clip left an empty one
+   drawing its rule across the middle of the row. Here it is a cell again. */
+@media (min-width: 641px) {
+  #shots.practice-shots table.rocks td.actions { display:table-cell; }
+}
 @media (max-width: 640px) {
   /* My shots' rows above, less what they make room for: the throw takes the
      whole first line (no star beside it), and a throw with no clip has no
