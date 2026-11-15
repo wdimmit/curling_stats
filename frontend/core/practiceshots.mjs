@@ -84,7 +84,8 @@ function acrossWords(v, sides) {
   return Math.abs(v) <= ON_M ? "On the broom" : `${whole(v)}" ${sideWord(v, sides)}`;
 }
 
-/* The middle half of a spread: 'half 4"–9" wide' within one side, else
+/* The middle half of a spread: 'half 4"–9" wide' within one side ('half 4"
+ * wide' when both ends round to one figure), else
  * 'half 3" narrow to 5" wide', an end at the broom reading "the broom". */
 export function halfWords(sp, sides) {
   if (!sp) return DASH;
@@ -93,10 +94,24 @@ export function halfWords(sp, sides) {
   const { lo, hi } = sp;
   if (!near(lo) && !near(hi) && (lo > 0) === (hi > 0)) {
     const [a, b] = [lo, hi].sort((x, y) => Math.abs(x) - Math.abs(y));
+    if (whole(a) === whole(b)) return `half ${whole(a)}" ${sideWord(hi, sides)}`;
     return `half ${whole(a)}"–${whole(b)}" ${sideWord(hi, sides)}`;
   }
   if (near(lo) && near(hi)) return "half on the broom";
   return `half ${end(lo)} to ${end(hi)}`;
+}
+
+/* The listed sessions whose rows need the time of day beside the day: those
+ * that share their local day with another listed session, since a row's
+ * number restarts in each session. Returns their ids. */
+export function sessionsNeedingTime(sessions) {
+  const day = s => {
+    const d = new Date(s.started_at);
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  };
+  const count = new Map();
+  for (const s of sessions ?? []) count.set(day(s), (count.get(day(s)) ?? 0) + 1);
+  return (sessions ?? []).filter(s => count.get(day(s)) > 1).map(s => s.id);
 }
 
 /* The summary strip's words for one group. */

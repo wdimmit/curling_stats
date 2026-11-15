@@ -68,11 +68,18 @@ def test_report_clips(w):
     assert me("t_180.0").json() == {"url": "memory://" + clip_key(run.video_id, run.id, "t_180.0")}
     assert me("t_120.0").status_code == 404                         # no clip yet
     assert me("..%2Fpractice.json").status_code == 404
+    assert me("t_180.0.mp4").status_code == 404                     # reaches the handler, not a throw id
     assert me("t_180.0", who=ALEX).status_code == 404               # not Alex's session
     assert theirs("t_180.0").status_code == 404
     team(w)
     w["repo"].update_user("uid-sarah", share_shots=True)
     assert theirs("t_180.0").status_code == 200
+    w["repo"].update_user("uid-sarah", share_shots=False)
+    assert theirs("t_180.0").status_code == 404                     # the owner switched sharing off
+    w["repo"].update_user("uid-sarah", share_shots=True)
+    assert theirs("t_180.0").status_code == 200
+    w["repo"].remove_member("t_1", "uid-alex")
+    assert theirs("t_180.0").status_code == 404                     # the teammate left the team
     w["client"].patch(f"/api/practice/sessions/{sid}/throws/t_180.0", headers=SARAH,
                       json={"hidden": True})
     assert me("t_180.0").status_code == 404                         # "Not my throw"

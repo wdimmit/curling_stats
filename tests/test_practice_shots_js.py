@@ -67,6 +67,25 @@ def test_half_words_across_the_broom():
     assert js(f"P.halfWords({{median: 0, lo: {2.5 * IN}, hi: {6 * IN}}}, 'hand')") == 'half 3"–6" right'
 
 
+def test_half_words_when_both_ends_read_the_same():
+    # a one-throw panel: lo == hi, one figure rather than '4"–4"'
+    assert js(f"P.halfWords({{median: 0, lo: {4 * IN}, hi: {4 * IN}}}, 'hand')") == 'half 4" right'
+    assert js(f"P.halfWords({{median: 0, lo: {-4 * IN}, hi: {-4.2 * IN}}}, 'turn')") == 'half 4" narrow'
+    assert js(f"P.halfWords({{median: 0, lo: {4 * IN}, hi: {4.4 * IN}}}, 'turn')") == 'half 4" wide'
+    assert js(f"P.halfWords({{median: 0, lo: {4 * IN}, hi: {5 * IN}}}, 'turn')") == 'half 4"–5" wide'
+    assert js(f"P.halfWords({{median: 0, lo: 0, hi: 0}}, 'turn')") == "half on the broom"
+
+
+def test_sessions_that_share_a_day_need_the_time():
+    def at(day, hour):
+        return f"new Date(2026, 10, {day}, {hour}, 5).toISOString()"
+    same = f"[{{id: 'a', started_at: {at(14, 9)}}}, {{id: 'b', started_at: {at(14, 18)}}}, {{id: 'c', started_at: {at(12, 9)}}}]"
+    assert js(f"P.sessionsNeedingTime({same})") == ["a", "b"]
+    apart = f"[{{id: 'a', started_at: {at(14, 9)}}}, {{id: 'b', started_at: {at(13, 18)}}}]"
+    assert js(f"P.sessionsNeedingTime({apart})") == []
+    assert js("P.sessionsNeedingTime([])") == []
+
+
 def test_a_throw_from_before_the_slide_lines():
     old = {"id": "o", "curl": "right", "hand": "right", "split_s": 14.0,
            "line": {"miss_m": 0.05, "side": "wide"}}

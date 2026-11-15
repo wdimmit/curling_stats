@@ -12,7 +12,7 @@ import { Fragment, useMemo, useState } from "react";
 import { SLIDE_SHOWN } from "../core/line.mjs";
 import { andList } from "../core/myshots.mjs";
 import { aimFigures, figureWords, lineText, rpmText, weightText } from "../core/practice.mjs";
-import { groupSummary, summaryWords, turnGroups } from "../core/practiceshots.mjs";
+import { groupSummary, sessionsNeedingTime, summaryWords, turnGroups } from "../core/practiceshots.mjs";
 import { ClipPlayer } from "./clip.jsx";
 import { dayText, timeText } from "./fmt.js";
 import { loadOff, saveOff, Whose } from "./Shots.jsx";
@@ -60,7 +60,7 @@ function SessionList({ sessions, off, setOff }) {
 }
 
 /* Every throw of a group, in the practice card's words, each with its clip. */
-function ThrowTable({ throws, when, player, open, setOpen }) {
+function ThrowTable({ throws, labels, player, open, setOpen }) {
   const cols = SLIDE_SHOWN ? 7 : 6;
   return (
     <table className="rocks">
@@ -76,7 +76,7 @@ function ThrowTable({ throws, when, player, open, setOpen }) {
           return (
             <Fragment key={key}>
               <tr>
-                <td className="game">{shortDay(when.get(t.session_id) ?? t.released_at)} · {t.n}</td>
+                <td className="game">{labels.get(t.session_id) ?? shortDay(t.released_at)} · {t.n}</td>
                 {SLIDE_SHOWN && <td data-label="Slide">{fig(f?.slide)}</td>}
                 <td data-label="Release">{fig(f?.release)}</td>
                 <td data-label="Final">{f ? fig(f.final) : lineText(t.line, { short: true }) ?? DASH}</td>
@@ -102,7 +102,7 @@ function ThrowTable({ throws, when, player, open, setOpen }) {
   );
 }
 
-function Group({ group, when, player, openClip, setOpenClip }) {
+function Group({ group, labels, player, openClip, setOpenClip }) {
   // Open to begin with when short, then the reader's, as My shots' groups.
   const [open, setOpen] = useState(group.throws.length <= 12);
   const w = summaryWords(groupSummary(group.throws), group.sides);
@@ -123,7 +123,7 @@ function Group({ group, when, player, openClip, setOpenClip }) {
       <SpreadChart throws={group.throws} sides={group.sides} />
       <details open={open} onToggle={e => setOpen(e.currentTarget.open)}>
         <summary>Every throw ({group.throws.length})</summary>
-        <ThrowTable throws={group.throws} when={when} player={player}
+        <ThrowTable throws={group.throws} labels={labels} player={player}
                     open={openClip} setOpen={setOpenClip} />
       </details>
     </section>
@@ -155,8 +155,14 @@ export function PracticeShots({ player }) {
   const groups = useMemo(
     () => turnGroups((list.data?.throws ?? []).filter(t => !off.has(t.session_id))),
     [list.data, off]);
-  const when = useMemo(() => new Map((list.data?.sessions ?? []).map(s => [s.id, s.started_at])),
-                       [list.data]);
+  // A row's prefix: its session's day, with the time too when another listed
+  // session starts the same day (a row's number restarts in each session).
+  const labels = useMemo(() => {
+    const sessions = list.data?.sessions ?? [];
+    const timed = new Set(sessionsNeedingTime(sessions));
+    return new Map(sessions.map(s => [
+      s.id, timed.has(s.id) ? `${shortDay(s.started_at)}, ${timeText(s.started_at)}` : shortDay(s.started_at)]));
+  }, [list.data]);
   const share = sharing.data;
 
   return (
@@ -189,7 +195,7 @@ export function PracticeShots({ player }) {
           <>
             <SessionList sessions={sessions} off={off} setOff={setOff} />
             {groups.length ? groups.map(g => (
-              <Group key={g.id} group={g} when={when} player={theirs}
+              <Group key={g.id} group={g} labels={labels} player={theirs}
                      openClip={openClip} setOpenClip={setOpenClip} />))
              : <Card>Tick a session to see {theirs ? "their" : "your"} throws.</Card>}
           </>
