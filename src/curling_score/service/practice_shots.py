@@ -44,31 +44,42 @@ def report_throw(th: dict, *, session_id: str, n: int, at: datetime, hand: str) 
     return out
 
 
-def _mine(repo, session: PracticeSession, now: datetime, doc_for: DocFor):
+def _split(doc: dict | None, session: PracticeSession, now: datetime):
     """(rows the session's page lists, the person's of them) for a session."""
-    practice.settle(repo, session, now)
-    rows = numbered(doc_for(repo.get_watch(session.watch_id)), session, now)
+    rows = numbered(doc, session, now)
     return rows, [(n, th, at) for n, th, at in rows if is_players(session, th)]
+
+
+def _mine(repo, session: PracticeSession, now: datetime, doc_for: DocFor):
+    practice.settle(repo, session, now)
+    return _split(doc_for(repo.get_watch(session.watch_id)), session, now)
 
 
 def player_report(repo, user_id: str, now: datetime, doc_for: DocFor) -> dict:
     """Every throw of the person's solo sessions, newest session first, each
     session's by its number. A throw two sessions both saw stays under the
     first, so the report counts it once. A session with no throw of theirs is
-    left out. ``doc_for`` gives a watch's practice document, or None."""
-    docs: dict[str, dict | None] = {}
+    left out. ``doc_for`` gives a watch's practice document, or None.
 
-    def cached(watch):
-        if watch is None:
-            return doc_for(None)
-        if watch.id not in docs:
-            docs[watch.id] = doc_for(watch)
-        return docs[watch.id]
+    Only the current watch's document is held: a person's sessions on one
+    watch are adjacent, newest first, and a parsed document is several times
+    its JSON, so up to 50 watches must not stay in memory together."""
+    held: tuple[str, dict | None] | None = None      # (watch id, its document)
+
+    def doc_of(session):
+        nonlocal held
+        if held is None or held[0] != session.watch_id:
+            held = None                              # let go of the last one first
+            held = (session.watch_id, doc_for(repo.get_watch(session.watch_id)))
+        return held[1]
 
     seen: set[tuple[str, str]] = set()
     sessions, throws = [], []
+    rows = mine = None
     for session in repo.sessions_for_user(user_id):
-        rows, mine = _mine(repo, session, now, cached)
+        rows = mine = None       # rows are the document's own dicts: drop them before the next load
+        practice.settle(repo, session, now)
+        rows, mine = _split(doc_of(session), session, now)
         mine = [(n, th, at) for n, th, at in mine if (session.watch_id, th["id"]) not in seen]
         if not mine:
             continue

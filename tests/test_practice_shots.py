@@ -75,3 +75,45 @@ def test_the_clip_lookup_finds_only_the_persons_own_throws():
     assert ps.report_throw_for_clip(repo, "uid-sarah", "ps_a", "t_30.0", now, doc_for) is None
     assert ps.report_throw_for_clip(repo, "uid-alex", "ps_a", "t_120.0", now, doc_for) is None
     assert ps.report_throw_for_clip(repo, "uid-sarah", "ps_nope", "t_120.0", now, doc_for) is None
+
+
+class _Doc(dict):
+    """A practice document that can be watched for being let go."""
+
+
+def test_a_document_is_not_held_across_a_change_of_watch():
+    """Parsed documents are several times their JSON: only the current watch's
+    is held, and it is read again only when the watch changes."""
+    import gc
+    import weakref
+
+    repo = MemoryRepo()
+    for wid in ("pw_1", "pw_2"):
+        repo.put_watch(PracticeWatch(id=wid, sheet=3, video_id=f"cams3-{wid}", run_id="r_1",
+                                     job_id="j_1", created_at=T0, revised_at=T0))
+    # newest first: two sessions on pw_1, one on pw_2, then pw_1 again
+    for sid, wid, start in (("ps_a", "pw_1", 900), ("ps_b", "pw_1", 800),
+                            ("ps_c", "pw_2", 700), ("ps_d", "pw_1", 600)):
+        repo.put_session(PracticeSession(
+            id=sid, user_id="uid-sarah", sheet=3, watch_id=wid,
+            started_at=T0 + timedelta(seconds=start), ended_at=T0 + timedelta(seconds=start + 50),
+            end_reason="stop"))
+    gets, reads, alive = [], [], []
+    real_get = repo.get_watch
+    repo.get_watch = lambda wid: (gets.append(wid), real_get(wid))[1]
+
+    def doc_for(watch):
+        # Every document read before this one has been let go of by now.
+        gc.collect()
+        alive.append([ref() is not None for ref in refs])
+        reads.append(watch.id)
+        d = _Doc(doc([throw(float(start)) for start in (900, 800, 700, 600)], T0.timestamp()))
+        refs.append(weakref.ref(d))
+        return d
+
+    refs: list = []
+    got = ps.player_report(repo, "uid-sarah", T0 + timedelta(seconds=2000), doc_for)
+    assert [s["id"] for s in got["sessions"]] == ["ps_a", "ps_b", "ps_c", "ps_d"]
+    assert reads == ["pw_1", "pw_2", "pw_1"]            # one read per change of watch
+    assert gets == ["pw_1", "pw_2", "pw_1"]             # and the watch record with it
+    assert not any(any(a) for a in alive)               # none held when the next was read
