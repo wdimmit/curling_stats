@@ -892,12 +892,14 @@ class TestKeptApart:
 
     def test_the_pages(self, w):
         c = w["client"]
-        for path in ("/practice/sheet/3", "/practice", "/practice/session/ps_abc"):
+        for path in ("/practice/sheet/3", "/practice", "/practice/session/ps_abc",
+                     "/practice/shots"):
             assert 'data-page="practice"' in c.get(path).text, path
 
     def test_the_pages_are_not_there_when_switched_off(self):
         c = _world(practice=False)["client"]
-        for path in ("/practice/sheet/3", "/practice", "/practice/session/ps_abc"):
+        for path in ("/practice/sheet/3", "/practice", "/practice/session/ps_abc",
+                     "/practice/shots"):
             assert c.get(path).status_code == 404, path
 
 def test_the_practice_document_has_a_key_of_its_own():

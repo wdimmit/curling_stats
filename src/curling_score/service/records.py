@@ -291,6 +291,9 @@ class User:
     share_shots: bool = False
     """Whether their teammates may read their "My shots" report. Off until
     they say so: plays were private when they were saved."""
+    hand: str | None = None
+    """"right" or "left": the hand they throw with, saved by their practice
+    Start. Part 2 (team sessions) reads it."""
     role: str | None = None
     """None, "validated" or "admin" (one of ROLES). Validated accounts may
     rename a game's teams -- public names, usually a skip's surname -- which

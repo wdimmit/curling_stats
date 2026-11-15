@@ -41,8 +41,8 @@ from curling_score.game import format as format_mod
 from curling_score.ingest import source
 from curling_score.service import (dedupe, doccache, gameclips, ice_report, labelling,
                                    streamlinks,
-                                   playlist_index, playlists, practice, signin, slug, team_names,
-                                   thinking_report)
+                                   playlist_index, playlists, practice, practice_shots, signin,
+                                   slug, team_names, thinking_report)
 from curling_score.service.auth import NoAuth
 from curling_score.service.records import (
     CAMERA_KINDS, JOB_KINDS, LABEL_KINDS, PLAYLIST_INPUTS, ROLES, ApiKey, ClipJob, Chart,
@@ -1043,6 +1043,7 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
     @app.get("/practice", response_class=HTMLResponse)
     @app.get("/practice/sheet/{n}", response_class=HTMLResponse)
     @app.get("/practice/session/{session_id}", response_class=HTMLResponse)
+    @app.get("/practice/shots", response_class=HTMLResponse)
     def practice_page():
         if not settings.practice_enabled:
             raise HTTPException(404, "no such page")
@@ -2940,6 +2941,8 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
             raise HTTPException(404, f"Sheet {sheet} has no cameras.") from None
         except practice.LeagueOn:    # one began between the check and the start
             raise HTTPException(409, LEAGUE_ON) from None
+        if me.hand != s.hand:
+            repo.update_user(me.id, hand=s.hand)
         return {"id": s.id, "watch_id": s.watch_id}
 
     @app.get("/api/practice/sessions/{session_id}")
@@ -2995,6 +2998,51 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
             raise HTTPException(404, "no clip for that throw")
         run = repo.get_run(watch.run_id)
         return {"url": store.presign_get(clip_key(run.video_id, run.id, throw_id), CLIP_URL_S)}
+
+    def practice_report_clip(user_id: str, session_id: str, throw_id: str) -> dict:
+        """A short-lived link to one throw's clip, for the Practice shots
+        report: the throw must be one of ``user_id``'s own in their session,
+        with its clip up. The caller has already settled who may ask."""
+        if not PRACTICE_THROW_ID.match(throw_id):
+            raise HTTPException(404, "no such throw")
+        th = practice_shots.report_throw_for_clip(repo, user_id, session_id, throw_id, now(),
+                                                  practice_doc)
+        if th is None or not th.get("clip"):
+            raise HTTPException(404, "no clip for that throw")
+        watch = repo.get_watch(repo.get_session(session_id).watch_id)
+        run = repo.get_run(watch.run_id)
+        return {"url": store.presign_get(clip_key(run.video_id, run.id, throw_id), CLIP_URL_S)}
+
+    @app.get("/api/me/practice/throws")
+    def my_practice_throws(request: Request, authorization: str | None = Header(default=None)):
+        """Every throw of mine in my solo sessions, for the Practice shots report."""
+        practice_on()
+        me = require_user(authorization)
+        body = practice_shots.player_report(repo, me.id, now(), practice_doc)
+        return json_revalidated(request, body, "private")
+
+    @app.get("/api/players/{user_id}/practice/throws")
+    def players_practice_throws(user_id: str, request: Request,
+                                authorization: str | None = Header(default=None)):
+        """A teammate's report, read-only, once they share it."""
+        practice_on()
+        require_reader(authorization, user_id)
+        body = practice_shots.player_report(repo, user_id, now(), practice_doc)
+        return json_revalidated(request, body, "private")
+
+    @app.get("/api/me/practice/throws/{session_id}/{throw_id}/clip")
+    def my_practice_throw_clip(session_id: str, throw_id: str,
+                               authorization: str | None = Header(default=None)):
+        practice_on()
+        me = require_user(authorization)
+        return practice_report_clip(me.id, session_id, throw_id)
+
+    @app.get("/api/players/{user_id}/practice/throws/{session_id}/{throw_id}/clip")
+    def players_practice_throw_clip(user_id: str, session_id: str, throw_id: str,
+                                    authorization: str | None = Header(default=None)):
+        practice_on()
+        require_reader(authorization, user_id)
+        return practice_report_clip(user_id, session_id, throw_id)
 
     @app.get("/api/me/practice")
     def my_practice(authorization: str | None = Header(default=None)):
