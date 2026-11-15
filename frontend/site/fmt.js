@@ -54,6 +54,16 @@ export function dayParts(key) {
   };
 }
 
+/* A moment's day and time of day where the reader is: "Sat, Nov 14" and
+ * "9:12 AM". The practice pages' words for when a session started. */
+export function dayText(iso) {
+  return new Date(iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+}
+
+export function timeText(iso) {
+  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
 /** Seconds from "1:52:30", "6750" or "2:15". Null when it is not a time. */
 export function parseClock(text) {
   text = (text || "").trim();

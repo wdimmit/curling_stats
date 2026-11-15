@@ -605,6 +605,63 @@ body[data-page="shots"] main { max-width:980px; }
   .picker-foot p { text-align:center; font-size:12px; }
 }
 
+/* --- practice shots ------------------------------------------------------- */
+/* A person's practice throws by turn (PracticeShots.jsx). Its main wears My
+   shots' id, so the cards, groups, tables and Whose picker above apply; this
+   is what it adds. Slide navy and release gold are the delivery chart's
+   colours (core/constants.mjs DELIVERY_COLORS), the set its third; on the
+   dark panel each is lifted to read. */
+.practice-shots { --slide-ink:#2d1e6b; --release-ink:#a07a00; --set-ink:#1f7a8c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .practice-shots {
+  --slide-ink:#a99cf0; --release-ink:#e0b340; --set-ink:#5fc0d0; } }
+.practice-shots .shotsum dt.slide, .practice-shots th.slide { color:var(--slide-ink); }
+.practice-shots .shotsum dt.release, .practice-shots th.release { color:var(--release-ink); }
+.practice-shots .shotsum dt.set { color:var(--set-ink); }
+.practice-shots .grpnote { margin:-4px 0 8px; font-size:13px; }
+/* The sessions to draw on: a checkbox with its words beside it. The site's
+   bare `label` and `input` rules are for forms, so the rows undo them. */
+.practice-shots .sessions { margin-bottom:16px; }
+.practice-shots .sessions h3 { margin:0 0 6px; font:700 16px var(--display); }
+.practice-shots .sessions h3 .muted { font-weight:500; font-size:14px; margin-left:6px; }
+.practice-shots .sessions label { display:flex; gap:10px; align-items:center; min-height:36px; margin:0;
+                                  font-size:14px; font-weight:400; cursor:pointer; }
+.practice-shots .sessions input { flex:none; width:18px; height:18px; margin:0; padding:0;
+                                  accent-color:var(--accent); }
+.practice-shots .sessions p { margin:6px 0 0; font-size:13px; }
+.practice-shots footer { margin:24px 0 0; padding:0; }
+.practice-shots .intro a, .practice-shots .empty a { color:inherit; text-underline-offset:3px; }
+/* Chart C: two panels side by side at every width, their rows lined up
+   across the two (subgrid) whichever words wrap. A panel is nearly three
+   times as tall as it is wide, so on a wide screen the pair keeps about its
+   phone size rather than filling the card. */
+.spread { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; margin:0 0 12px;
+          max-width:440px; }
+.spread svg { display:block; width:100%; height:auto; }
+.spread figcaption { grid-column:1 / -1; font-size:13px; color:var(--muted); }
+.spread-panel { display:grid; grid-row:span 4; grid-template-rows:subgrid; row-gap:2px; min-width:0; }
+.spread-panel .shotsum { margin:0; gap:0 8px; justify-content:space-between; }
+.spread-panel .shotsum dd { font-size:13px; }
+.spread-sides { display:flex; justify-content:space-between; font:700 10px var(--display);
+                text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+/* On the ice, painted in literal colours, so its words are too. */
+.spread svg text { fill:#6d6455; font:10px var(--display); }
+.spread-half { margin:0; font-size:12px; color:var(--muted); }
+.spread-set { grid-column:1 / -1; margin:0; font-size:14px; font-weight:600;
+              font-variant-numeric:tabular-nums; }
+.spread-set b { margin-right:3px; color:var(--set-ink); font:700 12px var(--display);
+                text-transform:uppercase; letter-spacing:.06em; }
+@media (max-width: 640px) {
+  /* My shots' rows above, less what they make room for: the throw takes the
+     whole first line (no star beside it), and a throw with no clip has no
+     actions to give a line to. An open clip's cell takes the whole row: as a
+     row's shrink-to-fit item it held nothing but a box sized in percent of
+     it, and came out 0 wide. */
+  #shots.practice-shots table.rocks td.game { flex:1 1 100%; }
+  #shots.practice-shots table.rocks td.actions:empty { display:none; }
+  #shots.practice-shots tr.clip-row td { flex:1 1 100%; }
+  .practice-shots .sessions label { min-height:44px; }
+}
+
 /* --- users (admins only) ------------------------------------------------- */
 /* An email address is one unbreakable word, so it may break anywhere; on a
    phone each account becomes a card, as My games' rows do. */

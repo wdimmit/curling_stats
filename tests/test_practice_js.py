@@ -258,3 +258,15 @@ def test_unpaired_timings_go_among_the_throws_by_time():
         .map(r => r.throw ? `${r.throw.id}${r.n}` : r.timing.id)""")
     assert rows == ["a1", "s1", "b2", "s2"]
     assert js("P.mergeTimings([], undefined)") == []
+
+
+SITE = Path(__file__).resolve().parents[1] / "frontend/site"
+
+
+def test_practice_shots_has_a_route_and_a_link():
+    practice = (SITE / "Practice.jsx").read_text()
+    assert "/practice/shots" in practice and "Practice shots" in practice
+    assert '["/practice/shots", "Practice shots"]' in (SITE / "Shots.jsx").read_text()
+    page = (SITE / "PracticeShots.jsx").read_text()
+    for api in ("/api/me/practice/throws", "/practice/throws/", "curlchart:practice-off"):
+        assert api in page, api

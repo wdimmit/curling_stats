@@ -163,7 +163,8 @@ export function starredText(count, who = null) {
   };
 }
 
-const andList = names => (names.length < 2 ? names[0] || ""
+/* "A", "A and B", "A, B and C". */
+export const andList = names => (names.length < 2 ? names[0] || ""
   : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
 /* The words for sharing your report with your teams: the switch's, and the

@@ -3,10 +3,14 @@
  *   /practice/sheet/N     start a session on a sheet; see each throw a few
  *                         seconds after it stops
  *   /practice/session/ID  one session's throws, running or long over
+ *   /practice/shots       Practice shots: my throws across sessions, by turn
+ *                         (PracticeShots.jsx); ?player=<id> a teammate's
  * The words for a throw are core/practice.mjs's; the API is
  * service/practice.py's. */
 import { useCallback, useEffect, useState } from "react";
 import { authedFetch, signIn } from "./auth.js";
+import { dayText, timeText } from "./fmt.js";
+import { PracticeShots } from "./PracticeShots.jsx";
 import { signInTrouble } from "./signinState.mjs";
 import { useAuthUser, useResource } from "./useAuth.js";
 import { Card, Header, Pill, Warn } from "./ui.jsx";
@@ -33,19 +37,14 @@ const SHEETS = [1, 2, 3, 4, 5];
 
 function route() {
   const p = location.pathname;
+  if (/^\/practice\/shots\/?$/.test(p)) {
+    return { shots: true, player: new URLSearchParams(location.search).get("player") };
+  }
   const sheet = p.match(/^\/practice\/sheet\/(\d+)/);
   if (sheet) return { sheet: Number(sheet[1]) };
   const session = p.match(/^\/practice\/session\/([^/]+)/);
   if (session) return { session: decodeURIComponent(session[1]) };
   return {};
-}
-
-function dayText(iso) {
-  return new Date(iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
-}
-
-function timeText(iso) {
-  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 function savedHand() {
@@ -574,18 +573,36 @@ function Sheet({ sheet }) {
 export function Practice() {
   const where = route();
   const { user, ready } = useAuthUser();
-  const links = [["/", "All games"], ["/practice", "My practice", where.sheet == null && !where.session],
-                 ["/shots", "My shots"]];
+  const home = where.sheet == null && !where.session && !where.shots;
+  const links = [["/", "All games"], ["/practice", "My practice", home],
+                 ["/shots", "My shots"], ["/practice/shots", "Practice shots", where.shots]];
   if (where.sheet != null) links.push([location.pathname, `Sheet ${where.sheet}`, true]);
   const ask = where.sheet != null
     ? `Sign in to practise on sheet ${where.sheet}: every throw you make shows up here a few seconds after it stops.`
+    : where.shots ? "Sign in to see your practice shots."
     : "Sign in to see your practice sessions.";
+  const signedOut = <>
+    {!ready && <p className="muted">Loading…</p>}
+    {ready && !user && <SignIn what={ask} />}
+  </>;
+  // Practice shots wears My shots' id: its cards, groups, tables and Whose
+  // picker are styled there.
+  if (where.shots) {
+    return (
+      <>
+        <Header links={links} />
+        <main id="shots" className="practice-shots">
+          {signedOut}
+          {ready && user && <PracticeShots key={user.uid} player={where.player} />}
+        </main>
+      </>
+    );
+  }
   return (
     <>
       <Header links={links} />
       <main id="practice">
-        {!ready && <p className="muted">Loading…</p>}
-        {ready && !user && <SignIn what={ask} />}
+        {signedOut}
         {ready && user && (where.sheet != null ? <Sheet key={user.uid} sheet={where.sheet} />
           : where.session ? <Live key={user.uid} id={where.session} heading />
           : <Sessions key={user.uid} />)}

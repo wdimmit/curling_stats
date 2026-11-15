@@ -40,11 +40,12 @@ const playKey = p => `${p.source_id}|${p.color}|${p.slot}|${p.updated_at}`;
 /* The games left out of the report, kept across visits in this browser. The
  * games left OUT, not the ones in: a game you mark later is in the report
  * until you take it out. Storage can be blocked, and then every game is in.
- * A teammate's report keeps its own, so neither filter moves the other. */
+ * A teammate's report keeps its own, so neither filter moves the other.
+ * Practice shots keeps its sessions left out the same way. */
 const OFF = "curlchart:shots-off";
 const offKey = player => (player ? `${OFF}:${player}` : OFF);
 
-function loadOff(key) {
+export function loadOff(key) {
   try {
     const ids = JSON.parse(localStorage.getItem(key) || "[]");
     return new Set(Array.isArray(ids) ? ids.filter(id => typeof id === "string") : []);
@@ -53,7 +54,7 @@ function loadOff(key) {
   }
 }
 
-function saveOff(key, off) {
+export function saveOff(key, off) {
   try {
     if (off.size) localStorage.setItem(key, JSON.stringify([...off]));
     else localStorage.removeItem(key);
@@ -378,13 +379,14 @@ function PlayRow({ p, rocks, left, onChanged, readOnly }) {
 }
 
 /* Whose shots: yours, then each teammate sharing theirs. Plain links, so a
- * teammate's report is a page of its own to send round the team. */
-function Whose({ players, theirs }) {
+ * teammate's report is a page of its own to send round the team. ``base`` is
+ * the report's own page: Practice shots shares the picker. */
+export function Whose({ players, theirs, base = "/shots" }) {
   return (
     <nav className="whose" aria-label="Whose shots">
-      <a href="/shots" aria-current={theirs ? undefined : "page"}>Me</a>
+      <a href={base} aria-current={theirs ? undefined : "page"}>Me</a>
       {players.map(p => (
-        <a key={p.id} href={`/shots?player=${encodeURIComponent(p.id)}`} title={p.teams.join(", ")}
+        <a key={p.id} href={`${base}?player=${encodeURIComponent(p.id)}`} title={p.teams.join(", ")}
            aria-current={theirs === p.id ? "page" : undefined}>{p.name}</a>
       ))}
     </nav>
@@ -489,7 +491,7 @@ export function Shots() {
   return (
     <>
       <Header links={[["/", "All games"], ["/mine", "My games"], ["/thinking", "Thinking time"], ["/ice", "Ice report"],
-                       ["/shots", "My shots", true]]} />
+                       ["/shots", "My shots", true], ["/practice/shots", "Practice shots"]]} />
       <main id="shots">
         {ready && !user && (
           <Card>
