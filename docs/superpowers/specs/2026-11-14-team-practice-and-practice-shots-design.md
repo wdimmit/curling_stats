@@ -357,8 +357,8 @@ automatic).
   old throws; unset counts as right-handed.
 - A player keeps their assigned throws in their report after leaving the
   team; the session page itself needs current membership.
-- In a team session, sensor timings pair only with throws assigned to the
-  app's owner.
+- Sensor timings belong to the sheet (the user's rule, above): a timing pairs
+  with any throw on its watch, whoever threw it.
 - One active team session per team per sheet; a second Start joins it.
 - Existing My shots sharers now share practice too, with the switch's wording
   and the privacy page saying so.
