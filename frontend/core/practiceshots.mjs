@@ -144,7 +144,7 @@ export function spreadPanel(throws, kind, box = SPREADBOX) {
     if (across == null) { missing++; return; }
     const y = t.line?.release?.[1];
     drawn.push({
-      key: t.id ?? i, across, slide: acrossAt(t.line?.slide),
+      key: `${t.session_id ?? ""}/${t.id ?? i}`, across, slide: acrossAt(t.line?.slide),
       broomY: isNum(t.broom?.y) ? t.broom.y : 0,
       yRel: isNum(y) ? y : RELEASE_Y_TYPICAL,
     });

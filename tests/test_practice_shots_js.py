@@ -115,3 +115,14 @@ def test_throws_with_no_line_of_that_kind_are_counted_not_drawn():
 
 def test_the_stretch_says_how_much_across_is_widened():
     assert panel([throw(1, 1)], "slide")["stretch"] == round(K / (390 / 38.405))
+
+
+def test_line_keys_are_unique_across_sessions_that_share_a_throw_id():
+    a, b = throw(6, 3), throw(2, 1)
+    a["session_id"], b["session_id"] = "s1", "s2"
+    for kind in ("slide", "release"):
+        g = panel([a, b], kind)
+        assert len({line["key"] for line in g["lines"]}) == 2
+    g = panel([a, b], "release")
+    assert len({lead["key"] for lead in g["leads"]}) == 2
+    assert [lead["key"] for lead in g["leads"]] == [line["key"] for line in g["lines"]]
