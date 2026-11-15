@@ -59,7 +59,7 @@ function aimParts(a) {
 
 /* How far the release moved the line from the slide's: '+7"' wide, '−7"'
  * narrow, or '7" right' without a curl. */
-function setParts(m, curl) {
+export function setParts(m, curl) {
   if (curl !== "left" && curl !== "right") return { value: `${inches(m)}" ${m > 0 ? "right" : "left"}` };
   return { value: `${m > 0 ? "+" : "−"}${inches(m)}"` };
 }
