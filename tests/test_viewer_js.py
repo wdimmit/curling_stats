@@ -6622,11 +6622,12 @@ class TestATeammatesShots:
         got = run_js("out([sharingText(null), sharingText({share: false, teams: ['Thistles']}),"
                      " sharingText({share: true, teams: ['Thistles', 'Brooms', 'Hogs']})]);")
         assert got[0]["footer"] == "Only you can see which games you played and this page."
-        assert got[1]["label"] == "Let my teammates see this page"
-        assert got[1]["note"] == ("Members of Thistles would see your games and rocks here,"
-                                  " but not change them.")
+        assert got[1]["label"] == "Let my teammates see my shots, in games and practice"
+        assert got[1]["note"] == ("Members of Thistles would see your games and rocks here, and your"
+                                  " practice throws on Practice shots, but not change them.")
         assert got[1]["footer"] == got[0]["footer"]
-        assert got[2]["note"] == "Members of Thistles, Brooms and Hogs can see your games and rocks here."
+        assert got[2]["note"] == ("Members of Thistles, Brooms and Hogs can see your games and rocks here,"
+                                  " and your practice throws on Practice shots.")
         assert got[2]["footer"] == ("You and members of Thistles, Brooms and Hogs can see this page."
                                     " Only you can change it.")
 

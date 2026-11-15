@@ -15,7 +15,7 @@
     "frontend/core/labelling.mjs": "cdf0415d0fd3b602dee83cbaff63cce073b42dcbf7a416f961f52df43b768ead",
     "frontend/core/line.mjs": "6f472181ac66fd581f43dbbd2dcd7466e474266aa2745a360bf8bff94cb86f8f",
     "frontend/core/linechart.mjs": "def1cf0bc8f8a4d85469b4bd4a222f987f0aba06f417628b9cdee83475da4e3b",
-    "frontend/core/myshots.mjs": "69178ecc3e0dccefa4b5810a47ea8e9460a6b39ec3d321582b2a01952f983ac4",
+    "frontend/core/myshots.mjs": "153f210d385e95a037a759afc2651e3ea2ed391d55b7ab17495132a7840ea596",
     "frontend/core/overrides.mjs": "20fe3c8155ed6df0ffcc2f8c394082c61773184cf470ae6011afbe1d4c4413ec",
     "frontend/core/playlists.mjs": "b118b071359b74b6ebcc0a5cd838c4a5dae3e6d58c3fb431d22264638d6087f9",
     "frontend/core/practice.mjs": "2346b6f9ae64b3b86943d49071c857b996eb9d1615adf151b888e167496b9a80",
@@ -95,7 +95,7 @@
     "frontend/viewer/main.jsx": "1e45734803d6687722c9109e2cf44d17017e4c70e5300eca42e4ea36f6c3bf22"
   },
   "outputs": {
-    "src/curling_score/service/static/site.js": "5d1bbf012a8cad219c83099aeea94fbb8e9e53debde5e5e0d93b0eb6335ba464",
+    "src/curling_score/service/static/site.js": "304ff9a7fe36dc72ec4967092e514731325c6681cd0b539e859dca4ed6895f73",
     "src/curling_score/viewer/app.js": "064d861209789d1eb92ec7ad7335ebd585674704f78518d2e72decdcf03cd64c"
   }
 }

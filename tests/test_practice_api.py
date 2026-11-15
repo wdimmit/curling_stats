@@ -613,6 +613,11 @@ class TestThePrivacyPage:
         assert "kept as for games" in text
         assert "only measurements are kept" in text
 
+    def test_privacy_page_says_who_sees_practice_shots(self, w):
+        text = " ".join(w["client"].get("/privacy").text.split())
+        assert "your practice throws on Practice shots" in text
+        assert "the hand you say you throw with" in text
+
 
 class TestSettings:
     def test_the_clubs_addresses_come_from_the_environment(self, monkeypatch):

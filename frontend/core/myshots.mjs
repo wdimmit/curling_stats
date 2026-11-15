@@ -174,9 +174,9 @@ export function sharingText(sharing) {
   const teams = andList(sharing?.teams || []);
   const on = Boolean(sharing?.share);
   return {
-    label: "Let my teammates see this page",
-    note: on ? `Members of ${teams} can see your games and rocks here.`
-      : `Members of ${teams} would see your games and rocks here, but not change them.`,
+    label: "Let my teammates see my shots, in games and practice",
+    note: on ? `Members of ${teams} can see your games and rocks here, and your practice throws on Practice shots.`
+      : `Members of ${teams} would see your games and rocks here, and your practice throws on Practice shots, but not change them.`,
     footer: on ? `You and members of ${teams} can see this page. Only you can change it.`
       : "Only you can see which games you played and this page.",
   };
