@@ -73,3 +73,45 @@ def test_a_throw_from_before_the_slide_lines():
     s = js(f"P.groupSummary({json.dumps([old, throw(6, 3)])})")
     assert (s["count"], s["noSlide"]) == (2, 1)
     assert js("P.summaryWords(P.groupSummary([]), 'turn').slide") == "–"
+
+
+K = 72 / (18 * IN)
+
+
+def panel(ts, kind):
+    return js(f"P.spreadPanel({json.dumps(ts)}, {kind!r})")
+
+
+def test_slide_lines_from_the_hack_to_their_miss_at_the_broom():
+    g = panel([throw(0, 0), throw(6, 3), throw(24, 3)], "slide")
+    straight, wide, far = g["lines"]
+    assert (straight["x1"], straight["y1"], straight["x2"], straight["y2"]) == (78, 420, 78, 30)
+    assert wide["x2"] == pytest.approx(78 + 6 * IN * K, abs=0.1)
+    assert (far["x2"], far["clipped"]) == (150, True)
+    assert g["median"]["x2"] == pytest.approx(wide["x2"], abs=0.1)
+
+
+def test_a_release_line_starts_on_its_slide_line_at_the_release():
+    t = throw(6, 3)
+    t["broom"] = {"x": 0.0, "y": 0.0}
+    t["line"]["release"] = [1.0, 34.747 - 6.401 + 2.0, 0.0]
+    f = (38.405 - (34.747 - 6.401 + 2.0)) / 38.405
+    g = panel([t], "release")
+    (line,), (lead,) = g["lines"], g["leads"]
+    assert line["x1"] == pytest.approx(78 + 6 * IN * K * f, abs=0.1)
+    assert line["y1"] == pytest.approx(420 - f * 390, abs=0.1)
+    assert line["x2"] == pytest.approx(78 + 3 * IN * K, abs=0.1)
+    assert (lead["x2"], lead["y2"]) == (line["x1"], line["y1"])
+
+
+def test_throws_with_no_line_of_that_kind_are_counted_not_drawn():
+    no_slide = throw(6, 3)
+    del no_slide["line"]["slide"]
+    ts = [no_slide, {"id": "n", "curl": None, "hand": "right", "line": None}, throw(2, 1)]
+    assert (len(panel(ts, "slide")["lines"]), panel(ts, "slide")["missing"]) == (1, 2)
+    rel = panel(ts, "release")
+    assert (len(rel["lines"]), rel["missing"], len(rel["leads"])) == (2, 1, 1)
+
+
+def test_the_stretch_says_how_much_across_is_widened():
+    assert panel([throw(1, 1)], "slide")["stretch"] == round(K / (390 / 38.405))

@@ -3,7 +3,7 @@
  * summary strip in the practice card's wording. Pure functions of the throw
  * records the API serves, so the page and its tests agree on every word. */
 
-import { median, ON_M } from "./line.mjs";
+import { HACK_Y, HOG_Y, median, ON_M } from "./line.mjs";
 import { setParts, turnText } from "./practice.mjs";
 
 const IN_PER_M = 1 / 0.0254;
@@ -110,5 +110,80 @@ export function summaryWords(sum, sides) {
     release: acrossWords(sum.release?.median, sides),
     set: sum.set ? setParts(sum.set.median, sides === "turn" ? "right" : null).value : DASH,
     rotation: isNum(sum.rpm) ? `${Math.round(sum.rpm)} rpm` : DASH,
+  };
+}
+
+/* Chart C: a group's throws as lines on the ice, one panel for the slide and
+ * one for the release. Depth is normalised per throw (the hack at the bottom
+ * of the box, that throw's broom at the top) and across is the miss at the
+ * broom, stretched so ``reachIn`` inches fills half the panel. */
+export const SPREADBOX = { w: 156, h: 440, pad: 6, top: 30, bottom: 420, reachIn: 18 };
+export const RELEASE_Y_TYPICAL = HOG_Y + 1.8;
+const FAR_HOG_Y = 6.401;
+const TICK_IN = 12;
+
+const r1 = v => Math.round(v * 10) / 10;
+
+/* The panel for one kind of line, "slide" or "release". ``lines`` are the
+ * throws' own lines, ``leads`` the faint slide segments up to each release
+ * point, ``median`` the same construction from the medians. ``missing``
+ * counts the throws with no line of the kind. */
+export function spreadPanel(throws, kind, box = SPREADBOX) {
+  const { w, h, pad, top, bottom, reachIn } = box;
+  const cx = w / 2;
+  const reachM = reachIn * 0.0254;
+  const k = (w / 2 - pad) / reachM;
+  const px = v => cx + Math.max(-reachM, Math.min(reachM, v)) * k;
+  const depth = f => bottom - f * (bottom - top);
+  const frac = (y, broomY) => (HACK_Y - y) / (HACK_Y - broomY);
+
+  const drawn = [];
+  let missing = 0;
+  (throws ?? []).forEach((t, i) => {
+    const across = acrossAt(kind === "slide" ? t.line?.slide : t.line?.release_line);
+    if (across == null) { missing++; return; }
+    const y = t.line?.release?.[1];
+    drawn.push({
+      key: t.id ?? i, across, slide: acrossAt(t.line?.slide),
+      broomY: isNum(t.broom?.y) ? t.broom.y : 0,
+      yRel: isNum(y) ? y : RELEASE_Y_TYPICAL,
+    });
+  });
+
+  const lines = [], leads = [];
+  for (const d of drawn) {
+    const clipped = Math.abs(d.across) > reachM;
+    if (kind === "slide") {
+      lines.push({ key: d.key, x1: cx, y1: bottom, x2: r1(px(d.across)), y2: top, clipped });
+      continue;
+    }
+    const f = frac(d.yRel, d.broomY);
+    const x1 = d.slide == null ? cx : cx + Math.max(-reachM, Math.min(reachM, d.slide)) * k * f;
+    const y1 = depth(f);
+    lines.push({ key: d.key, x1: r1(x1), y1: r1(y1), x2: r1(px(d.across)), y2: top, clipped });
+    if (d.slide != null) leads.push({ key: d.key, x1: cx, y1: bottom, x2: r1(x1), y2: r1(y1) });
+  }
+
+  const half = spread(drawn.map(d => d.across));
+  const broomY = drawn.length ? median(drawn.map(d => d.broomY)) : 0;
+  let med = null;
+  if (half) {
+    if (kind === "slide") {
+      med = { x1: cx, y1: bottom, x2: r1(px(half.median)), y2: top };
+    } else {
+      const slideMed = spread(drawn.map(d => d.slide))?.median;
+      const f = frac(median(drawn.map(d => d.yRel)), broomY);
+      const x1 = slideMed == null ? cx : cx + Math.max(-reachM, Math.min(reachM, slideMed)) * k * f;
+      med = { x1: r1(x1), y1: r1(depth(f)), x2: r1(px(half.median)), y2: top };
+    }
+  }
+
+  const tick = sign => ({ x: r1(cx + sign * TICK_IN * 0.0254 * k), label: `${TICK_IN}"` });
+  return {
+    kind, w, h, cx, lines, leads, median: med,
+    hogs: [HOG_Y, FAR_HOG_Y].map(y => r1(depth(frac(y, broomY)))),
+    ticks: [tick(-1), tick(1)],
+    stretch: Math.round(k / ((bottom - top) / (HACK_Y - broomY))),
+    missing, half,
   };
 }
