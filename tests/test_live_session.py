@@ -1155,3 +1155,55 @@ class TestOwningASpanOfTheSheet:
         before = len(calls)
         run_until(s, rec, 5200.0)
         assert len(calls) == before          # nothing past its own end is read again
+
+
+class TestAGameItCouldNotYetReadWhenItsStreamEnded:
+    """2026-11-15 Sunday Skips: after the Ryzen came back, each sheet's camera
+    game was taken up at 21:12, 15 minutes after its last end, with the far
+    end's lights off. Fifteen minutes in, calibration failed (the dark house
+    has no rings); the stream ended at 21:30, and with no calibration the game
+    could never say where its span ended -- so each held a worker the whole
+    45 minutes the lane follows a game past its stream."""
+
+    Pipe = TestOwningASpanOfTheSheet.Pipe      # game A from 600 s; empty before
+
+    def test_one_with_no_calibration_yet_calibrates_at_once(self):
+        pipe, rec, pub = self.Pipe(), Recording(), []
+        s = session(pipe, rec, pub)
+        run_until(s, rec, 300.0)
+        assert pipe.calibrated_at == []          # fifteen minutes are not up
+        s.set_ownership(stream_end_s=300.0)
+        s.step()
+        assert pipe.calibrated_at == [300.0]
+        run_until(s, rec, 360.0)
+        assert s.own_until_s == 300.0 and not s.deciding()
+
+    def test_one_that_cannot_read_the_sheet_ends_its_span_at_the_streams_end(self):
+        pipe = self.Pipe([CalibrationError("top panel: no well-lit frames")] * 50)
+        rec, pub = Recording(), []
+        s = session(pipe, rec, pub)
+        run_until(s, rec, 1045.0)
+        assert pipe.calibrated_at == [900.0]
+        s.set_ownership(stream_end_s=1045.0)
+        s.step()
+        assert pipe.calibrated_at == [900.0, 1045.0]
+        assert s.own_until_s == 1045.0 and not s.deciding()
+        # Its recording is let go: it ends as any stream that never calibrated.
+        rec.head, rec.finished = 1045.0 + 120.0, True
+        with pytest.raises(live.LiveError):
+            for _ in range(10):
+                s.step()
+
+    def test_one_that_calibrates_once_its_recording_is_over_still_finishes(self):
+        pipe = self.Pipe([CalibrationError("1 keyframe(s) in the first 300 s")])
+        rec, pub = Recording(), []
+        s = session(pipe, rec, pub)
+        run_until(s, rec, 300.0)
+        s.set_ownership(stream_end_s=300.0)
+        s.step()
+        assert s.own_until_s == 300.0
+        rec.head, rec.finished = 420.0, True
+        for _ in range(10):
+            s.step()
+        assert s.done
+        assert pub[-1]["games"] == [] and pub[-1]["live"]["in_progress"] is False

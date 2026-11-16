@@ -1678,6 +1678,42 @@ class TestASheetsGamesInTheLane:
         ln.step()
         assert s.recorder.finished_stream == 1
 
+    def test_a_game_that_cannot_read_its_sheet_lets_it_go_soon_after_its_stream(self):
+        """2026-11-15 Sunday Skips, through the lane with a real session: taken
+        up after the last end with the far end dark, it never calibrated, and
+        held its worker the 45 minutes the lane follows a game still going."""
+        from curling_score.game import format as format_mod
+        from curling_score.geometry.calibrate import CalibrationError
+        from curling_score.live import session as live
+
+        class Dark:
+            def calibrate(self, path, until_s, start_s=None):
+                raise CalibrationError("top panel: no well-lit frames")
+
+        class Rec(CamRecorder):
+            path = "/rec"
+
+            def ended(self):
+                return self.finished_stream > 0
+
+        api = Api()
+        job = {**camera_job(3), "stream_ended_at": iso(WALL0 + 400.0)}
+        s = manager_mod.Stream(job=job, recorder=Rec(job), aligner=Aligned(None))
+        s.handoff = {"stream_ended_at": job["stream_ended_at"]}
+        t = [0.0]
+        ln, _, _ = lane(api, [s], {"j_3": lambda st, pub: live.LiveSession(
+            video_id="liveVid0003", url="https://www.youtube.com/watch?v=liveVid0003",
+            recording=st.recorder, fmt=format_mod.FOURS, pipeline=Dark(), sheet=3,
+            publish=pub, progress=lambda m: None)})
+        ln.clock = lambda: t[0]
+        ln.step()
+        s.stop_requested = True
+        for _ in range(10):                      # no time passes: no overrun
+            ln.step()
+        assert s.recorder.finished_stream == 1   # head 600 >= 400 + the board margin
+        assert [(j, e) for j, _k, e in api.failed] == [
+            ("j_3", "the stream ended before it could be calibrated")]
+
 
 def test_own_until_is_sent_once():
     api = Api([camera_job(3)])

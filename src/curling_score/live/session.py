@@ -217,10 +217,15 @@ class LiveSession:
         return self.own_until_s is None and (self.handoff_s is not None
                                              or self.stream_end_s is not None)
 
+    def _mark(self) -> float:
+        """Where this game began finding the end of its span: the earlier of
+        the next game's opening and its stream's end."""
+        return min(t for t in (self.handoff_s, self.stream_end_s) if t is not None)
+
     def _decide_own_until(self):
         if not self.deciding():
             return
-        mark = min(t for t in (self.handoff_s, self.stream_end_s) if t is not None)
+        mark = self._mark()
         ends = [e for g in segment.settled_ends(self.samples, self.min_end_s,
                                                 ended=self.recording.ended())
                 for e in g.ends]
@@ -232,9 +237,12 @@ class LiveSession:
             active_before=before[-1] if before else None, cleared=self._cleared)
         if got is None:
             return
-        self.own_until_s = float(got)
+        self._own_until(got)
+
+    def _own_until(self, t, why=""):
+        self.own_until_s = float(t)
         self.samples = [x for x in self.samples if x.t < self.own_until_s]
-        self.progress(f"this game's span of the sheet ends at {self.own_until_s:.0f} s")
+        self.progress(f"this game's span of the sheet ends at {self.own_until_s:.0f} s{why}")
 
     def _cleared(self, t_end, t_next):
         """The board cleared across a gap, or None until it is recorded far
@@ -299,8 +307,11 @@ class LiveSession:
             return False
         if self.calibration is not None and head - self.start_s >= CALIB_GIVE_UP_S:
             return False          # a working calibration is kept after an hour
-        if self.calibration is None and ended:
-            return True           # a stream shorter than the wait still gets one
+        if self.calibration is None and (ended or self.deciding()):
+            # A stream shorter than the wait still gets one; so does a game
+            # whose stream ended (or the next game opened) before it had one:
+            # until it has one it cannot say where its span ends.
+            return True
         return head >= self.next_calibration_s
 
     def _calibrate(self, head):
@@ -314,6 +325,11 @@ class LiveSession:
             self.progress(f"calibration from {head:.0f} s failed: {exc}")
             if self.calibration is None and head - self.start_s >= CALIB_GIVE_UP_S:
                 raise LiveError(f"no calibration after {head:.0f} s: {exc}") from exc
+            if self.calibration is None and self.deciding():
+                # Nothing on the sheet can be read -- on 2026-11-15 a game
+                # taken up after its last end, the far end's lights off -- so
+                # there is no game it could follow: its span ends at the mark.
+                self._own_until(self._mark(), ": the sheet could not be read")
             return "calibration failed"
         if (got.side_expected and self.calibration is not None
                 and _side_worth(got) < _side_worth(self.calibration)):
@@ -339,8 +355,10 @@ class LiveSession:
     # --- profile and ends -----------------------------------------------------
 
     def _extend_profile(self):
-        if self.own_until_s is not None:
-            return                # nothing past its own span is read again
+        if self.own_until_s is not None and self.profiled_to is not None:
+            # Nothing past its own span is read again. A span decided before
+            # anything was read (no calibration then) is still read, up to it.
+            return
         head = self.recording.head_s()
         if (self.profiled_to is not None and not self.recording.ended()
                 and head - self.profiled_to < PROFILE_EVERY_S):
