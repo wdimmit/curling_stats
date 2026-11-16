@@ -15,7 +15,10 @@ private at https://claude.ai/artifact/5uYAEaCmmM7rgcohuZYuco, and the scripts th
 page. It found:
 
 - All sheets together read 69.8, 66.3, 61.6 and 62.8 in on the Curl figure for the weeks of
-  Oct 19, Oct 26, Nov 2 and Nov 9.
+  Oct 19, Oct 26, Nov 2 and Nov 9. The spike's weeks ran Monday to Sunday; the real page's run
+  Sunday to Saturday (below), so its figures for these weeks will differ somewhat.
+- Mondays to Fridays curled less from Nov 2 on, and Sunday already did on Nov 1, so the change
+  came between Fri Oct 30 and Sun Nov 1. Monday weeks split that Sunday from the weekdays around it.
 - Week to week, a change of about 4 in on one sheet, or 2 in for the club, shows clearly.
 - Each week was processed by different pipeline versions. On nights that mixed versions, newer
   versions read about 1 in more curl, not less, so the versions do not explain the trend.
@@ -25,6 +28,9 @@ page. It found:
 - A page for signed-in members that shows every week of the current season. For each week it
   gives one figure for all sheets together and one per sheet. Each figure carries a likely range,
   and each week's change from the week before is called clear or not.
+- **Weeks run Sunday to Saturday**, Seattle time (the user's choice). A week is named by its
+  Sunday: "week of Nov 1" is Sun Nov 1 to Sat Nov 7. A week's Sunday games are read with the
+  weekdays that follow them, which keeps the Oct 30 – Nov 1 change at a single week boundary.
 - It reads the same rocks and the same two figures as `/ice`:
   - rocks that came to rest in the house without touching a stone;
   - the **Curl figure**, sideways at rest from the thrown line;
@@ -58,8 +64,10 @@ page. It found:
   (`buildGameView`).
 - **Timelines are large.** One game's timeline is 0.3 to 1 MB. A league week is about 75 games.
 - **Sign-in.** Signed-in members only, as on `/ice` and Thinking time.
-- **Time zone.** Times and weeks follow America/Los_Angeles. Daylight saving ended on Nov 1, 2026,
-  inside the week of Oct 26, so a week's dates must come from local dates.
+- **Time zone.** Times and weeks follow America/Los_Angeles. A week starts at local midnight
+  between Saturday and Sunday, and a late Saturday draw is Sunday in UTC, so a game's week must
+  come from its local date. Daylight saving ended at 2 am on Sun Nov 1, 2026, a few hours into
+  the week of Nov 1, so that week is an hour longer.
 - **The video input changed in November.** League games were read from YouTube until camera-direct
   took over:
   - Sunday Skips sheets 3 and 4 on 11/08;
@@ -68,7 +76,7 @@ page. It found:
 
   The input isn't part of the processing version. `Run.source` records it, but the Source doesn't
   carry it. A step in curl at the switch would look exactly like an ice change.
-  - The spike hints at one. In the week of Nov 9, the camera nights changed by +5.0 in (Monday) and
+  - The spike hints at one. In its (Monday) week of Nov 9, the camera nights changed by +5.0 in (Monday) and
     +2.2 in (Tuesday) against the week before, while the YouTube nights changed by −1.1 to +2.3 in.
     That's two or three draws a night, too few to say.
   - The YouTube copies of the camera games from 11/08 to 11/13 stay in the workers' recording cache
@@ -148,7 +156,7 @@ It is built from `repo.list_sources` alone and never loads a timeline.
   (a season runs Sep to Aug), Seattle time.
 - **Season start.** It can be set later than Sep 1 (a constant). See the early-season check under
   Rollout.
-- **Each game:** `sid`, `sheet`, `start` (ISO), `week` (the Monday's date, Seattle), `slot`, the
+- **Each game:** `sid`, `sheet`, `start` (ISO), `week` (the Sunday's date, Seattle), `slot`, the
   processing version's short form (`2026.11.10.1`), the input (`youtube` / `cameras`), and either
   its rows or `"pending"` when its `ice` is missing or stale.
 - **Which games count.** Only slots played in at least two weeks of the season count. A one-off
@@ -238,10 +246,12 @@ check under Rollout:
 - `tests/test_ice_weekly_js.py` (Node), for `iceweekly.mjs`:
   - the polish recovers week effects built into made-up data;
   - the changes, same-draw counts, minimums, the partial week and the by-night table.
-- **API tests.** Sign-in, the payload's shape, pending games, the season's start, and week keys
-  across the Nov 1 change from daylight saving.
-- **A check during the build, not a test.** Run the finished arithmetic on the spike's rows and
-  compare with `weekly.json`.
+- **API tests.** Sign-in, the payload's shape, pending games, the season's start, and week keys:
+  a 9 pm Saturday draw (Sunday in UTC) stays in its Saturday's week, a Sunday game starts a new
+  week, and Sun Nov 1 with its change from daylight saving lands in the week of Nov 1.
+- **A check during the build, not a test.** Switch the kit's `ana.py` to Sunday weeks (its
+  `week_of`), rerun it, and compare the finished arithmetic's output on the spike's rows with that
+  `weekly.json`. The kit has no games from Sun Oct 18, so its first Sunday week is short a day.
 - **Phone check.** The page renders at 390 px using `devserve` and `cdp.mjs`, and
   `test_frontend_build.py` passes.
 
