@@ -238,6 +238,9 @@ class Settings:
     # Off until a worker that can see them (WORKER_PRACTICE=1 and
     # WORKER_CAMERAS=1) is running; turning it off is how practice is closed.
     practice_enabled: bool = False
+    # A note at the top of My practice and the sheet pages, e.g. that the
+    # computer that reads the cameras is down. Empty shows none.
+    practice_notice: str = ""
     # Start needs a validated account, or a request from one of these: the
     # club's public address, as client_ip sees it.
     club_ips: frozenset = frozenset()
@@ -290,6 +293,7 @@ class Settings:
             allowed_channels=chans,
             require_approval=env("REQUIRE_APPROVAL", "0") in ("1", "true", "yes"),
             practice_enabled=env("PRACTICE_ENABLED", "0") in ("1", "true", "yes"),
+            practice_notice=env("PRACTICE_NOTICE", "").strip(),
             club_ips=frozenset(ip.strip() for ip in env("PRACTICE_CLUB_IPS", "").split(",")
                                if ip.strip()),
             practice_max_camera_watches=int(env("PRACTICE_MAX_CAMERA_WATCHES", "2")),
@@ -3062,7 +3066,7 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
                         "ended_at": _iso(s.ended_at), "end_reason": s.end_reason,
                         "active": s.active,
                         "throws": practice.throw_count(docs[s.watch_id], s, t)})
-        return {"sessions": out}
+        return {"sessions": out, "notice": settings.practice_notice or None}
 
     # A person's own sensors, pushed by their app with a key they made here.
     def key_view(k: ApiKey) -> dict:

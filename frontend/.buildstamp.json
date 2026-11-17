@@ -52,7 +52,7 @@
     "frontend/site/Label.jsx": "0f4d4714f6324d048360fff8baa5aef90898e44982ff2d6e4b96220d53a33ed0",
     "frontend/site/Mine.jsx": "9012ae634457e1fd1f2e5347e192cd7942fa735107794ee7c50e3682a3580cf6",
     "frontend/site/Playlists.jsx": "d70fb691b84f795a8d63dce6e949b7345778f2839b9e7b06dbc32440fd1a54ea",
-    "frontend/site/Practice.jsx": "c9b4a32fb3706e35a5d6d8e5ecd486a53dec5d549853ad0273f7efa329a4b7fa",
+    "frontend/site/Practice.jsx": "5677ca37fc3af88a07414f723bb49e2fde7869d2a8674ac6b56f658036255c6c",
     "frontend/site/PracticeShots.jsx": "54eb31216c3e8c1518724477726317b2094d4138886ace4b07efd97b92c7c873",
     "frontend/site/ShotCharts.jsx": "d27a5573b1d3edab135d269e381345da8546e1bca24bab18b862fd01048096fa",
     "frontend/site/Shots.jsx": "8b6eedac904220718a624a859b02b8ef7393bbd4306c3555624f70dfc17e88cf",
@@ -95,7 +95,7 @@
     "frontend/viewer/main.jsx": "1e45734803d6687722c9109e2cf44d17017e4c70e5300eca42e4ea36f6c3bf22"
   },
   "outputs": {
-    "src/curling_score/service/static/site.js": "b19f2bcf2759795bfd9269e5c85713c34a6c5a1dc16acc656079579851ed9d41",
+    "src/curling_score/service/static/site.js": "50077c1b812561dee8ee34345327386a30e1171f2ca2c2469d4cc5ca2d64435a",
     "src/curling_score/viewer/app.js": "064d861209789d1eb92ec7ad7335ebd585674704f78518d2e72decdcf03cd64c"
   }
 }

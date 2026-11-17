@@ -507,6 +507,7 @@ function Sessions() {
   return (
     <>
       <h2>My practice</h2>
+      {mine.data?.notice && <Warn>{mine.data.notice}</Warn>}
       <p style={{ marginBottom: 6 }}>Start a session on sheet</p>
       <p className="sheets">
         {SHEETS.map(n => <a key={n} className="btn" href={`/practice/sheet/${n}`}>{n}</a>)}
@@ -563,6 +564,7 @@ function Sheet({ sheet }) {
   return (
     <>
       <h2>Sheet {sheet}</h2>
+      {mine.data?.notice && <Warn>{mine.data.notice}</Warn>}
       {mine.loading && !mine.data ? <p className="muted">Loading…</p>
         : current ? <Live id={current} onDone={() => { setSessionId(null); mine.reload(); }} />
         : <Start sheet={sheet} onStarted={setSessionId} />}

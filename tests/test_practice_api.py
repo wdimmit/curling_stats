@@ -25,7 +25,7 @@ S3 = "qJhDHMMtHsE"
 CLUB_IP = "203.0.113.9"
 
 
-def _world(practice=True, max_camera_watches=None):
+def _world(practice=True, max_camera_watches=None, notice=""):
     clock = Clock()
     repo, store = MemoryRepo(), MemoryStore()
     yt = FakeYouTube()
@@ -36,7 +36,7 @@ def _world(practice=True, max_camera_watches=None):
                         admin_token="admin-secret", allowed_channels={CLUB}, model_id="m-abc",
                         firebase_project="proj", firebase_api_key="AIzaFake",
                         firebase_auth_domain="proj.firebaseapp.com",
-                        practice_enabled=practice,
+                        practice_enabled=practice, practice_notice=notice,
                         club_ips=frozenset({CLUB_IP}),
                         **({"practice_max_camera_watches": max_camera_watches}
                            if max_camera_watches is not None else {}))
@@ -738,6 +738,17 @@ class TestWhenTheWorkerGivesUp:
         w["repo"].update_job(watch.job_id, state="failed")      # no fail call reached us
         got = w["client"].get("/api/me/practice", headers=SARAH).json()["sessions"]
         assert got[0]["active"] is False
+
+
+def test_my_practice_carries_the_notice_when_one_is_set(w, monkeypatch):
+    assert w["client"].get("/api/me/practice", headers=SARAH).json()["notice"] is None
+    note = "Practice sessions are unavailable right now: the computer that reads the cameras is down."
+    world = _world(notice=note)
+    assert world["client"].get("/api/me/practice", headers=SARAH).json()["notice"] == note
+    monkeypatch.setenv("PRACTICE_NOTICE", f"  {note} ")
+    assert Settings.from_env().practice_notice == note
+    monkeypatch.setenv("PRACTICE_NOTICE", "")
+    assert Settings.from_env().practice_notice == ""
 
 
 class TestHiding:
