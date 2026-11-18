@@ -1,6 +1,6 @@
 # edge1
 
-Empty-sheet negatives for the next overhead stone model: 95 panel crops with
+Empty-sheet negatives for the next overhead stone model: 98 panel crops with
 empty labels, each a keyframe where overhead-3 boxed a "stone" that is not one.
 Naming: see `datasets/overhead-1/README.md`; the set goes into the next
 overhead set as `logo1` went into overhead-3.
@@ -13,7 +13,7 @@ panel's corner behind the back line read as a yellow stone at 7920 and 7925 s
 to it. `geometry/backpaint.py` and `segment._drop_strays` stop it holding a
 game open; this set is for the model not to see it at all.
 
-**Set** (`sheet4-1103-frames.txt` + `mined-frames.txt`, stems; images and
+**Set** (`sheet4-1103-frames.txt` + `mined-frames.txt` + `sheet4-1117-frames.txt`, stems; images and
 empty labels at Ryzen `/data/wdd/datasets/edge1` and laptop
 `/data/wdd/curling/edge1`, `SHA256SUMS` beside them):
 - 4 top-panel crops of the 11/03 changeover itself (7740, 7760, 7920, 7925 s),
@@ -33,6 +33,17 @@ empty labels at Ryzen `/data/wdd/datasets/edge1` and laptop
     stones -- many parked out of play behind the back line -- or too clipped
     by the frame edge to call, and are left out: a missed real stone would be
     labelled empty.
+
+- 3 more, 2026-11-18 (`sheet4-1117-frames.txt`; hits in laptop
+  `sheet4-1117-hits.json`): 11/17 Tuesday Super League sheet 4 (DEhqbhJv-LA),
+  the 7 pm to 9 pm changeover, charted live as one fourteen-end game. The ice
+  crew's dust mop -- the tan end of its pad -- read as a yellow stone at the top
+  hog line at 7350 s (conf 0.58) and in the bottom house at 7365 (0.41) and
+  7400 (0.66), each the only box in its panel; every house empty, checked by
+  eye. `segment.STRAY_CLUSTER_KEYFRAMES` stops it holding a game open. Cut by
+  the production calibration, imgsz 448, conf 0.30. On the laptop only: the
+  Ryzen was down when they were added, so its copy has 95 until it is synced
+  (`SHA256SUMS` on the laptop covers all 98).
 
 What overhead-3 took for stones, all on an empty sheet: tan broom heads and
 stone pushers (about half; 9 at the back edge of a panel like 11/03's), red

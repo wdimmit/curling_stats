@@ -360,7 +360,19 @@ from pathlib import Path
 # checked on video is false. 1MK77SP66GE (112 rocks): releases, hog times,
 # colours and scores unchanged; splits 107 -> 106. No run reads stones by
 # colour any more: without a stone model it does not start.
-PIPELINE_VERSION = "2026.11.10.1"
+# 2026.11.18.1: a wall board whose team marker has a card hung over it is
+# found (`scoreboard._cut_markers`): 11/17 Tuesday Super League sheet 4 hung
+# the end-1 card on the red marker through the 7 pm game, and no board was read
+# until it was cleared -- no scores, and no clear to end the game. And strays
+# under a minute apart, in either house, are one stray of at most three
+# keyframes (`segment.STRAY_CLUSTER_KEYFRAMES`): the same changeover's dust
+# mop read as a stone at 7350, 7365 and 7400 s and kept 405 s of empty sheet
+# from ending the game; charted live as one 14-end game, its profile now
+# splits after end 8, and the board's clear agrees.
+# Profile-only A/B on the 91 kept recordings of 10/14-11/03 under 10 hash
+# seeds: one changes, GWAZF4Np3pQ's post-game phantom end (already dropped as
+# nothing thrown, so its chart is unchanged).
+PIPELINE_VERSION = "2026.11.18.1"
 
 
 def model_id(weights) -> str:
