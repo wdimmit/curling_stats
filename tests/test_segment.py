@@ -421,6 +421,43 @@ class TestAStrayStoneInAChangeover:
     def test_three_keyframes_are_a_stone_held_there(self):
         assert len(segment.segment_games(self._night(stray=3))) == 1
 
+    @staticmethod
+    def _mop(blips):
+        """11/17 on the same sheet, as the kept recording counted it: the 7 pm
+        game's last rock gone at 7165 s, the ice crew's dust mop read as a
+        stone at the top hog line at 7350 and in the bottom house at 7365 and
+        7400, the 9 pm game's first delivery at 7580."""
+        return profile([(180, 0, 6), (180, 5, 0), (35, 0, 0), *blips, (35, 0, 0),
+                        (180, 0, 4), (180, 3, 0)])
+
+    MOP = [(1, 1, 0), (2, 0, 0), (1, 0, 1), (6, 0, 0), (1, 0, 1)]
+
+    def test_strays_close_together_in_either_house_are_one_stray(self):
+        games = segment.segment_games(self._mop(self.MOP))
+        assert [len(g.ends) for g in games] == [2, 2]
+        assert games[0].ends[-1].end_s <= 1800.0 + 10.0
+
+    def test_without_the_cluster_they_held_the_game_open(self, monkeypatch):
+        monkeypatch.setattr(segment, "STRAY_CLUSTER_KEYFRAMES", 1)
+        assert len(segment.segment_games(self._mop(self.MOP))) == 1
+
+    def test_more_keyframes_than_a_stray_in_all_are_something_there(self):
+        blips = self.MOP + [(6, 0, 0), (1, 1, 0)]
+        assert len(segment.segment_games(self._mop(blips))) == 1
+
+    def test_a_stone_held_among_them_keeps_them_all(self):
+        blips = [(1, 1, 0), (2, 0, 0), (3, 0, 1)]
+        assert len(segment.segment_games(self._mop(blips))) == 1
+
+    def test_a_cluster_streamed_live_posts_the_same_ends(self):
+        samples = self._mop(self.MOP)
+        whole = [[(e.house, e.start_s, e.end_s) for e in g.ends]
+                 for g in segment.segment_games(samples)]
+        for n in range(1, len(samples) + 1, 3):
+            for g in segment.settled_ends(samples[:n]):
+                for e in g.ends:
+                    assert (e.house, e.start_s, e.end_s) in whole[g.index]
+
     def test_not_with_under_a_minute_of_empty_sheet_on_one_side(self):
         # 200 s before it and 50 s after: as long as a changeover in all, but
         # the stone is not alone.

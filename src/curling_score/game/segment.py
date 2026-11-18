@@ -78,8 +78,13 @@ PASSING_KEYFRAMES = 2
 STRAY_KEYFRAMES = 2
 # ... with at least this much empty sheet either side of it: a delivery thrown
 # through an emptied house in the course of an end has the next rock 30-40 s
-# behind it, and the end before it as close.
+# behind it, and the end before it as close. Strays closer together than this
+# are one stray, whichever houses they are in: 11/17 on the same sheet, the ice
+# crew's dust mop read as a stone at the top hog line and then twice in the
+# bottom house, 15 s and 35 s apart, three minutes into a 405 s changeover.
 STRAY_EMPTY_S = 60.0
+# ... and no more keyframes than this between them all.
+STRAY_CLUSTER_KEYFRAMES = 3
 # How far past the rule's own threshold a stretch of play or of empty sheet
 # must run before a stream still being recorded treats it as settled. The
 # smoothing can still relabel the last couple of samples, which can take a
@@ -232,20 +237,46 @@ def _drop_strays(runs, raw, samples) -> list:
     nothing sits empty that long, a stray never moves an end -- its short run
     may be a delivery thrown through an emptied house, which is still in its
     end's window. Here it only lets the empty sheet end the game it would have
-    ended.
+    ended. Strays with less than ``STRAY_EMPTY_S`` between them, in either
+    house, are taken as one, of at most ``STRAY_CLUSTER_KEYFRAMES`` in all; a
+    run of more than ``STRAY_KEYFRAMES`` among them is a stone held there, and
+    they are left as they are.
     """
     def span(r):
         return samples[r[2] - 1].t - samples[r[1]].t
 
+    def seen(r):
+        h, i0, i1 = r
+        return sum(raw[i] == h for i in range(i0, i1))
+
+    def stray(r):
+        return r[0] is not None and seen(r) <= STRAY_KEYFRAMES
+
+    def empty(r):
+        return r[0] is None and span(r) >= STRAY_EMPTY_S
+
     out = list(runs)
     k = 1
     while k < len(out) - 1:
-        before, (h, i0, i1), after = out[k - 1], out[k], out[k + 1]
-        if (h is not None and before[0] is None and after[0] is None
-                and sum(raw[i] == h for i in range(i0, i1)) <= STRAY_KEYFRAMES
-                and span(before) >= STRAY_EMPTY_S and span(after) >= STRAY_EMPTY_S
+        if not (empty(out[k - 1]) and stray(out[k])):
+            k += 1
+            continue
+        # Through the strays that follow, across the short empty runs between
+        # them, to the next long empty run.
+        j, alone = k, False
+        while j + 1 < len(out):
+            nxt = out[j + 1]
+            if empty(nxt):
+                alone = True
+                break
+            if nxt[0] is not None and not stray(nxt):
+                break
+            j += 1
+        before, after = out[k - 1], out[j + 1] if alone else None
+        if (alone and sum(seen(r) for r in out[k:j + 1] if r[0] is not None)
+                <= STRAY_CLUSTER_KEYFRAMES
                 and samples[after[2] - 1].t - samples[before[1]].t >= GAME_GAP_S):
-            out[k - 1:k + 2] = [(None, before[1], after[2])]
+            out[k - 1:j + 2] = [(None, before[1], after[2])]
             continue
         k += 1
     return out
