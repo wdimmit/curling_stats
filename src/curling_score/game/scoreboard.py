@@ -128,6 +128,70 @@ def _blobs(mask, min_area=_MIN_MARKER_AREA):
     ]
 
 
+# A card hung over a team marker cuts it in two. 11/17 Tuesday Super League
+# sheet 4: the end-1 card hung on the red marker through the whole 7 pm game,
+# leaving 76 px and 78 px of red either side of it, each under
+# `_MIN_MARKER_AREA`, so no board was found until the board was cleared --
+# neither its scores nor the clear that ends a game (`boardsplit`).
+_MIN_PIECE_AREA = 30
+# The pieces share the marker's flat side and are no further apart than a card
+# is wide, well under half the marker's width.
+_PIECE_EDGE_PX = 2
+_MAX_PIECE_GAP = 0.5
+# Each marker is a half disc, yellow's flat side up and red's down: its
+# centroid sits 4r/3pi from the flat side. On whole markers of five sheets the
+# centroid this puts back is within 1.3 px of the measured one.
+_HALF_DISC_CENTROID = 4.0 / (3.0 * np.pi)
+# What cut it is a card: white between the pieces, but for its digit's stroke
+# (0.66 of the gap on 11/17). A person in front of the board cuts a marker too,
+# and showed one half of it beside some other patch of colour (0.0 white, on
+# 11/16 sheet 3): that is no marker put back.
+_CARD_V, _CARD_S = 140, 60
+_MIN_CARD_WHITE = 0.4
+# A marker put back is about the size of the whole one it pairs with: red reads
+# up to 1.33x yellow's area on the five sheets' whole pairs, and 1.33x on
+# 11/17's put back.
+_MAX_PAIR_AREA_RATIO = 1.8
+
+
+def _cut_markers(mask, hsv, flat_side: str):
+    """Markers a card has cut in two, as (x, y, area) like `_blobs`: two pieces
+    side by side on one flat side, each too small to be a marker, with a card's
+    white between them, put back together as the half disc they were cut from.
+    The card hangs over the middle, so the marker's width and flat side survive
+    it; its centroid is put where the whole half disc's would be, and its area
+    is the whole disc's."""
+    n, _, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+    pieces = [stats[i] for i in range(1, n)
+              if _MIN_PIECE_AREA <= stats[i, cv2.CC_STAT_AREA] < _MIN_MARKER_AREA]
+    out = []
+    for i, a in enumerate(pieces):
+        for b in pieces[i + 1:]:
+            left, right = (a, b) if a[0] <= b[0] else (b, a)
+            x0, x1 = int(left[0]), int(right[0] + right[2] - 1)
+            gap = right[0] - (left[0] + left[2])
+            width = x1 - x0 + 1
+            if flat_side == "top":
+                edges = (int(a[1]), int(b[1]))
+            else:
+                edges = (int(a[1] + a[3] - 1), int(b[1] + b[3] - 1))
+            if abs(edges[0] - edges[1]) > _PIECE_EDGE_PX or not 0 < gap <= _MAX_PIECE_GAP * width:
+                continue
+            y0 = int(min(a[1], b[1]))
+            y1 = int(max(a[1] + a[3], b[1] + b[3]))
+            between = hsv[y0:y1, int(left[0] + left[2]):int(right[0])]
+            white = (between[..., 2] >= _CARD_V) & (between[..., 1] <= _CARD_S)
+            if not white.size or white.mean() < _MIN_CARD_WHITE:
+                continue
+            r = width / 2.0
+            if flat_side == "top":
+                y = min(edges) - 0.5 + _HALF_DISC_CENTROID * r
+            else:
+                y = max(edges) + 0.5 - _HALF_DISC_CENTROID * r
+            out.append(((x0 + x1) / 2.0, y, int(np.pi * r * r / 2.0)))
+    return out
+
+
 def _horizontal_lines(gray, x0, x1, y0, y1):
     """Rows within a column range that are almost entirely dark."""
     band = gray[max(0, y0) : y1, max(0, x0) : x1]
@@ -165,15 +229,16 @@ def find_board(image) -> "BoardGeometry | None":
     ymask = cv2.morphologyEx(ymask, cv2.MORPH_CLOSE, kernel)
     rmask = cv2.morphologyEx(rmask, cv2.MORPH_CLOSE, kernel)
 
-    reds = _blobs(rmask)
-    pairs = []
-    for yx, yy, yarea in _blobs(ymask):
-        for rx, ry, rarea in reds:
-            if abs(rx - yx) > _MARKER_DX:
-                continue
-            if not (_MARKER_DY[0] <= ry - yy <= _MARKER_DY[1]):
-                continue
-            pairs.append((yarea + rarea, yx, yy, ry))
+    def pairs(yellows, reds):
+        out = []
+        for yx, yy, yarea in yellows:
+            for rx, ry, rarea in reds:
+                if abs(rx - yx) > _MARKER_DX:
+                    continue
+                if not (_MARKER_DY[0] <= ry - yy <= _MARKER_DY[1]):
+                    continue
+                out.append((yarea + rarea, yx, yy, ry, yarea, rarea))
+        return out
 
     # The largest pair first -- but since the 2026 re-aim, sheets 3 and 4's
     # camera also shows the next sheet's markers at the frame's right edge,
@@ -181,7 +246,19 @@ def find_board(image) -> "BoardGeometry | None":
     # shot. A board whose card slots run off the frame cannot be read, so it is
     # passed over, and so is a pair with no printed rules around it.
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(float)
-    for _, ax, ay, ry in sorted(pairs, reverse=True):
+    yellows, reds = _blobs(ymask), _blobs(rmask)
+    for _, ax, ay, ry, *_ in sorted(pairs(yellows, reds), reverse=True):
+        geom = _board_at(gray, ax, ay, ry)
+        if geom is not None:
+            return geom
+    # Only then a marker a card has cut in two (`_cut_markers`), beside a whole
+    # one of about its size: every board found whole is found as it always was.
+    cut_y, cut_r = _cut_markers(ymask, hsv, "top"), _cut_markers(rmask, hsv, "bottom")
+    if not cut_y and not cut_r:
+        return None
+    cut = [p for p in pairs(yellows, cut_r) + pairs(cut_y, reds)
+           if max(p[4], p[5]) <= _MAX_PAIR_AREA_RATIO * min(p[4], p[5])]
+    for _, ax, ay, ry, *_ in sorted(cut, reverse=True):
         geom = _board_at(gray, ax, ay, ry)
         if geom is not None:
             return geom

@@ -80,6 +80,86 @@ class TestANeighbouringBoardAtTheEdgeOfTheFrame:
         assert SB.find_board(img) is None
 
 
+def _wall_with_half_discs(card_on=None, card_w=10, x=1415, card=(245, 245, 245)):
+    """A board with the club's markers as they are: half discs, yellow's flat
+    side up and red's down (11/17 sheet 4: 31 px wide, 48 px apart), and the
+    three printed rules -- and a card hung over the middle of one of them, as
+    the end-1 card hung on the red marker through the 7 pm game (or, in
+    another colour than a card's, something else in front of it)."""
+    img = np.full((1080, 1920, 3), 200, np.uint8)
+    r = 15
+    y_flat, r_flat = 120, 190            # yellow's flat top, red's flat bottom
+    x0, x1 = x - 40, x + 290
+    cv2.rectangle(img, (x0, 60), (x1, 215), (150, 150, 150), -1)
+    for y in (112, 160, 205):            # under the banner, under 1-14, the bottom
+        cv2.rectangle(img, (x0, y - 1), (x1, y + 1), (20, 20, 20), -1)
+    cv2.ellipse(img, (x, y_flat), (r, r), 0, 0, 180, (40, 200, 230), -1)     # yellow
+    cv2.ellipse(img, (x, r_flat), (r, r), 0, 180, 360, (40, 40, 200), -1)    # red
+    if card_on is not None:
+        flat = {"yellow": y_flat, "red": r_flat}[card_on]
+        top, bottom = (flat - 1, flat + r + 3) if card_on == "yellow" else (flat - r - 3, flat + 1)
+        cv2.rectangle(img, (x - card_w // 2, top), (x + card_w // 2, bottom), card, -1)
+    return img
+
+
+class TestACardOverAMarker:
+    """A card hung over a team marker cut it into two pieces, each too small to
+    be a marker, and no board was found for the whole 7 pm game on 11/17 sheet
+    4: neither its scores nor the clear that ends it, so the 9 pm game was run
+    onto it. The marker is put back together from its pieces -- its width and
+    flat side are untouched -- where the board would otherwise be lost."""
+
+    @pytest.mark.parametrize("card_on", ["red", "yellow"])
+    def test_the_board_is_found_where_it_is_without_the_card(self, card_on):
+        whole = SB.find_board(_wall_with_half_discs())
+        cut = SB.find_board(_wall_with_half_discs(card_on=card_on))
+        assert whole is not None and cut is not None
+        assert cut.anchor_x == pytest.approx(whole.anchor_x, abs=1.0)
+        assert cut.dy == pytest.approx(whole.dy, abs=1.0)
+        assert np.allclose(cut.slot_x, whole.slot_x, atol=4.0)
+        assert (cut.top_line_y, cut.mid_line_y, cut.bottom_line_y) == \
+            (whole.top_line_y, whole.mid_line_y, whole.bottom_line_y)
+
+    def test_two_red_pieces_with_no_board_around_them_are_no_board(self):
+        img = np.full((1080, 1920, 3), 200, np.uint8)
+        cv2.ellipse(img, (900, 120), (15, 15), 0, 0, 180, (40, 200, 230), -1)
+        cv2.ellipse(img, (900, 190), (15, 15), 0, 180, 360, (40, 40, 200), -1)
+        cv2.rectangle(img, (895, 170), (905, 191), (245, 245, 245), -1)
+        assert SB.find_board(img) is None
+
+    def test_pieces_far_apart_are_two_things_not_one_marker(self):
+        mask = np.zeros((300, 400), np.uint8)
+        cv2.rectangle(mask, (100, 100), (109, 109), 255, -1)
+        cv2.rectangle(mask, (200, 100), (209, 109), 255, -1)
+        hsv = np.full((300, 400, 3), (0, 0, 245), np.uint8)
+        assert SB._cut_markers(mask, hsv, "bottom") == []
+
+    def test_a_marker_cut_by_something_dark_is_not_put_back(self):
+        """11/16 sheet 3: a person in front of the board showed half the red
+        marker beside another patch of red, and a board was laid out on the
+        two at the wrong scale. Only a card's white puts a marker back."""
+        img = _wall_with_half_discs(card_on="red", card=(30, 30, 40))
+        assert SB.find_board(img) is None
+
+    @staticmethod
+    def _wide_strips():
+        """No red marker; two thin red strips either side of a card's white,
+        on one flat edge, spanning 51 px under a 31 px yellow marker."""
+        img = _wall_with_half_discs()
+        cv2.rectangle(img, (1395, 170), (1435, 191), (150, 150, 150), -1)
+        cv2.rectangle(img, (1390, 186), (1409, 190), (40, 40, 200), -1)
+        cv2.rectangle(img, (1421, 186), (1440, 190), (40, 40, 200), -1)
+        cv2.rectangle(img, (1410, 175), (1420, 191), (245, 245, 245), -1)
+        return img
+
+    def test_a_marker_put_back_far_larger_than_its_partner_is_no_pair(self):
+        assert SB.find_board(self._wide_strips()) is None
+
+    def test_without_the_size_test_they_would_have_made_a_board(self, monkeypatch):
+        monkeypatch.setattr(SB, "_MAX_PAIR_AREA_RATIO", 100.0)
+        assert SB.find_board(self._wide_strips()) is not None
+
+
 class TestTemplates:
     """The printed 1-14 row is the exemplar set for the card digits: same
     font, same scale, same lighting, same frame. Nothing is shipped or
