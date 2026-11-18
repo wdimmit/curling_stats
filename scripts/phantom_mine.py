@@ -174,7 +174,7 @@ def _yolo_lines(result, classes, w, h, with_conf=False):
     return lines
 
 
-def mine_video(vid, doc, video, root, out: Path, models, other_ends, rng, deadline):
+def mine_video(vid, doc, video, root, out: Path, models, other_ends, rng, deadline, caches=()):
     import importlib.util
 
     import cv2
@@ -188,8 +188,11 @@ def mine_video(vid, doc, video, root, out: Path, models, other_ends, rng, deadli
     det5, det3, o3, o5 = models
     setups, panels = R._compute_setups(video)
     strip = proxy.strip_rect(panels.top, panels.bottom)
-    read_path = proxy.proxy_path(vid, strip, root)
-    if not read_path.is_file():
+    # The video and its proxy may be in different caches (a reprocess hard-linked
+    # the video into the other worker's cache and built its proxy there).
+    read_path = next((p for p in (proxy.proxy_path(vid, strip, r) for r in [root, *caches])
+                      if p.is_file()), None)
+    if read_path is None:
         return {"video": vid, "skipped": "no proxy for this calibration's strip"}
     read_setups = A._proxy_setups(setups, strip)
     cal = doc.get("calibration") or {}
@@ -270,7 +273,8 @@ def cmd_mine(args) -> int:
         root = video.parent.parent
         t0 = time.time()
         try:
-            res = mine_video(vid, doc, video, root, out, models, args.other_ends, rng, deadline)
+            res = mine_video(vid, doc, video, root, out, models, args.other_ends, rng, deadline,
+                             caches=args.caches)
         except Exception as err:  # noqa: BLE001 -- one bad video must not stop the run
             res = {"video": vid, "error": f"{type(err).__name__}: {err}"}
         done.write_text(json.dumps(res))
