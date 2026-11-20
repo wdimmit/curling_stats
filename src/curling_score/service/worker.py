@@ -7,6 +7,7 @@ restarted safely is already true of the pipeline: caches make a repeated run
 cheap, and the API's lease makes an abandoned one reappear.
 """
 
+import errno
 import json
 import logging
 import os
@@ -34,10 +35,19 @@ UPLOAD_TIMEOUT_S = 600.0
 # Short, because a progress post that is not answered promptly has already
 # failed at its job of being timely, and the next one is seconds away.
 PROGRESS_TIMEOUT_S = 15.0
+# A worker that can no longer open the GPU exits with this, once it holds
+# nothing, for its container to be restarted (gpu_reachable).
+GPU_LOST_EXIT = 3
+# How long that exit waits for recordings still being kept.
+KEEPING_WAIT_S = 900.0
 
 
 class Lost(Exception):
     """The API says this job is no longer ours; stop working on it."""
+
+
+class GpuLost(Exception):
+    """This container can no longer open the GPU (gpu_reachable)."""
 
 
 class Yield(Exception):
@@ -233,6 +243,42 @@ def gpu_name() -> str | None:
     except Exception:  # noqa: BLE001
         pass
     return None
+
+
+def gpu_reachable(dev: Path = Path("/dev")) -> bool | None:
+    """Whether this container can still open the GPU's device nodes.
+
+    False when opening one is refused with EPERM: the container's device
+    cgroup no longer lets it in. A host ``systemctl daemon-reload`` does that
+    to a running container under Docker's systemd cgroup driver -- snapd and
+    apt-daily-upgrade both reload -- because the devices ``--gpus`` adds come
+    from the nvidia hook, not the container's spec, and systemd re-applies the
+    spec without them (so does ``docker update``). A process that already had
+    a CUDA context carries on; anything that opens the GPU afterwards fails
+    ("CUDA-capable device(s) is/are busy or unavailable", "Failed to
+    initialize NVML"). A worker that had not opened it yet then fails every
+    job it claims within seconds, so it claims more than a healthy one: 91
+    jobs, nine sheets, on 2026-11-18/19. Restarting the container brings the
+    devices back.
+
+    None where there are no nvidia device nodes: no GPU here, nothing to
+    check. Any other error opening one is not this, and a restart would not
+    cure it, so it does not count."""
+    nodes = [p for p in (dev / "nvidiactl", *sorted(dev.glob("nvidia[0-9]*"))) if p.exists()]
+    if not nodes:
+        return None
+    for node in nodes:
+        try:
+            os.close(os.open(node, os.O_RDWR))
+        except OSError as exc:
+            if exc.errno == errno.EPERM:
+                return False
+    return True
+
+
+def gpu_ok() -> bool:
+    """Whether to claim work: unless this container has lost its GPU."""
+    return gpu_reachable() is not False
 
 
 class CameraFilesGone(Exception):
@@ -473,13 +519,18 @@ def resolve_skip_longview() -> bool:
 def run_forever(api: ApiClient, worker_id: str, *, root: Path, weights: str | None,
                 out_dir: Path, cache_gb: float, min_free_gb: float = 0.0,
                 recording_days: float | None = None, skip_longview: bool = False, sleep=time.sleep, once: bool = False,
-                live=None, **process_kw):
+                live=None, gpu_ok=None, **process_kw):
     """Claim and process jobs until stopped.
 
     With a ``live`` lane, live streams come first: while the lane has any,
     the loop steps them and claims nothing else, and a recording already in
     hand is handed back (``/yield``) as soon as one appears -- the lane's
     manager thread claims live jobs by itself. Without one, as before.
+
+    ``gpu_ok`` is asked before each claim. Once it says no, nothing more is
+    claimed -- the live lane is asked the same -- and with no streams left in
+    hand the loop raises GpuLost, for the worker to exit and its container to
+    be restarted: claimed, each job would fail in seconds (gpu_reachable).
     """
     model = version.model_id(weights)
     gpu = gpu_name()
@@ -501,6 +552,8 @@ def run_forever(api: ApiClient, worker_id: str, *, root: Path, weights: str | No
             continue
         if once and served_live:
             return
+        if gpu_ok is not None and not gpu_ok():
+            raise GpuLost("this container can no longer open the GPU")
         try:
             claim = vod_claim()
             job = (api.claim(worker_id, model, gpu) if live is None and len(claim) == 1
@@ -591,8 +644,9 @@ def build_live(api_url, token, worker_id, *, root: Path, weights,
                skip_longview: bool = False, start: bool = True,
                cache_gb: float | None = None, min_free_gb: float = 0.0,
                recording_days: float | None = None,
-               fp_harvest: fpframes.Settings | None = None):
+               fp_harvest: fpframes.Settings | None = None, can_claim=None):
     """The live lane, when ``WORKER_LIVE=1`` asks for one; None otherwise.
+    Its manager claims only while ``can_claim()`` says yes, when given.
 
     Its manager gets an API client of its own, since it talks to the API from
     its own thread, and follows up to ``LIVE_MAX_STREAMS`` streams at once.
@@ -659,7 +713,8 @@ def build_live(api_url, token, worker_id, *, root: Path, weights,
         max_streams=int(os.environ.get("LIVE_MAX_STREAMS", manager.MAX_STREAMS)),
         prune=prune_cache if cache_gb is not None else None,
         kinds=live_kinds(), cameras=os.environ.get("WORKER_CAMERAS") == "1",
-        keep_youtube=os.environ.get("CAMERA_KEEP_YOUTUBE") == "1", cams_root=cams_root)
+        keep_youtube=os.environ.get("CAMERA_KEEP_YOUTUBE") == "1", cams_root=cams_root,
+        can_claim=can_claim)
     if start:
         mgr.start()
     return lane.LiveLane(
@@ -691,18 +746,32 @@ def main(argv=None) -> int:
     api = ApiClient(api_url, token)
     # Before build_live: the live lane's thread claims as soon as it starts.
     release_held(api, worker_id)
-    run_forever(
-        api, worker_id,
-        root=root, weights=weights, out_dir=Path(os.environ.get("WORKER_OUT", root / "out")),
-        cache_gb=cache_gb, min_free_gb=min_free_gb, recording_days=recording_days,
-        skip_longview=resolve_skip_longview(),
-        fp_harvest=fp,
-        once="--once" in (argv or sys.argv[1:]),
-        live=build_live(api_url, token, worker_id, root=root, weights=weights,
-                        skip_longview=resolve_skip_longview(),
-                        cache_gb=cache_gb, min_free_gb=min_free_gb,
-                        recording_days=recording_days, fp_harvest=fp),
-    )
+    live = build_live(api_url, token, worker_id, root=root, weights=weights,
+                      skip_longview=resolve_skip_longview(),
+                      cache_gb=cache_gb, min_free_gb=min_free_gb,
+                      recording_days=recording_days, fp_harvest=fp, can_claim=gpu_ok)
+    try:
+        run_forever(
+            api, worker_id,
+            root=root, weights=weights, out_dir=Path(os.environ.get("WORKER_OUT", root / "out")),
+            cache_gb=cache_gb, min_free_gb=min_free_gb, recording_days=recording_days,
+            skip_longview=resolve_skip_longview(),
+            fp_harvest=fp,
+            once="--once" in (argv or sys.argv[1:]),
+            live=live, gpu_ok=gpu_ok,
+        )
+    except GpuLost as exc:
+        log.error("worker %s: %s; exiting for the container to be restarted with it",
+                  worker_id, exc)
+        if live is not None:
+            from curling_score.live import manager
+
+            live.manager.stop()
+            # A finished stream's recording may still be being filed: the
+            # restart clears live/, and the recording with it.
+            if not manager.wait_for_keeping(KEEPING_WAIT_S):
+                log.warning("gave up waiting for recordings still being kept")
+        return GPU_LOST_EXIT
     return 0
 
 

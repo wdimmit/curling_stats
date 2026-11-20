@@ -570,6 +570,110 @@ class TestLiveComesFirst:
         assert api.completed == [] and api.failed == []
 
 
+class TestALostGpu:
+    """A host daemon-reload takes the GPU from a running container (11/18-19:
+    one worker failed 91 jobs in seconds each). It stops claiming, and exits
+    for its container to be restarted with the GPU once it holds nothing."""
+
+    @staticmethod
+    def nodes(tmp_path):
+        for name in ("nvidiactl", "nvidia0", "nvidia-uvm"):
+            (tmp_path / name).write_bytes(b"")
+        return tmp_path
+
+    @staticmethod
+    def refuse(monkeypatch, err, only=None):
+        import errno as errno_mod
+        real = worker.os.open
+
+        def fake(path, flags, *a):
+            if only is None or Path(path).name == only:
+                raise OSError(err, errno_mod.errorcode[err], str(path))
+            return real(path, flags, *a)
+
+        monkeypatch.setattr(worker.os, "open", fake)
+
+    def test_nodes_that_open_are_a_gpu(self, tmp_path):
+        assert worker.gpu_reachable(self.nodes(tmp_path)) is True
+
+    def test_a_node_the_cgroup_refuses_is_a_lost_gpu(self, tmp_path, monkeypatch):
+        import errno as errno_mod
+        self.refuse(monkeypatch, errno_mod.EPERM, only="nvidia0")
+        assert worker.gpu_reachable(self.nodes(tmp_path)) is False
+
+    def test_no_nodes_is_no_gpu_to_lose(self, tmp_path):
+        assert worker.gpu_reachable(tmp_path) is None
+
+    def test_another_error_is_not_this_and_a_restart_would_not_cure_it(self, tmp_path,
+                                                                       monkeypatch):
+        import errno as errno_mod
+        self.refuse(monkeypatch, errno_mod.EACCES)
+        assert worker.gpu_reachable(self.nodes(tmp_path)) is True
+
+    def test_it_claims_nothing_and_stops(self, tmp_path):
+        api = FakeApi([JOB])
+        with pytest.raises(worker.GpuLost):
+            worker.run_forever(api, "home", root=tmp_path, weights=None, out_dir=tmp_path,
+                               cache_gb=1.0, sleep=lambda s: None, gpu_ok=lambda: False)
+        assert api.claims == []
+
+    def test_its_live_streams_are_seen_out_first(self, tmp_path):
+        api, live = FakeApi([JOB]), Live(steps=3)
+        with pytest.raises(worker.GpuLost):
+            worker.run_forever(api, "home", root=tmp_path, weights=None, out_dir=tmp_path,
+                               cache_gb=1.0, sleep=lambda s: None, live=live,
+                               gpu_ok=lambda: False)
+        assert live.stepped == 3 and api.claims == []
+
+    def test_with_the_gpu_it_claims_as_before(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(worker, "process_job",
+                            lambda job, api, wid, **kw: api.complete(job["id"], wid, {}))
+        api = FakeApi([JOB])
+        worker.run_forever(api, "home", root=tmp_path, weights=None, out_dir=tmp_path,
+                           cache_gb=1.0, sleep=lambda s: None, once=True,
+                           gpu_ok=lambda: True)
+        assert len(api.completed) == 1
+
+    def test_main_exits_for_a_restart_once_the_recordings_are_kept(self, monkeypatch,
+                                                                  tmp_path):
+        from curling_score.live import manager as manager_mod
+
+        events = []
+
+        class Api:
+            def __init__(self, url, token, http=None):
+                pass
+
+            def release(self, worker_id):
+                return {}
+
+        lane = SimpleNamespace(manager=SimpleNamespace(stop=lambda: events.append("stop")))
+
+        def build_live(*a, can_claim=None, **kw):
+            events.append(("lane asks", can_claim))
+            return lane
+
+        def run_forever(*a, live=None, gpu_ok=None, **kw):
+            events.append(("loop asks", gpu_ok, live))
+            raise worker.GpuLost("this container can no longer open the GPU")
+
+        monkeypatch.setattr(worker, "ApiClient", Api)
+        monkeypatch.setattr(worker, "build_live", build_live)
+        monkeypatch.setattr(worker, "run_forever", run_forever)
+        monkeypatch.setattr(manager_mod, "wait_for_keeping",
+                            lambda s: events.append(("kept", s)) or True)
+        model = tmp_path / "model.pt"
+        model.write_bytes(b"x")
+        for name, value in (("API_URL", "http://api"), ("WORKER_TOKEN", "t"),
+                            ("WORKER_ID", "home-3070"), ("WEIGHTS", str(model)),
+                            ("CURLING_SCORE_CACHE", str(tmp_path))):
+            monkeypatch.setenv(name, value)
+        monkeypatch.delenv("WORKER_ROLE", raising=False)
+        assert worker.main([]) == worker.GPU_LOST_EXIT
+        assert events == [("lane asks", worker.gpu_ok), ("loop asks", worker.gpu_ok, lane),
+                          "stop", ("kept", worker.KEEPING_WAIT_S)]
+
+
 class TestBuildingTheLiveLane:
     def test_it_is_off_unless_asked_for(self, monkeypatch, tmp_path):
         monkeypatch.delenv("WORKER_LIVE", raising=False)

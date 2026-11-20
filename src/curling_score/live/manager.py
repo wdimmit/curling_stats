@@ -143,8 +143,23 @@ class Stream:
     stop_seen_at: float | None = None
 
 
+KEEP_THREAD = "live-keep"
+
+
 def _in_background(fn):
-    threading.Thread(target=fn, name="live-keep", daemon=True).start()
+    threading.Thread(target=fn, name=KEEP_THREAD, daemon=True).start()
+
+
+def wait_for_keeping(timeout_s: float, *, threads=threading.enumerate,
+                     clock=time.monotonic) -> bool:
+    """Wait up to ``timeout_s`` for the recordings being kept in the
+    background to be filed: their threads are daemons, so a worker that exits
+    takes them with it. True when none is left."""
+    deadline = clock() + timeout_s
+    for t in threads():
+        if t.name == KEEP_THREAD:
+            t.join(max(0.0, deadline - clock()))
+    return not any(t.name == KEEP_THREAD and t.is_alive() for t in threads())
 
 
 class LiveManager:
@@ -152,7 +167,7 @@ class LiveManager:
                  max_streams: int = MAX_STREAMS, make_recorder=None,
                  heartbeat_s: float = HEARTBEAT_S, clock=time.monotonic,
                  prune=None, background=_in_background, kinds=("live",), cameras=False,
-                 keep_youtube=False, make_aligner=None, cams_root=None):
+                 keep_youtube=False, make_aligner=None, cams_root=None, can_claim=None):
         """``prune`` is called once a recording has been kept, to hold the
         cache to its budget; ``background`` runs the keeping, which copies
         gigabytes, somewhere other than the lane's thread. ``kinds`` are the
@@ -163,8 +178,12 @@ class LiveManager:
         ``keep_youtube``, its stream recorded beside it and kept as any live
         game's recording is. A camera game records under ``cams_root`` (the
         workers' shared place), and one that ended with its stream is kept
-        there for reading again."""
+        there for reading again. ``can_claim``, when given, is asked before
+        each claim, and a no claims nothing -- a worker that has lost its GPU
+        (worker.gpu_reachable) -- while the streams in hand are still kept."""
         self.api, self.worker_id, self.model_id, self.gpu = api, worker_id, model_id, gpu
+        self.can_claim = can_claim
+        self._refusing = False
         self.kinds = tuple(kinds)
         self.cameras = cameras
         self.root = Path(root) if root is not None else None
@@ -392,7 +411,7 @@ class LiveManager:
     def poll_once(self):
         # One a poll: two workers then share a draw opened all at once (each
         # sheet's next game, playlists.standbys) rather than one taking it.
-        if len(self.streams()) < self.max_streams:
+        if len(self.streams()) < self.max_streams and self._may_claim():
             job = None
             try:
                 job = self.api.claim(self.worker_id, self.model_id, self.gpu,
@@ -404,6 +423,16 @@ class LiveManager:
                 self._begin(job)
         for stream in self.streams():
             self._keep(stream)
+
+    def _may_claim(self) -> bool:
+        if self.can_claim is None:
+            return True
+        ok = self.can_claim()
+        if ok == self._refusing:          # said once as it changes, not every poll
+            self._refusing = not ok
+            (log.info if ok else log.error)(
+                "live claims %s", "resumed" if ok else "stopped: the GPU cannot be opened")
+        return ok
 
     def _begin(self, job):
         log.info("live job %s: video %s", job["id"], job["video_id"])

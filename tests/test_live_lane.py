@@ -229,6 +229,59 @@ class TestTheManager:
         m.finish(s)
         assert s.recorder.stopped and m.streams() == [] and not m.has_streams()
 
+    def test_without_the_gpu_it_claims_nothing_but_keeps_what_it_has(self, caplog):
+        # 11/18-19: a worker that could no longer open the GPU failed every
+        # live job it claimed within seconds, and so claimed more of them.
+        caplog.set_level("INFO", logger=manager_mod.__name__)
+        gpu = [True]
+        api = Api([live_job(1), live_job(2)])
+        m, t = manager(api, can_claim=lambda: gpu[0])
+        m.poll_once()
+        gpu[0] = False
+        t[0] = 61.0
+        m.poll_once()
+        m.poll_once()
+        assert len(api.claims) == 1
+        assert [s.job["id"] for s in m.streams()] == ["j_1"]
+        assert m.streams()[0].recorder.checks >= 1
+        assert [p[0] for p in api.progress_calls] == ["j_1"]   # its lease still kept
+        assert caplog.text.count("live claims stopped") == 1
+        gpu[0] = True
+        m.poll_once()
+        assert [s.job["id"] for s in m.streams()] == ["j_1", "j_2"]
+        assert "live claims resumed" in caplog.text
+
+
+class TestWaitingForKeeping:
+    class Thread:
+        def __init__(self, name, finishes):
+            self.name, self.finishes, self.joined = name, finishes, []
+
+        def join(self, timeout):
+            self.joined.append(timeout)
+
+        def is_alive(self):
+            return not (self.joined and self.finishes)
+
+    def test_it_waits_for_the_recordings_being_kept_and_nothing_else(self):
+        keep = self.Thread(manager_mod.KEEP_THREAD, finishes=True)
+        other = self.Thread("live-manager", finishes=False)
+        assert manager_mod.wait_for_keeping(30.0, threads=lambda: [keep, other],
+                                            clock=lambda: 0.0)
+        assert keep.joined == [30.0] and other.joined == []
+
+    def test_it_says_when_one_is_still_going(self):
+        keep = self.Thread(manager_mod.KEEP_THREAD, finishes=False)
+        assert not manager_mod.wait_for_keeping(30.0, threads=lambda: [keep],
+                                                clock=lambda: 0.0)
+
+    def test_a_real_keeping_thread_is_waited_for(self):
+        import threading
+
+        done = threading.Event()
+        manager_mod._in_background(lambda: done.wait(0.2))
+        assert manager_mod.wait_for_keeping(5.0)
+
 
 class TestKeepingTheRecording:
     """A whole recording goes into the video cache when its stream is let go,
