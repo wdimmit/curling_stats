@@ -43,6 +43,9 @@ BREAK_FAR_Y = 3.8
 PATH_CONTACT_M = CONTACT_M + 0.10
 
 # -- ice.mjs ----------------------------------------------------------------
+# The house's edge, as constants.mjs R.inHouse writes it. geometry's
+# IN_HOUSE_MAX_D_M (1.829 + 0.142) is 1.9709999999999999, one ulp under.
+IN_HOUSE_M = 1.971
 TAIL_M = 10
 RPM_PER_TURN = 2.5
 
@@ -392,7 +395,7 @@ def rows_raw(doc: dict) -> list[dict]:
                 c, rest = _curl_of(s), _rest_of(s)
                 if not c or c["hit"] is not False or not _is_number(c["m"]) or not rest:
                     continue
-                if math.hypot(rest["x"], rest["y"]) > C.IN_HOUSE_MAX_D_M:
+                if math.hypot(rest["x"], rest["y"]) > IN_HOUSE_M:
                     continue
                 turn = _get(s["line"], "curl")        # a rest read is not a hit: the pipeline's
                 if turn != "left" and turn != "right":

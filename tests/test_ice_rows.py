@@ -203,6 +203,8 @@ class TestWhichRocks:
     def test_the_house_edge(self):
         assert len(read("edge_in")) == 1
         assert read("edge_out") == []
+        assert ice_rows.IN_HOUSE_M == 1.971            # constants.mjs R.inHouse, not geometry's sum
+        assert len(ice_rows.rows_raw(doc([draw(rest=(0.0, 1.971))]))) == 1
 
     def test_a_fours_rock_with_no_broom_is_not_but_a_doubles_one_reads_from_the_tee_line(self):
         assert read("no_broom_fours") == []
