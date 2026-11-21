@@ -39,7 +39,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from curling_score import autoreview, timeline, version, viewer
 from curling_score.game import format as format_mod
 from curling_score.ingest import source
-from curling_score.service import (dedupe, doccache, gameclips, ice_report, labelling,
+from curling_score.service import (dedupe, doccache, gameclips, ice_report, ice_rows, labelling,
                                    streamlinks,
                                    playlist_index, playlists, practice, practice_shots, signin,
                                    slug, team_names, thinking_report)
@@ -682,45 +682,63 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
         if wall and (wall.get("start"), wall.get("end")) != (run.wall_t0, run.wall_t0_end):
             repo.update_run(run.id, wall_t0=wall.get("start"), wall_t0_end=wall.get("end"))
 
-    def refresh_thinking(src: Source, run: Run | None = None) -> Source:
-        """Keep the game's thinking summary in step with what /g/ serves.
+    def refresh_summaries(src: Source, run: Run | None = None) -> Source:
+        """Keep the game's thinking summary and ice rows in step with what /g/
+        serves.
 
-        The thinking report ranks a whole league, and loading a timeline per
-        game to do it would be a megabyte a row, so the numbers are read once
-        here and kept on the source -- from the same trimmed document the
-        review link shows, keyed by the run and play start they came from.
-        Whatever moves either of those calls this again.
+        The thinking report ranks a whole league, and the ice report adds up a
+        week of games; loading a timeline per game to do either would be a
+        megabyte a row, so the numbers are read once here and kept on the
+        source -- from the same trimmed document the review link shows, keyed
+        by the run and play start they came from. Whatever moves either of
+        those calls this again.
+
+        The rows come from the same ``src=None`` document as the thinking.
+        Entered scores, short-handed credit, switched ends, team names and
+        stream links do not move a rock's curl, so they equal what /g/ serves.
         """
         run = run or repo.get_run(src.current_run_id)
         if run is not None and run.id != src.current_run_id:
             return src                  # not this game's run
         if run is not None and run.status in ("pending_approval", "queued", "processing"):
             return src                  # being run again in place; /complete will do it
-        game = None
+        game = doc = None
         if run is not None and run.status == "ready" and run.timeline_key:
             try:
                 doc = game_doc(run, src.game_index, None, src.play_start_s)
                 game = doc["games"][0] if doc.get("games") else None
             except KeyError:
-                pass
+                doc = None
         # Nothing to read -- no run, a failed one, no timeline, no such game in
-        # it -- is summarised as nothing measured, so the report leaves the
+        # it -- is summarised as nothing measured, so the reports leave the
         # game out rather than calling it pending for ever.
-        summary = thinking_report.summarize(game or {}, src.current_run_id, src.play_start_s)
-        if summary == src.thinking:
+        thinking = thinking_report.summarize(game or {}, src.current_run_id, src.play_start_s)
+        run_source = run.source if run else None
+        try:
+            ice = ice_rows.summarize(doc, src.current_run_id, src.play_start_s, run_source)
+        except Exception:  # noqa: BLE001 - a timeline the rows cannot read must not hold up the thinking
+            log.exception("could not read ice rows for %s", src.id)
+            ice = ice_rows.summarize(None, src.current_run_id, src.play_start_s, run_source)
+        changed = {}
+        if thinking != src.thinking:
+            changed["thinking"] = thinking
+        if ice != src.ice:
+            changed["ice"] = ice
+        if not changed:
             return src
-        return repo.update_source(src.id, thinking=summary) or src
+        return repo.update_source(src.id, **changed) or src
 
-    def keep_thinking_current(src: Source | None, run: Run) -> None:
-        """Refresh the summary if the game has moved under it -- a new chart
-        can move a game to another run of the same video. Bookkeeping for the
-        report, so it never fails the request it rides on."""
-        if src is None or thinking_report.current(src) is not None:
+    def keep_summaries_current(src: Source | None, run: Run) -> None:
+        """Refresh the summaries if the game has moved under them -- a new
+        chart can move a game to another run of the same video. Bookkeeping
+        for the reports, so it never fails the request it rides on."""
+        if (src is None or (thinking_report.current(src) is not None
+                            and ice_rows.current(src) is not None)):
             return
         try:
-            refresh_thinking(src, run)
+            refresh_summaries(src, run)
         except Exception:  # noqa: BLE001 - see above
-            log.exception("could not summarise %s for the thinking report", src.id)
+            log.exception("could not summarise %s for the reports", src.id)
 
     def learn_play_start(src: Source, run: Run) -> Source:
         """Teach a game where its play begins, from what its charters typed.
@@ -755,7 +773,7 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
             return src
         src = repo.update_source(src.id, play_start_s=float(ends[0]["start_s"]),
                                  play_ends=len(ends))
-        return refresh_thinking(src, run)
+        return refresh_summaries(src, run)
 
     def learn_play_starts_for_run(run: Run) -> None:
         for src in repo.sources_for_video(run.video_id):
@@ -766,15 +784,15 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
         """The rest of what a game's catalogue entry needs once its run is
         ready: its league playlist, from the index as it stands (no YouTube
         call -- the hourly poll catches a stream filed later), and its
-        thinking summary. Bookkeeping for the report, so a failure here is
-        logged rather than failing the worker's completion."""
+        thinking summary and ice rows. Bookkeeping for the reports, so a
+        failure here is logged rather than failing the worker's completion."""
         mine = [s for s in repo.sources_for_video(run.video_id) if s.current_run_id == run.id]
         try:
             playlist_index.stamp(repo, mine)
             for s in mine:
-                refresh_thinking(repo.get_source(s.id) or s, run)
+                refresh_summaries(repo.get_source(s.id) or s, run)
         except Exception:  # noqa: BLE001 - see above
-            log.exception("could not summarise run %s for the thinking report", run.id)
+            log.exception("could not summarise run %s for the reports", run.id)
 
     def index_playlists(max_scans: int = playlist_index.MAX_SCANS,
                         always_stamp: bool = True) -> dict:
@@ -967,7 +985,7 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
         if game is None:
             return None
         src = dedupe.find_or_create_source(repo, run, game, now())
-        keep_thinking_current(repo.get_source(src.id), run)
+        keep_summaries_current(repo.get_source(src.id), run)
         found = repo.chart_claim(owner_key, src.id)
         return repo.get_chart(found) if found else None
 
@@ -993,7 +1011,7 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
             if chart.superseded_by:                    # lost a race just now
                 return repo.get_chart(chart.superseded_by), True
             if chart.source_id and (src := repo.get_source(chart.source_id)):
-                keep_thinking_current(learn_play_start(src, run), run)
+                keep_summaries_current(learn_play_start(src, run), run)
         return chart, False
 
     # ------------------------------------------------------------- public
@@ -1307,11 +1325,38 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
         for s in stale:
             if refreshed >= limit:
                 break
-            if thinking_report.current(refresh_thinking(s)) is None:
+            if thinking_report.current(refresh_summaries(s)) is None:
                 skipped += 1        # its run is being processed again; /complete will do it
             else:
                 refreshed += 1
         log.info("thinking summaries: %d refreshed, %d skipped", refreshed, skipped)
+        return {"ok": True, "refreshed": refreshed, "skipped": skipped,
+                "remaining": len(stale) - refreshed - skipped}
+
+    @app.post("/api/admin/backfill-ice")
+    def admin_backfill_ice(limit: int = Query(25, ge=1, le=200),
+                           authorization: str | None = Header(default=None)):
+        """Give games that predate the ice rows the ones the weekly report reads.
+
+        Like backfill-thinking: new runs get theirs on completion, this is for
+        everything before, and for rows a reprocess, a play-start change or a
+        new ICE_ROWS_VERSION left stale. Idempotent, and bounded by ``limit``
+        (each game loads its timeline, so the default is smaller): call it
+        again until ``remaining`` is 0.
+        """
+        require_admin(authorization)
+        stale = sorted((s for s in games_listed(repo.list_sources(limit=EVERY_SOURCE))
+                        if ice_rows.current(s) is None),
+                       key=lambda s: (s.current_run_id, s.game_index))
+        refreshed = skipped = 0
+        for s in stale:
+            if refreshed >= limit:
+                break
+            if ice_rows.current(refresh_summaries(s)) is None:
+                skipped += 1        # its run is being processed again; /complete will do it
+            else:
+                refreshed += 1
+        log.info("ice rows: %d refreshed, %d skipped", refreshed, skipped)
         return {"ok": True, "refreshed": refreshed, "skipped": skipped,
                 "remaining": len(stale) - refreshed - skipped}
 
@@ -1350,7 +1395,7 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
         raw = (body or {}).get("start_s")
         if raw in (None, ""):
             src = repo.update_source(src.id, play_start_s=None, play_ends=None)
-            refresh_thinking(src, run)
+            refresh_summaries(src, run)
             return {"ok": True, "play_start_s": None, "play_ends": None}
         try:
             start = float(raw)
@@ -1362,7 +1407,7 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
             raise HTTPException(409, "that game has no ends")
         src = repo.update_source(src.id, play_start_s=float(ends[0]["start_s"]),
                                  play_ends=len(ends))
-        src = refresh_thinking(src, run)
+        src = refresh_summaries(src, run)
         log.info("play starts at %s on %s, %d ends, %d trimmed",
                  src.play_start_s, src.id, src.play_ends, timeline.ends_trimmed(doc))
         return {"ok": True, "play_start_s": src.play_start_s,
@@ -3843,12 +3888,14 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
             raise HTTPException(404)
         t = now()
         # A ready run retried is read again in place, so what its games'
-        # thinking summaries were read from is about to be replaced. Drop them
-        # and the report counts the games as pending until /complete writes
-        # new ones, rather than showing numbers nothing backs any more.
+        # thinking summaries and ice rows were read from is about to be
+        # replaced. Drop them and the reports count the games as pending until
+        # /complete writes new ones, rather than showing numbers nothing backs
+        # any more.
         for src in repo.sources_for_video(run.video_id):
-            if src.current_run_id == run.id and src.thinking is not None:
-                repo.update_source(src.id, thinking=None)
+            if src.current_run_id == run.id and (src.thinking is not None
+                                                 or src.ice is not None):
+                repo.update_source(src.id, thinking=None, ice=None)
         repo.update_run(run.id, status="queued", error=None)
         repo.put_job(Job(id=slug.new_job_id(), run_id=run.id, state="queued", created_at=t, run_after=t))
         return {"ok": True}

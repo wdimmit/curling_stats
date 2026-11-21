@@ -573,10 +573,15 @@ class TestSources:
         summary = {"run_id": "r_1", "play_start_s": None, "ends": 8, "red": 1252.85,
                    "yellow": 1872.16, "measured_shots": 120, "unmeasured_shots": 8,
                    "estimated_shots": 1}
-        repo.update_source("s_1", thinking=summary, playlist_id="PL",
+        ice = {"run_id": "r_1", "play_start_s": None, "v": 1, "version": "2026.11.10.1",
+               "input": "cameras",
+               "rows": {"end": [1, 2], "curl_m": [0.912, 1.1], "tail_m": [0.3, None],
+                        "turns": [4.2, None]}}
+        repo.update_source("s_1", thinking=summary, ice=ice, playlist_id="PL",
                            playlist_title="2026 Spring Skip's Choice League")
         got = repo.get_source("s_1")
         assert got.thinking == summary
+        assert got.ice == ice
         assert (got.playlist_id, got.playlist_title) == ("PL", "2026 Spring Skip's Choice League")
 
 

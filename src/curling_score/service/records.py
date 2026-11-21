@@ -202,6 +202,12 @@ class Source:
     # without loading a 1 MB timeline per game. Keyed by the run and the play
     # start it was read from; when either moves it is stale until refreshed.
     thinking: dict | None = None
+    # The rocks the ice report reads from this game -- one row per draw that
+    # came to rest in the house untouched -- as columns, from the same trimmed
+    # document as `thinking` and keyed the same way (service/ice_rows.py). So
+    # the weekly report adds up a week of games without loading a timeline per
+    # game.
+    ice: dict | None = None
     # This page's game is now part of another page's: a newer run read two
     # games as one (a pause the empty sheet took for a changeover, joined by
     # the board). Hidden from the catalogue, and /g/ follows the pointer; a
