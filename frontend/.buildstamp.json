@@ -49,7 +49,7 @@
     "frontend/runtime/wide.mjs": "e48d3c8e7d2d74f9b04574501128588f932c0486fe022b3b3c7c39a82f37994e",
     "frontend/site/Games.jsx": "619ade702f70a33f16a7d2a65525000af97276935c2b55536aa3eb07160c2b54",
     "frontend/site/Ice.jsx": "dd8bd1cd1ff3e5de6c1d0691ec5b8eee69f521e44681afbc2fae4aaabd86a713",
-    "frontend/site/IceWeekChart.jsx": "1caebdda04c37a5e2802a40734174dc4da6ba6e784f0b74fd13f264b62828089",
+    "frontend/site/IceWeekChart.jsx": "c29e3152802e4f8540e6e6c9271e333e3e501d404bd44b59cd5fea18b638433a",
     "frontend/site/IceWeekly.jsx": "0bb3d8cb81960b1cee6f02963d08332d6fcb0d7e2aec2c262aba7d36a640ae0e",
     "frontend/site/Join.jsx": "4f915fd7c6d9de9aa5430ea63f61d30218b1ebbac63cc0076e09a9482eca4374",
     "frontend/site/Label.jsx": "0f4d4714f6324d048360fff8baa5aef90898e44982ff2d6e4b96220d53a33ed0",
@@ -98,7 +98,7 @@
     "frontend/viewer/main.jsx": "1e45734803d6687722c9109e2cf44d17017e4c70e5300eca42e4ea36f6c3bf22"
   },
   "outputs": {
-    "src/curling_score/service/static/site.js": "193dfa33900d1fe7a2333a9c9c4c25075682df0365e76a7a5d978ebebe84a75a",
+    "src/curling_score/service/static/site.js": "9fb6aef20776aa903d657030dd15da9a5c90486317e5b2174d9f111ffd40ec26",
     "src/curling_score/viewer/app.js": "064d861209789d1eb92ec7ad7335ebd585674704f78518d2e72decdcf03cd64c"
   }
 }

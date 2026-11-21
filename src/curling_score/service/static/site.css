@@ -387,8 +387,10 @@ td.pace .val { width:4.6em; text-align:right; font-weight:600; }
 #iceweekly .chart .series circle.hollow { fill:var(--panel); stroke:var(--series); }
 #iceweekly .chart .ref circle.hollow { fill:var(--panel); stroke:var(--ref); }
 #iceweekly .chart .cross { stroke:var(--muted); stroke-width:1; opacity:.6; }
-#iceweekly .chart .hit { fill:transparent; outline:none; }
-#iceweekly .chart .hit:focus-visible { outline:2px solid var(--series); outline-offset:-2px; }
+/* One layer takes the pointer; the week strips are there for the keyboard. */
+#iceweekly .chart .hit { fill:transparent; }
+#iceweekly .chart .week { fill:transparent; pointer-events:none; outline:none; }
+#iceweekly .chart .week:focus-visible { outline:2px solid var(--series); outline-offset:-2px; }
 #iceweekly .changes { display:grid; gap:4px; margin:0; padding:0; list-style:none; font-size:14px; }
 #iceweekly .changes li { display:grid; grid-template-columns:auto 1fr; column-gap:10px; align-items:baseline; }
 #iceweekly .changes .wk { color:var(--muted); white-space:nowrap; }

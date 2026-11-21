@@ -8,7 +8,13 @@
  * point marked "so far". A week read from the club's cameras, wholly or in
  * part, has a light band behind it, named under the axis. Drawn at the
  * figure's own width, so text and marks keep their size on a phone. Hover,
- * tap or focus a week for its numbers; the page's tables hold them all too. */
+ * tap or focus a week for its numbers; the page's tables hold them all too.
+ * The pointer picks the week nearest it by x, however many the season has:
+ * one layer takes every pointer event, so a phone's tap adjustment can't hand
+ * it to a neighbour. Each week also has a focusable strip, reaching to the
+ * midpoints with its neighbours, for the keyboard.
+ * Once the weeks are closer than a dot is wide, only the dots that say
+ * something are drawn: the newest, so far, a lone week, and the one shown. */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const DAY_MS = 86400000;
@@ -92,16 +98,18 @@ function bandsOf(weeks, place) {
 
 const H = 172, L = 30, R = 40, T = 12, PAD = 12;
 const LABEL_GAP = 44;           // px a week's date label needs
+const DOT_GAP = 14;             // px between weeks below which most dots go
 const BAND_CHAR = 5.6;          // px per character of an 11px band label
 
-/* The week's numbers, beside the week: above the chart, or below it when
- * there is no room above. Placed after every render, once it has a size, so
- * it follows its week as the page scrolls. */
-function Tip({ anchor, children }) {
+/* The week's numbers, centred on the week's x (`cx`, in the svg's units,
+ * which are CSS pixels): above the chart, or below it when there is no room
+ * above. Placed after every render, once it has a size, so it follows its
+ * week as the page scrolls. */
+function Tip({ svg, cx, children }) {
   const ref = useRef(null);
   useLayoutEffect(() => {
-    const el = ref.current, r = anchor.getBoundingClientRect(), t = el.getBoundingClientRect();
-    let left = r.left + r.width / 2 - t.width / 2, top = r.top - t.height - 8;
+    const el = ref.current, r = svg.getBoundingClientRect(), t = el.getBoundingClientRect();
+    let left = r.left + cx - t.width / 2, top = r.top - t.height - 8;
     left = Math.max(8, Math.min(left, window.innerWidth - t.width - 8));
     if (top < 8) top = r.bottom + 8;
     Object.assign(el.style, { left: `${left}px`, top: `${top}px`, visibility: "visible" });
@@ -111,7 +119,7 @@ function Tip({ anchor, children }) {
 
 export function IceWeekChart({ title, readingName, weeks, cells, club, scale }) {
   const [box, W] = useWidth(300);
-  const [at, setAt] = useState(null);           // { i, el }: the week shown
+  const [at, setAt] = useState(null);           // { i, svg }: the week shown
   // The tip follows its week as the page scrolls (focusing a week scrolls it
   // into view), and a tap anywhere else puts it away.
   const shownWeek = at?.i;
@@ -139,6 +147,14 @@ export function IceWeekChart({ title, readingName, weeks, cells, club, scale }) 
   const every = Math.max(1, Math.ceil(LABEL_GAP / step));
   const pts = (cs, run) => run.map(i => `${x(i)},${y(cs[i].level)}`).join(" ");
   const newest = cells.reduce((m, c, i) => (c.level == null ? m : i), -1);
+  // A week's keyboard strip runs to the midpoints with its neighbours.
+  const from = i => (i === 0 ? 0 : (x(i - 1) + x(i)) / 2);
+  const to = i => (i === weeks.length - 1 ? W : (x(i) + x(i + 1)) / 2);
+  const seriesRuns = runsOf(cells, place), clubRuns = club ? runsOf(club, place) : [];
+  const lone = runs => new Set(runs.filter(run => run.length === 1).map(run => run[0]));
+  const loneSeries = lone(seriesRuns), loneClub = lone(clubRuns);
+  const dense = step < DOT_GAP;
+  const dotted = (c, i, lones, end) => !dense || c.soFar || at?.i === i || i === end || lones.has(i);
 
   // Band labels under the dates, kept inside the figure and off each other.
   let right = -Infinity;
@@ -161,7 +177,15 @@ export function IceWeekChart({ title, readingName, weeks, cells, club, scale }) 
     if (INPUT_LABEL[wk.input]) parts.push(INPUT_LABEL[wk.input]);
     return parts.join("; ");
   };
-  const show = (i, el) => setAt({ i, el });
+  const show = (i, e) => setAt({ i, svg: e.currentTarget.ownerSVGElement });
+  const nearest = e => {
+    const px = e.clientX - e.currentTarget.ownerSVGElement.getBoundingClientRect().left;
+    return weeks.reduce((m, _, i) => (Math.abs(x(i) - px) < Math.abs(x(m) - px) ? i : m), 0);
+  };
+  const point = e => {
+    const i = nearest(e);
+    if (at?.i !== i) show(i, e);
+  };
   const shown = at && cells[at.i];
   const shownClub = at && club?.[at.i];
 
@@ -189,8 +213,8 @@ export function IceWeekChart({ title, readingName, weeks, cells, club, scale }) 
         {at ? <line className="cross" x1={x(at.i)} x2={x(at.i)} y1={T - 6} y2={H - B + 2} /> : null}
         {club ? (
           <g className="ref">
-            {runsOf(club, place).map(run => <polyline key={run[0]} points={pts(club, run)} />)}
-            {club.map((c, i) => (c.level == null ? null : (
+            {clubRuns.map(run => <polyline key={run[0]} points={pts(club, run)} />)}
+            {club.map((c, i) => (c.level == null || !dotted(c, i, loneClub, -1) ? null : (
               <circle key={i} className={c.soFar ? "hollow" : undefined} cx={x(i)} cy={y(c.level)} r={3.5} />
             )))}
           </g>
@@ -199,8 +223,8 @@ export function IceWeekChart({ title, readingName, weeks, cells, club, scale }) 
           {cells.map((c, i) => (c.level == null ? null : (
             <line key={i} className="whisker" x1={x(i)} x2={x(i)} y1={y(c.lo)} y2={y(c.hi)} />
           )))}
-          {runsOf(cells, place).map(run => <polyline key={run[0]} points={pts(cells, run)} />)}
-          {cells.map((c, i) => (c.level == null ? null : (
+          {seriesRuns.map(run => <polyline key={run[0]} points={pts(cells, run)} />)}
+          {cells.map((c, i) => (c.level == null || !dotted(c, i, loneSeries, newest) ? null : (
             <circle key={i} className={c.soFar ? "hollow" : undefined} cx={x(i)} cy={y(c.level)}
                     r={at?.i === i ? 5.5 : 4.5} />
           )))}
@@ -217,17 +241,15 @@ export function IceWeekChart({ title, readingName, weeks, cells, club, scale }) 
           }
           return <text key={i} className="sofar" x={x(i)} y={y(c.hi) - 7} textAnchor="middle">so far</text>;
         })}
+        <rect className="hit" x={0} y={0} width={W} height={H} onPointerMove={point} onPointerDown={point}
+              onPointerLeave={e => { if (e.pointerType === "mouse") setAt(null); }} />
         {weeks.map((w, i) => (
-          <rect key={w.week} className="hit" x={x(i) - Math.max(step, 24) / 2} y={0}
-                width={Math.max(step, 24)} height={H} tabIndex={0} aria-label={words(i)}
-                onPointerEnter={e => show(i, e.currentTarget)} onClick={e => show(i, e.currentTarget)}
-                onFocus={e => show(i, e.currentTarget)}
-                onPointerLeave={e => { if (e.pointerType === "mouse") setAt(null); }}
-                onBlur={() => setAt(null)} />
+          <rect key={w.week} className="week" x={from(i)} y={0} width={to(i) - from(i)} height={H}
+                tabIndex={0} aria-label={words(i)} onFocus={e => show(i, e)} onBlur={() => setAt(null)} />
         ))}
       </svg>
       {shown ? (
-        <Tip anchor={at.el} key={at.i}>
+        <Tip svg={at.svg} cx={x(at.i)} key={at.i}>
           <div className="t">
             Week of {weekName(weeks[at.i].week)}{weeks[at.i].soFar ? " · so far" : ""}
             {INPUT_LABEL[weeks[at.i].input] ? ` · ${INPUT_LABEL[weeks[at.i].input]}` : ""}
