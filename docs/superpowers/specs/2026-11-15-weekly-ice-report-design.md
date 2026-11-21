@@ -289,3 +289,31 @@ Do both early in the build, because the camera pairs expire.
 - Whether `ice_report.draws` and the slot grouping share one helper.
 - The chart's drawing details, within the spike's look.
 - How refreshing thinking time and refreshing ice rows are factored together.
+
+## Check results (2026-11-21)
+
+From 664 league games (Sep 26 - Nov 21), details in `~/curling-work/ice-weekly/checks.md`.
+
+- **The season so far**, all sheets, Curl figure: 78.8, 74.0, 69.7, 69.8, 67.8, 61.8, 63.0
+  and 61.0 in for the weeks of Sep 27 to Nov 15. With Sunday weeks, Oct 25 -> Nov 1 is one
+  step: -6.0 in, lower in 15 of 16 draws.
+- **The input switches back and forth.** Only 28 games were read from the cameras, almost
+  all in the week of Nov 8 (Sunday Skips sheets 3-4, Monday Open, Tuesday Supper and Super).
+  The worker box with the camera link (the Ryzen) has been offline since about Nov 16, and
+  every game since is read from YouTube. Cameras come back when it does.
+  - So the page marks each week by its input ("cameras", "part cameras"), instead of one
+    "Cameras from here" line (a ruling during the build).
+- **Cameras against YouTube.** The same-game comparison can't be done now: the Gate B
+  YouTube copies and the kept recordings are on the offline Ryzen. Doing it another way means
+  analysing the camera games' YouTube videos on the laptop, which is the user's call.
+  - Estimate from public data: Mon/Tue went YouTube -> cameras -> YouTube while the other
+    nights stayed on YouTube. Cameras read +4.1 in [+1.6, +6.9] more on the Curl figure and
+    +1.4 in [+0.3, +2.6] on the last 10 m. Weeks with no switch gave +2.6 and -0.8 by chance.
+  - So cameras probably read more curl, but it isn't proven. Task 7 waits for the user.
+- **The early season.** Version families before Oct 31 read the last 10 m within about 1 in
+  of the newest versions. On the Curl figure they read 2-4.5 in *less*, but every range
+  crosses zero.
+  - The decline is not a software artifact, but early weeks can't be called comparable to
+    within 1 in. The rule ("start at the first week that passes") would start the page at
+    Nov 1.
+  - Built with `SEASON_FLOOR = None` (the whole season) until the user decides.
