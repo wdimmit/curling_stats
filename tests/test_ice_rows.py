@@ -5,6 +5,7 @@ does, on synthetic rocks for each branch and on real timelines."""
 
 import copy
 import gzip
+import hashlib
 import json
 import shutil
 import subprocess
@@ -299,6 +300,19 @@ class TestStored:
         assert got["curl_m"][1] == round(raw[1]["curl_m"], 3)
         assert got["tail_m"][0] == round(raw[0]["tail_m"], 3)
 
+    def test_nothing_non_finite_is_stored(self, monkeypatch):
+        nan, inf = float("nan"), float("inf")
+        fake = [{"end": 1, "curl_m": 0.5, "tail_m": inf, "turns": 4.0},
+                {"end": 1, "curl_m": nan, "tail_m": 0.2, "turns": 4.0},
+                {"end": 2, "curl_m": -inf, "tail_m": 0.2, "turns": 4.0},
+                {"end": 2, "curl_m": 0.25, "tail_m": -inf, "turns": nan},
+                {"end": 2, "curl_m": 0.75, "tail_m": 0.1234, "turns": inf}]
+        monkeypatch.setattr(ice_rows, "rows_raw", lambda d: fake)
+        got = ice_rows.rows({})
+        assert got == {"end": [1, 2, 2], "curl_m": [0.5, 0.25, 0.75],
+                       "tail_m": [None, None, 0.123], "turns": [4.0, None, None]}
+        json.dumps(got, allow_nan=False)   # strict JSON takes it
+
     def test_a_game_with_no_rocks_has_four_empty_columns(self):
         assert ice_rows.rows(CASES["guard"]) == {"end": [], "curl_m": [], "tail_m": [], "turns": []}
 
@@ -329,6 +343,27 @@ class TestStored:
         assert ice_rows.current(SimpleNamespace(ice=dict(ice, v=ice_rows.ICE_ROWS_VERSION + 1),
                                                 current_run_id="r1", play_start_s=30.0)) is None
         assert ice_rows.current(SimpleNamespace(ice=None, current_run_id="r1", play_start_s=30.0)) is None
+
+
+# -- the stored rows are pinned to the version --------------------------------
+# What rows() makes of the committed fixtures and the synthetic CASES, hashed.
+# A change to the stored rows without a bump of ICE_ROWS_VERSION leaves games
+# on stale rows that still look current: bump the version, then update the pin.
+ROWS_PIN = (1, "1491208afea2b093ad173f1bae5227776faa6c7d42ff9eb8499254ba66f5e04e")
+
+
+def rows_hash():
+    docs = {f.name: json.loads(gzip.decompress(f.read_bytes())) for f in FIXTURES}
+    docs.update({f"case:{n}": d for n, d in CASES.items()})
+    stored = {n: ice_rows.rows(d) for n, d in sorted(docs.items())}
+    canon = json.dumps(stored, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canon.encode()).hexdigest()
+
+
+def test_changed_rows_force_a_version_bump():
+    assert FIXTURES, "no real timelines in tests/fixtures/ice"
+    assert (ice_rows.ICE_ROWS_VERSION, rows_hash()) == ROWS_PIN, \
+        "rows changed: bump ICE_ROWS_VERSION and update the hash"
 
 
 # -- with node --------------------------------------------------------------

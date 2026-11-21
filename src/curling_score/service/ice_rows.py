@@ -417,15 +417,21 @@ def _round(v, nd):
     return None if v is None else round(v, nd) + 0.0
 
 
+def _finite(v):
+    return v is not None and math.isfinite(v)
+
+
 def rows(doc: dict) -> dict:
     """``rows_raw`` as columns, as they are stored: lengths to the millimetre,
-    turns to a hundredth."""
-    raw = rows_raw(doc)
+    turns to a hundredth. Nothing non-finite is stored (JSON has no NaN): a
+    rock whose curl is not finite is left out, and a tail or turns that is not
+    finite reads None. ``rows_raw`` is left as it is, for parity with the JS."""
+    raw = [r for r in rows_raw(doc) if _finite(r["curl_m"])]
     return {
         "end": [r["end"] for r in raw],
         "curl_m": [_round(r["curl_m"], 3) for r in raw],
-        "tail_m": [_round(r["tail_m"], 3) for r in raw],
-        "turns": [_round(r["turns"], 2) for r in raw],
+        "tail_m": [_round(r["tail_m"], 3) if _finite(r["tail_m"]) else None for r in raw],
+        "turns": [_round(r["turns"], 2) if _finite(r["turns"]) else None for r in raw],
     }
 
 
