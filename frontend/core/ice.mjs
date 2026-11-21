@@ -163,7 +163,7 @@ export function binSummary(rows) {
 export const MIN_GAMES = 3;
 export const MIN_ROCKS = 8;
 
-function rng(seed) {
+export function rng(seed) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -180,7 +180,7 @@ const byGame = rows => {
   return [...g.values()];
 };
 
-function quantile(sorted, q) {
+export function quantile(sorted, q) {
   const i = (sorted.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
 }
