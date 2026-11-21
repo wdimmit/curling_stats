@@ -8,6 +8,7 @@ import pytest
 
 from curling_score.service import ice_rows, ice_weekly
 from curling_score.service.records import Source
+from tests.test_service_api import world  # noqa: F401
 from tests.test_service_auth import SARAH, w  # noqa: F401  (w: accounts on)
 
 UTC = timezone.utc
@@ -230,3 +231,7 @@ class TestRoute:
         assert set(body["games"]) == {"sid", "sheet", "week", "slot", "version", "input", "pending"}
         assert set(body["rocks"]) == {"game", "curl_m", "tail_m", "turns"}
         assert r.headers["cache-control"] == "private, no-cache" and r.headers["etag"]
+
+    def test_the_page_is_served(self, world):
+        r = world["client"].get("/ice/weekly")
+        assert r.status_code == 200 and 'data-page="iceweekly"' in r.text

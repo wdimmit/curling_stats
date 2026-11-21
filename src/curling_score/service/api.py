@@ -1039,6 +1039,10 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
     def ice_page():
         return page("ice.html")
 
+    @app.get("/ice/weekly", response_class=HTMLResponse)
+    def ice_weekly_page():
+        return page("iceweekly.html")
+
     # The shell for members' labelling; what it shows comes from /api/label.
     @app.get("/label", response_class=HTMLResponse)
     def label_page():

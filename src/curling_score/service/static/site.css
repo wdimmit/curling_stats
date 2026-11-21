@@ -163,13 +163,13 @@ code { background:var(--line); padding:1px 5px; border-radius:4px; }
 /* One league at a time, a row per team per game. The link for the page you
    are on reads as a place, not a destination. */
 header a.here { text-decoration:none; font-weight:650; }
-body:is([data-page="thinking"], [data-page="ice"]) main { max-width:920px; }
+body:is([data-page="thinking"], [data-page="ice"], [data-page="iceweekly"]) main { max-width:920px; }
 /* Source Sans 3, as on the game list, the logo keeping the display face. The
    table, its headings and the tabs each name the display face for
    themselves, so they are told to inherit. It sets smaller than the
    condensed face at a size, so the rows take the game list's 15px. */
-body:is([data-page="thinking"], [data-page="ice"]) { font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif; }
-body:is([data-page="thinking"], [data-page="ice"]) :is(table, th, h2, .pill, .tabs button.tab, .lhead h1,
+body:is([data-page="thinking"], [data-page="ice"], [data-page="iceweekly"]) { font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif; }
+body:is([data-page="thinking"], [data-page="ice"], [data-page="iceweekly"]) :is(table, th, h2, .pill, .tabs button.tab, .lhead h1,
     select, legend) { font-family:inherit; }
 #thinking td { font-size:15px; }
 .tabs { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 16px; }
@@ -337,6 +337,91 @@ td.pace .val { width:4.6em; text-align:right; font-weight:600; }
 #ice svg circle { fill:currentColor; stroke:var(--panel); stroke-width:2; }
 #ice svg line.cross { stroke:var(--muted); stroke-width:1; stroke-dasharray:3 3; }
 #ice svg rect.hit { fill:transparent; cursor:crosshair; }
+
+/* The two ice reports, each a link to the other (IceWeekly.jsx IceSwitch). */
+.iceswitch { display:inline-flex; gap:3px; padding:3px; margin:0 0 14px; border:1px solid var(--line);
+  border-radius:8px; background:var(--panel); }
+.iceswitch a { padding:5px 12px; border-radius:6px; color:var(--muted); text-decoration:none;
+  font-weight:600; font-size:14px; }
+.iceswitch a.on { background:var(--accent); color:var(--onaccent); }
+
+/* --- ice week by week ---------------------------------------------------- */
+/* Six panels, all sheets then sheets 1-5, three across, two on a tablet, one
+   on a phone, sharing one y axis. The sheet's own line is blue, the
+   all-sheets line grey (dataviz validate_palette.js: blue/grey pass CVD,
+   normal-vision and contrast on both panels; the grey's low chroma is the
+   point). A camera week is a band of the muted ink. */
+#iceweekly { --series:#2a78d6; --ref:#9b9282; --grid:#ebe5d6; --band:rgba(109,100,85,.13); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #iceweekly {
+  --series:#3987e5; --ref:#7a705d; --grid:#2e271c; --band:rgba(162,151,127,.14); } }
+#iceweekly h2 { margin-top:30px; }
+#iceweekly .summary { font-size:17px; margin:4px 0 14px; max-width:66ch; }
+#iceweekly .legend { display:flex; flex-wrap:wrap; gap:4px 18px; font-size:13px; color:var(--muted);
+  margin:0 0 10px; }
+#iceweekly .legend span { display:inline-flex; align-items:center; gap:7px; }
+#iceweekly .legend i { display:inline-block; width:18px; height:2px; border-radius:1px; }
+#iceweekly i.series { background:var(--series); }
+#iceweekly i.ref { background:var(--ref); }
+#iceweekly .legend i.band { height:12px; width:14px; background:var(--band); }
+#iceweekly .panels { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px; }
+#iceweekly .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px;
+  padding:12px 12px 10px; display:flex; flex-direction:column; gap:8px; min-width:0; }
+#iceweekly .panel.club { border-color:var(--muted); }
+#iceweekly .phead { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+#iceweekly .phead h3 { margin:0; font:700 17px var(--display); }
+#iceweekly .phead small { font-size:13px; color:var(--muted); }
+#iceweekly .chart svg { display:block; overflow:visible; }
+#iceweekly .chart text { font-size:12px; fill:var(--muted); font-variant-numeric:tabular-nums; }
+#iceweekly .chart text.end { fill:var(--ink); font-weight:600; }
+#iceweekly .chart text.sofar, #iceweekly .chart text.bandlabel { font-size:11px; }
+#iceweekly .chart .band { fill:var(--band); }
+#iceweekly .chart .band.mixed { opacity:.6; }
+#iceweekly .chart .gridline { stroke:var(--grid); stroke-width:1; }
+#iceweekly .chart polyline { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+#iceweekly .chart .series polyline { stroke:var(--series); }
+#iceweekly .chart .ref polyline { stroke:var(--ref); }
+#iceweekly .chart .whisker { stroke:var(--series); stroke-width:2; stroke-linecap:round; opacity:.45; }
+#iceweekly .chart circle { stroke:var(--panel); stroke-width:2; }
+#iceweekly .chart .series circle { fill:var(--series); }
+#iceweekly .chart .ref circle { fill:var(--ref); }
+#iceweekly .chart .series circle.hollow { fill:var(--panel); stroke:var(--series); }
+#iceweekly .chart .ref circle.hollow { fill:var(--panel); stroke:var(--ref); }
+#iceweekly .chart .cross { stroke:var(--muted); stroke-width:1; opacity:.6; }
+#iceweekly .chart .hit { fill:transparent; outline:none; }
+#iceweekly .chart .hit:focus-visible { outline:2px solid var(--series); outline-offset:-2px; }
+#iceweekly .changes { display:grid; gap:4px; margin:0; padding:0; list-style:none; font-size:14px; }
+#iceweekly .changes li { display:grid; grid-template-columns:auto 1fr; column-gap:10px; align-items:baseline; }
+#iceweekly .changes .wk { color:var(--muted); white-space:nowrap; }
+#iceweekly .changes .v { font-weight:700; font-variant-numeric:tabular-nums; }
+#iceweekly .changes .unclear .v { font-weight:400; }
+#iceweekly .changes small { grid-column:2; color:var(--muted); font-size:13px; }
+#iceweekly .tablewrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px;
+  background:var(--panel); }
+#iceweekly .tablewrap.nights { max-width:720px; }
+/* As wide as its cells on one line, and scrolled inside its box when that is
+   wider than the page. */
+#iceweekly table { width:max-content; min-width:100%; font-variant-numeric:tabular-nums; }
+#iceweekly td { font-size:14px; vertical-align:top; white-space:nowrap; }
+#iceweekly tbody:last-child tr:last-child > :is(th, td) { border-bottom:0; }
+#iceweekly table.every :is(th, td) { padding-left:6px; padding-right:6px; }
+#iceweekly th.num, #iceweekly td.num { text-align:right; white-space:nowrap; }
+#iceweekly thead th { white-space:nowrap; }
+#iceweekly tbody th { text-transform:none; letter-spacing:0; color:var(--ink); font-size:14px;
+  font-weight:600; white-space:nowrap; vertical-align:top; }
+#iceweekly :is(td, th) small { display:block; color:var(--muted); font-size:12px; font-weight:400;
+  text-transform:none; letter-spacing:0; }
+#iceweekly td b { font-weight:700; }
+#iceweekly .method { display:grid; gap:10px; }
+#iceweekly .method p { margin:0; max-width:66ch; }
+#iceweekly .weektip { position:fixed; z-index:20; visibility:hidden; pointer-events:none;
+  background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:8px;
+  padding:8px 10px; font-size:13px; line-height:1.4; box-shadow:0 4px 14px rgba(0,0,0,.12); max-width:240px; }
+#iceweekly .weektip .t { color:var(--muted); }
+#iceweekly .weektip .row { display:flex; align-items:center; gap:7px; }
+#iceweekly .weektip .row i { display:inline-block; width:12px; height:2px; }
+#iceweekly .weektip b { font-variant-numeric:tabular-nums; }
+@media (max-width: 760px) { #iceweekly .panels { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { #iceweekly .panels { grid-template-columns:minmax(0, 1fr); } }
 
 @media (max-width: 640px) {
   /* Seven columns do not fit a phone either: each row becomes a card, as the

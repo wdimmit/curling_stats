@@ -9,6 +9,7 @@
  * With accounts on it is for people signed in, like Thinking time. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { signIn } from "./auth.js";
+import { IceSwitch } from "./IceWeekly.jsx";
 import { signInTrouble } from "./signinState.mjs";
 import { Card, Header } from "./ui.jsx";
 import { useAuthUser, useResource } from "./useAuth.js";
@@ -17,7 +18,7 @@ import { feetInches } from "../core/line.mjs";
 
 const keyOf = lg => lg.format === "fours" ? lg.league : `${lg.league} · ${lg.format}`;
 const IN = 100 / 2.54;
-const READINGS = [
+export const READINGS = [
   { key: "curl", name: "Curl figure", field: "curl_m",
     about: "sideways at rest from the thrown line, as on every chart" },
   { key: "tail", name: "Last 10 m", field: "tail_m",
@@ -408,6 +409,7 @@ export function Ice() {
     <>
       <Header links={[["/", "All games"], ["/thinking", "Thinking time"], ["/ice", "Ice report", true]]} />
       <main>
+        <IceSwitch on="draws" />
         <p className="muted" style={{ marginTop: 0 }}>How much the ice curled in a league draw,
         against another draw. Only rocks that stopped in the house without touching another stone
         are counted, so their weight and depth are much alike. Each is binned by whether it curled
