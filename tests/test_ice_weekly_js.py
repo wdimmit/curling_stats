@@ -123,6 +123,7 @@ def test_a_clear_drop_has_a_range_below_zero_and_repeats():
     assert (ch["lower"], ch["higher"], ch["of"]) == (3, 0, 3)
     assert a["summary"]["diff"] == ch["diff"] and a["summary"]["clear"] is True
     assert a["summary"]["lower"] == 3 and a["summary"]["of"] == 3
+    assert a["summary"]["higher"] == 0 and a["summary"]["soFar"] is False
     # Another seed gives another resample, not another answer.
     c = weekly(specs, opts="{ seed: 8 }")
     assert c["panels"][0]["changes"][0]["diff"] == ch["diff"]
@@ -351,3 +352,62 @@ def test_the_range_brackets_the_level():
     for panel in got["panels"]:
         for c in panel["cells"]:
             assert c["lo"] <= c["level"] <= c["hi"]
+
+
+def test_a_summary_across_a_gap_carries_the_earlier_week():
+    # The break: weeks Dec 13 and Jan 10, nothing between. The page names the
+    # week the change is against, so the summary must say which it was.
+    got = weekly(season(["2026-12-13", "2027-01-10"], [0, 5, -5], [60, 55]), today="2027-02-07")
+    s = got["summary"]
+    assert (s["from"], s["to"]) == ("2026-12-13", "2027-01-10")
+    assert s["diff"] == pytest.approx(-5, abs=0.5)
+
+
+def test_the_summary_counts_the_draws_that_rose_and_says_when_a_week_is_so_far():
+    # Slots 0 and 1 rise, slot 2 falls: higher in 2 of 3 draws.
+    def games(week, levels):
+        return [{"week": week, "slot": sl, "sheet": 1 + k % 5, "vals": [lv] * 4}
+                for sl, lv in enumerate(levels) for k in range(5)]
+    specs = games(WEEKS[0], [60, 50, 40]) + games(WEEKS[1], [64, 54, 38])
+    s = weekly(specs, today=WEEKS[3])["summary"]
+    assert (s["higher"], s["lower"], s["of"]) == (2, 1, 3)
+    assert s["diff"] > 0 and s["soFar"] is False
+    # The earlier week still has a game processing: the summary says so.
+    specs.append({"week": WEEKS[0], "slot": 0, "sheet": 2, "vals": [], "pending": True})
+    got = weekly(specs, today=WEEKS[3])
+    assert got["weeks"][0]["soFar"] is True and got["weeks"][1]["soFar"] is False
+    assert got["summary"]["soFar"] is True
+    assert (got["summary"]["from"], got["summary"]["to"]) == (WEEKS[0], WEEKS[1])
+
+
+def test_each_cell_counts_its_own_versions_and_inputs():
+    # One week: sheet 1 read from YouTube on one version, sheet 2 from the
+    # cameras on another; sheet 3 has a game of each. All sheets is the sum.
+    def game(sheet, version, inp):
+        return {"week": WEEKS[0], "slot": 0, "sheet": sheet, "vals": [60.0] * 4, "version": version, "input": inp}
+    specs = [game(1, "2026.11.04.1", "youtube"), game(1, "2026.11.04.1", "youtube"),
+             game(2, "2026.11.10.1", "cameras"),
+             game(3, "2026.11.04.1", "youtube"), game(3, "2026.11.10.1", "cameras")]
+    got = weekly(specs)
+    cell = lambda i: got["panels"][i]["cells"][0]
+    assert cell(0)["versions"] == {"2026.11.04.1": 3, "2026.11.10.1": 2}
+    assert cell(0)["inputs"] == {"youtube": 3, "cameras": 2}
+    assert (cell(1)["versions"], cell(1)["inputs"]) == ({"2026.11.04.1": 2}, {"youtube": 2, "cameras": 0})
+    assert (cell(2)["versions"], cell(2)["inputs"]) == ({"2026.11.10.1": 1}, {"youtube": 0, "cameras": 1})
+    assert (cell(3)["versions"], cell(3)["inputs"]) == (
+        {"2026.11.04.1": 1, "2026.11.10.1": 1}, {"youtube": 1, "cameras": 1})
+    assert cell(4)["versions"] == {} and cell(4)["inputs"] == {"youtube": 0, "cameras": 0}
+    # The week's own counts are still the whole week's.
+    assert got["weeks"][0]["inputs"] == {"youtube": 3, "cameras": 2}
+
+
+def test_every_game_pending_has_no_summary_and_every_week_so_far():
+    # Right after a deploy or a version bump: games, but no rocks read yet.
+    specs = [{"week": week, "slot": 0, "sheet": 1 + k, "vals": [], "pending": True}
+             for week in WEEKS[:3] for k in range(2)]
+    got = weekly(specs, today=WEEKS[3])
+    assert got["summary"] is None
+    assert [w["soFar"] for w in got["weeks"]] == [True, True, True]
+    assert [w["pending"] for w in got["weeks"]] == [2, 2, 2]
+    assert [w["games"] for w in got["weeks"]] == [2, 2, 2]
+    assert all(c["level"] is None and c["rocks"] == 0 for p in got["panels"] for c in p["cells"])

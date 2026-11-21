@@ -15,8 +15,10 @@
  * Likely range. The game is the unit of evidence, so a cell's games are drawn
  * again with replacement; each draw's level is the median of its rocks less
  * their slot effects, plus the offset. The slot effects stay at the full
- * fit's: refitting them on every draw (as the spike did) gives about the same
- * ranges but is too slow for a season in a phone's browser.
+ * fit's, so the ranges are narrower than a consistent refit's (polish redone
+ * on every draw, as the spike did): change ranges by about 3.5%, a cell's own
+ * range by about 25%. A refit per draw is too slow for a season in a phone's
+ * browser.
  *
  * A change is the difference of two cells' draws, matched by repetition, so
  * the range keeps what the two cells share.
@@ -167,12 +169,18 @@ export function weekly(payload, key, { reps = 1000, seed = 7 } = {}) {
     const fit = polish(ky, kc, ks, ncell, nslot);
 
     // Each cell: its games (those with a rock), rocks, raw median, mean
-    // turns, and each slot's median and rock count in it.
+    // turns, the versions and inputs its games were read with, and each
+    // slot's median and rock count in it.
     const cellGames = Array.from({ length: ncell }, () => []);
     for (let g = 0; g < ngames; g++) if (cellOfGame[g] >= 0 && gStart[g + 1] > gStart[g]) cellGames[cellOfGame[g]].push(g);
     const stats = cellGames.map(gs => {
       let rocks = 0, tSum = 0, tN = 0;
-      for (const g of gs) rocks += gStart[g + 1] - gStart[g];
+      const versions = {}, inputs = { youtube: 0, cameras: 0 };
+      for (const g of gs) {
+        rocks += gStart[g + 1] - gStart[g];
+        if (G.version[g] != null) versions[G.version[g]] = (versions[G.version[g]] || 0) + 1;
+        if (G.input[g] === "youtube" || G.input[g] === "cameras") inputs[G.input[g]]++;
+      }
       const all = new Float64Array(rocks), bySlot = new Map();
       let m2 = 0;
       for (const g of gs) {
@@ -185,7 +193,7 @@ export function weekly(payload, key, { reps = 1000, seed = 7 } = {}) {
       }
       const slots = new Map();
       for (const [s, ys] of bySlot) slots.set(s, { n: ys.length, median: medianOf(Float64Array.from(ys), ys.length) });
-      return { games: gs.length, rocks, median: medianOf(all, rocks), turns: tN ? tSum / tN : null, slots };
+      return { games: gs.length, rocks, median: medianOf(all, rocks), turns: tN ? tSum / tN : null, versions, inputs, slots };
     });
     const enough = stats.map((s, c) => s.games >= MIN_GAMES && s.rocks >= MIN_ROCKS && Number.isFinite(fit.level[c]));
 
@@ -234,7 +242,8 @@ export function weekly(payload, key, { reps = 1000, seed = 7 } = {}) {
     const cells = weeks.map((wk, w) => {
       const c = cellOf(w), s = cut.stats[c];
       const out = { week: wk.week, level: null, lo: null, hi: null, median: finiteOrNull(s.median),
-                    rocks: s.rocks, games: s.games, turns: s.turns, soFar: wk.soFar };
+                    rocks: s.rocks, games: s.games, turns: s.turns, versions: s.versions, inputs: s.inputs,
+                    soFar: wk.soFar };
       if (cut.enough[c]) {
         out.level = cut.fit.level[c];
         Object.assign(out, rangeOf(cut, c));
@@ -275,8 +284,8 @@ export function weekly(payload, key, { reps = 1000, seed = 7 } = {}) {
   for (let w = nw - 1; w >= 0; w--) {
     if (weeks[w].soFar) continue;
     if (w > 0) {
-      const { from, to, diff, lo, hi, clear, lower, of } = panels[0].changes[w - 1];
-      summary = { from, to, diff, lo, hi, clear, lower, of };
+      const { from, to, diff, lo, hi, clear, lower, higher, of, soFar } = panels[0].changes[w - 1];
+      summary = { from, to, diff, lo, hi, clear, lower, higher, of, soFar };
     }
     break;
   }

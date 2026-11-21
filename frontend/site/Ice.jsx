@@ -9,7 +9,7 @@
  * With accounts on it is for people signed in, like Thinking time. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { signIn } from "./auth.js";
-import { IceSwitch } from "./IceWeekly.jsx";
+import { READINGS, IceSwitch } from "./iceShared.jsx";
 import { signInTrouble } from "./signinState.mjs";
 import { Card, Header } from "./ui.jsx";
 import { useAuthUser, useResource } from "./useAuth.js";
@@ -18,12 +18,6 @@ import { feetInches } from "../core/line.mjs";
 
 const keyOf = lg => lg.format === "fours" ? lg.league : `${lg.league} · ${lg.format}`;
 const IN = 100 / 2.54;
-export const READINGS = [
-  { key: "curl", name: "Curl figure", field: "curl_m",
-    about: "sideways at rest from the thrown line, as on every chart" },
-  { key: "tail", name: "Last 10 m", field: "tail_m",
-    about: "how far it bent over its last 10 m, which doesn't depend on weight" },
-];
 
 function readHash() {
   try { return new URLSearchParams(location.hash.slice(1)); } catch { return new URLSearchParams(); }

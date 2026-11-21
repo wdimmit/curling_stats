@@ -11,31 +11,22 @@
  * With accounts on it is for people signed in, like /ice. */
 import { useEffect, useState } from "react";
 import { signIn } from "./auth.js";
-import { READINGS } from "./Ice.jsx";
 import { IceWeekChart, INPUT_LABEL, f1, scaleFor, signed, weekName } from "./IceWeekChart.jsx";
+import { READINGS, IceSwitch } from "./iceShared.jsx";
 import { signInTrouble } from "./signinState.mjs";
 import { Card, Header } from "./ui.jsx";
 import { useAuthUser, useResource } from "./useAuth.js";
 import { MIN_GAMES, MIN_ROCKS } from "../core/ice.mjs";
 import { weekly } from "../core/iceweekly.mjs";
 
-/* The two ice reports, each a link to the other. */
-export function IceSwitch({ on }) {
-  return (
-    <nav className="iceswitch" aria-label="Ice report">
-      {[["weekly", "/ice/weekly", "Week by week"], ["draws", "/ice", "Draw against draw"]].map(([k, href, text]) => (
-        <a key={k} href={href} className={k === on ? "on" : undefined}
-           aria-current={k === on ? "page" : undefined}>{text}</a>
-      ))}
-    </nav>
-  );
-}
-
 // Each payload's reports, by reading: worked out once, kept for the visit.
 const worked = new WeakMap();
 
-/* weekly() on `payload` for `field`, or null until it is ready. It waits a
- * frame, so "Working out the ranges…" is painted first. */
+// What a reading's cache holds when weekly() threw.
+const FAILED = { failed: true };
+
+/* weekly() on `payload` for `field`, or null until it is ready, or FAILED if it
+ * threw. It waits a frame, so "Working out the ranges…" is painted first. */
 function useWeekly(payload, field) {
   const [, setReady] = useState(0);
   const got = payload ? worked.get(payload)?.get(field) || null : null;
@@ -46,7 +37,14 @@ function useWeekly(payload, field) {
       timer = setTimeout(() => {
         if (!worked.has(payload)) worked.set(payload, new Map());
         const byField = worked.get(payload);
-        if (!byField.has(field)) byField.set(field, weekly(payload, field));
+        if (!byField.has(field)) {
+          try {
+            byField.set(field, weekly(payload, field));
+          } catch (e) {
+            console.error("weekly ice report failed", e);
+            byField.set(field, FAILED);
+          }
+        }
         setReady(n => n + 1);
       }, 0);
     });
@@ -60,14 +58,37 @@ const DAYS = { Sun: "Sunday", Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", T
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const titleOf = panel => (panel.sheet == null ? "All sheets" : `Sheet ${panel.sheet}`);
 
-function Summary({ s }) {
-  if (!s) return <p className="summary">There's no complete week before this one to compare with yet.</p>;
-  const draws = s.of ? `, lower in ${s.lower} of ${s.of} draws` : "";
-  const head = `Week of ${weekName(s.to)} against the week before, all sheets: `;
-  if (s.diff == null) return <p className="summary">{head}too few games to say{draws}.</p>;
+/* How many of the draws played in both weeks went the same way as the
+ * change: "higher in 4 of 9 draws" for a rise, "lower in …" otherwise. */
+const drawsOf = c => {
+  if (!c.of) return "";
+  const up = c.diff != null && c.diff > 0;
+  return `${up ? `higher in ${c.higher}` : `lower in ${c.lower}`} of ${c.of} draws`;
+};
+
+const WEEK_MS = 7 * 86400000;
+// The weeks are Sundays' dates; noon UTC keeps a daylight-saving change out of the sum.
+const weekAfter = (from, to) => Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`) === WEEK_MS;
+
+/* `pending`: games are still being processed somewhere in the season. */
+function Summary({ s, pending }) {
+  if (!s) {
+    return (
+      <p className="summary">
+        {pending ? "Games are still being processed; the comparison appears when they're done."
+          : "There's no complete week before this one to compare with yet."}
+      </p>
+    );
+  }
+  const draws = drawsOf(s);
+  const tail = draws ? `, ${draws}` : "";
+  const soFar = s.soFar ? " · so far" : "";
+  const against = weekAfter(s.from, s.to) ? "the week before" : `the week of ${weekName(s.from)}`;
+  const head = `Week of ${weekName(s.to)} against ${against}, all sheets: `;
+  if (s.diff == null) return <p className="summary">{head}too few games to say{soFar}{tail}.</p>;
   return (
     <p className="summary">
-      {head}<b>{signed(s.diff)} in</b> (likely {signed(s.lo)} to {signed(s.hi)}){draws}.{" "}
+      {head}<b>{signed(s.diff)} in</b>{soFar} (likely {signed(s.lo)} to {signed(s.hi)}){tail}.{" "}
       {s.clear ? (s.diff < 0 ? "Clearly lower." : "Clearly higher.") : "No clear difference."}
     </p>
   );
@@ -76,9 +97,8 @@ function Summary({ s }) {
 /* A week against the one before: the change and its range, or why there's
  * none, and how many of the draws played in both weeks went the same way. */
 function ChangeItem({ c }) {
-  const soFar = c.soFar ? " so far" : "";
-  const up = c.diff != null && c.diff > 0;
-  const draws = c.of ? `${up ? `higher in ${c.higher}` : `lower in ${c.lower}`} of ${c.of} draws` : "";
+  const soFar = c.soFar ? " · so far" : "";
+  const draws = drawsOf(c);
   return (
     <li className={c.clear ? undefined : "unclear"}>
       <span className="wk">{weekName(c.from)} → {weekName(c.to)}</span>
@@ -221,8 +241,8 @@ function EveryNumber({ panels, weeks }) {
                     <td className="num">{c.rocks.toLocaleString()}</td>
                     <td className="num">{c.games}</td>
                     <td className="num">{c.turns == null ? "—" : c.turns.toFixed(1)}</td>
-                    <Versions versions={wk.versions} />
-                    <td>{inputText(wk.inputs)}</td>
+                    <Versions versions={c.versions} />
+                    <td>{inputText(c.inputs)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -270,7 +290,7 @@ function Report({ r, reading }) {
   const pending = r.weeks.reduce((a, w) => a + w.pending, 0);
   return (
     <>
-      <Summary s={r.summary} />
+      <Summary s={r.summary} pending={pending > 0} />
       <div className="legend" aria-hidden="true">
         <span><i className="series" />This sheet, with its likely range</span>
         <span><i className="ref" />All sheets</span>
@@ -343,6 +363,7 @@ export function IceWeekly() {
             </div>
             <p className="muted note">{reading.name}: the median rock, {reading.about}. In inches.</p>
             {!result ? <p className="muted">Working out the ranges…</p>
+              : result === FAILED ? <p className="warn">The ranges could not be worked out. Try again in a minute.</p>
               : <Report r={result} reading={reading} />}
           </div>
         )}
