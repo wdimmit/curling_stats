@@ -40,7 +40,7 @@ from curling_score import autoreview, timeline, version, viewer
 from curling_score.game import format as format_mod
 from curling_score.ingest import source
 from curling_score.service import (dedupe, doccache, gameclips, ice_report, ice_rows, labelling,
-                                   streamlinks,
+                                   ice_weekly, streamlinks,
                                    playlist_index, playlists, practice, practice_shots, signin,
                                    slug, team_names, thinking_report)
 from curling_score.service.auth import NoAuth
@@ -1304,6 +1304,17 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
         if auth.enabled and uid_of(authorization) is None:
             raise HTTPException(401, "sign in to see the ice report")
         report = ice_report.draws(games_listed(repo.list_sources(limit=EVERY_SOURCE)))
+        return json_revalidated(request, report, "private")
+
+    @app.get("/api/reports/ice/weekly")
+    def api_ice_weekly(request: Request,
+                       authorization: str | None = Header(default=None)):
+        """Every game of the season with its stored ice rows, by Sunday week
+        and draw slot, for the weekly ice report. Read from the sources alone
+        (never a timeline); for people signed in, like /api/reports/ice."""
+        if auth.enabled and uid_of(authorization) is None:
+            raise HTTPException(401, "sign in to see the ice report")
+        report = ice_weekly.build(games_listed(repo.list_sources(limit=EVERY_SOURCE)), now())
         return json_revalidated(request, report, "private")
 
     @app.post("/api/admin/backfill-thinking")
