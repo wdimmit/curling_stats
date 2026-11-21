@@ -264,8 +264,7 @@ git commit -m "ice weekly: every game of the season and its rocks, by Sunday wee
   - `weekly(payload, key /* "curl_m" | "tail_m" */, { reps = 1000, seed = 7 } = {})` returns:
 
 ```
-{ weeks: [{week, soFar, pending, games, versions: {v: n}, inputs: {youtube: n, cameras: n}}],
-  camerasFrom: week | null,
+{ weeks: [{week, soFar, pending, games, versions: {v: n}, inputs: {youtube: n, cameras: n}, input}],
   panels: [{sheet: null | 1..5,                       // [0] = all sheets, then 1..5
             cells: [{week, level, lo, hi, median, rocks, games, turns, soFar}],  // one per weeks[]; level/lo/hi null below minimums
             changes: [{from, to, diff, lo, hi, clear, lower, higher, of, soFar}]}],  // one per adjacent weeks[] pair; diff null if either cell is short
@@ -277,7 +276,7 @@ git commit -m "ice weekly: every game of the season and its rocks, by Sunday wee
   - Values are inches. `weeks` holds only weeks with at least one game, in date order.
   - A week is `soFar` when it is `today_week` or has a pending game.
   - `turns` is the cell's mean of non-null turns.
-  - `camerasFrom` is the first week in which more than half of the non-pending games were read from the cameras.
+  - A week's `input` is `"cameras"` when every non-pending game with a known input was read from the cameras, `"mixed"` when some were, and `"youtube"` otherwise. Ruling, 11/21 (spec "Check results"): the input went YouTube → cameras (part of the week of Nov 8) → YouTube while the Ryzen is offline, so there's no single switch.
   - A change's `clear` means its range excludes zero. `lower` / `higher` / `of` count the slots with ≥ 3 rocks in both cells, by whether their median went down or up.
   - The bootstrap: the full fit gives slot effects and an offset; each resample of a cell's games gives level = median(y − slotEffect) + offset. A change is the difference of the two cells' resamples, matched by rep.
 
@@ -295,7 +294,7 @@ def test_a_week_with_no_games_is_spanned(): ...             # Review Focus 2: we
 def test_a_game_with_no_sheet_counts_only_for_all_sheets(): ...  # Review Focus 4
 def test_one_week_has_no_change_and_no_summary(): ...       # Review Focus 5
 def test_nights_are_the_newest_three_pairs_with_eight_rocks_a_slot(): ...
-def test_cameras_from_is_the_first_week_mostly_on_cameras(): ...
+def test_each_week_says_its_input(): ...                    # all youtube / some cameras -> "mixed" / all cameras; pending games ignored
 def test_the_tail_reading_leaves_out_rocks_without_one(): ...
 ```
 
@@ -347,7 +346,7 @@ Load the `dataviz` skill before writing the chart. The spike page `~/curling-wor
     - x is placed by week date, so a missing week leaves a gap.
     - Each sheet panel has a blue line with range whiskers and a grey all-sheets line. The line breaks at a null cell.
     - A `soFar` point is hollow and labelled "so far". The newest point carries its value.
-    - A thin vertical line at `camerasFrom` is labelled "Cameras from here".
+    - A week whose `input` is `"cameras"` or `"mixed"` gets a light band behind it, labelled "cameras" or "part cameras" on the x axis. A note under the panels says why: the club's cameras and YouTube may read curl differently, and that's still being checked.
     - Below each panel, its last four changes, newest first. A change marked `soFar` says so.
     - Under the panels: how many games are still processing, and `leftOut` ("12 games from one-off events aren't counted").
   - **Tooltips.** Hover and keyboard focus show a tooltip per week.
@@ -383,9 +382,9 @@ Skip this task when Task 1 recorded `CAMERAS_DIFFER = false`: the marker from Ta
 
 **Files:** Modify `frontend/core/iceweekly.mjs`, `frontend/site/IceWeekChart.jsx`, `tests/test_ice_weekly_js.py`; rebuild the bundle.
 
-- [ ] **Step 1: Write the failing test.** In `test_a_change_across_the_camera_switch_is_not_called(...)`, the change into `camerasFrom` has `diff: null` and `crossesCameras: true` when `weekly(..., { breakAtCameras: true })`.
+- [ ] **Step 1: Write the failing test.** In `test_a_change_across_an_input_change_is_not_called(...)`, a change between two weeks whose `input` differs has `diff: null` and `inputChanged: true` when `weekly(..., { breakAtInput: true })`. The user decides first how cameras are handled (spec "Check results"); this task follows their answer.
 - [ ] **Step 2: Run it and see it fail.** Run the Task 5 command. Expected: FAIL.
-- [ ] **Step 3: Implement.** Add the `breakAtCameras` option, and a constant `BREAK_AT_CAMERAS = true` that the page passes. The chart breaks every line at `camerasFrom`. The change list reads "Cameras from here: not compared".
+- [ ] **Step 3: Implement.** Add the `breakAtInput` option, and a constant `BREAK_AT_INPUT = true` that the page passes. The chart breaks every line where the input changes. The change list reads "Input changed: not compared".
 - [ ] **Step 4: Run the tests and see them pass, then rebuild.** Run the Task 5 and Task 6 test commands, then `npm run build`. Expected: exit 0.
 - [ ] **Step 5: Commit.** `git commit -m "ice weekly: lines break where the cameras took over"`
 
