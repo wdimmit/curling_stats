@@ -372,7 +372,16 @@ from pathlib import Path
 # Profile-only A/B on the 91 kept recordings of 10/14-11/03 under 10 hash
 # seeds: one changes, GWAZF4Np3pQ's post-game phantom end (already dropped as
 # nothing thrown, so its chart is unchanged).
-PIPELINE_VERSION = "2026.11.18.1"
+# 2026.11.21.1: an overhead panel's hog line starts from a robust fit
+# (`hogpaint.robust_quadratic`, the back line's), not a plain one. A small red
+# marker in the corner of Sheet 1's top panel pulled the plain fit off the
+# paint, so the panel got no hog line, and no top-house rock a split, on 10 of
+# 24 Sheet 1 recordings from 11/05 to 11/19 (no other sheet; none of 239
+# recordings since 10/20 otherwise). The 11/19 morning median now finds
+# 216 columns, 2.5 mm from that evening's line on the same camera. Of the
+# eight real panels in the fixtures, five are bit-identical and two move under
+# 1 mm.
+PIPELINE_VERSION = "2026.11.21.1"
 
 
 def model_id(weights) -> str:
