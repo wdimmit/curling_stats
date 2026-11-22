@@ -1,5 +1,9 @@
 """The hog line, found where its paint is in each overhead panel."""
 
+import json
+from pathlib import Path
+
+import cv2
 import numpy as np
 import pytest
 
@@ -35,6 +39,57 @@ class TestFindingThePaint:
         line = hogpaint.find_hog_line(plate_with_line(), TOP)
         assert line.columns >= 290
         assert line.scatter_px < 0.6
+
+
+class TestAMarkerPastThePaintsEnd:
+    """A few red columns past the end of the paint, near the frame's edge, have
+    the most leverage on a quadratic. On Sheet 1's top panel a small red marker
+    in the bottom-right corner pulled the first fit off the paint, so only 69 of
+    222 columns lay within OUTLIER_PX of it and the panel got no hog line at all
+    -- on 10 of its 24 recordings from 2026-11-05 to 11-19."""
+
+    # Shaped like that panel: 510 rows, paint ~79 rows inside the far edge.
+    CALIB = PanelCalib(center_px=(150.0, 135.5), px_per_m=67.4, edge_erosion_px=0.0,
+                       residual_m=0.0, flipped=False)
+
+    def test_it_does_not_pull_the_fit_off_the_paint(self):
+        plate = plate_with_line(h=510, outer_row=431.0, cols=range(0, 235))
+        plate[495:510, 255:263] = (40, 40, 210)
+        line = hogpaint.find_hog_line(plate, self.CALIB)
+        for c in (20, 120, 220):
+            assert np.polyval(line.coef, c) == pytest.approx(expected_outer(c, 431.0), abs=0.5)
+        assert line.columns >= 230
+
+
+FIXTURE = Path(__file__).parent / "fixtures" / "hogpaint"
+
+
+def real_panel(video):
+    p = json.loads((FIXTURE / "panels.json").read_text())[video]
+    calib = PanelCalib(center_px=tuple(p["center_px"]), px_per_m=p["px_per_m"],
+                       edge_erosion_px=p["edge_erosion_px"], residual_m=p["residual_m"],
+                       flipped=p["flipped"])
+    return cv2.imread(str(FIXTURE / p["plate"])), calib
+
+
+class TestSheetOneTopPanel:
+    """The same camera on 2026-11-19: the morning's median failed, the
+    evening's held. Both are the exact images the pipeline fitted."""
+
+    def test_the_morning_finds_its_hog_line(self):
+        line = hogpaint.find_hog_line(*real_panel("dlVyl07Utxg"))
+        assert line.columns >= 200
+
+    def test_the_morning_and_evening_agree_on_where_the_paint_is(self):
+        morning = hogpaint.find_hog_line(*real_panel("dlVyl07Utxg"))
+        evening = hogpaint.find_hog_line(*real_panel("qiHKvfvDx-o"))
+        for c in (20, 150, 230):
+            assert np.polyval(morning.coef, c) == pytest.approx(np.polyval(evening.coef, c), abs=0.5)
+
+    def test_the_evening_keeps_nearly_all_its_paint(self):
+        """It held before, on 171 of the 222 columns showing paint: the marker
+        pulled its first fit too, just not below MIN_COLUMNS."""
+        assert hogpaint.find_hog_line(*real_panel("qiHKvfvDx-o")).columns >= 215
 
 
 class TestRefusingPaintItCannotTrust:

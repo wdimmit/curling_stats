@@ -1,0 +1,26 @@
+{
+ "dlVyl07Utxg": {
+  "plate": "plate-dlVyl07Utxg-top.png",
+  "note": "11/19 Thursday Morning, Sheet 1: the fit failed (69 columns)",
+  "center_px": [
+   145.40296936035156,
+   135.50282287597656
+  ],
+  "px_per_m": 67.41167648719401,
+  "edge_erosion_px": 1.4039503746676871,
+  "residual_m": 0.0025838355699594503,
+  "flipped": false
+ },
+ "qiHKvfvDx-o": {
+  "plate": "plate-qiHKvfvDx-o-top.png",
+  "note": "11/19 Thursday Mens, Sheet 1: same camera that evening, the fit held (171 columns)",
+  "center_px": [
+   145.3996124267578,
+   135.6346435546875
+  ],
+  "px_per_m": 67.4442711264862,
+  "edge_erosion_px": 1.4171372895131782,
+  "residual_m": 0.0002730064187066066,
+  "flipped": false
+ }
+}

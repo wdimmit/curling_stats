@@ -124,7 +124,18 @@ def find_hog_line(plate, calib: PanelCalib) -> HogLine:
     cols = np.asarray(cols, dtype=float)
     outer = np.asarray(outer, dtype=float)
     inner = np.asarray(inner, dtype=float)
-    coef = np.polyfit(cols, outer, 2)
+    # A plain first fit is pulled by a few red columns well off the paint --
+    # worst past the paint's end, where a quadratic has the most leverage. On
+    # Sheet 1's top panel a small red marker in the corner left only 69 of 222
+    # columns within OUTLIER_PX of it, and no hog line, on 10 of its 24
+    # recordings of 2026-11-05..19. So the first fit is a robust one, then trim
+    # and refit twice, as the back line's is.
+    coef = robust_quadratic(cols, outer)
+    keep = np.abs(outer - np.polyval(coef, cols)) < OUTLIER_PX
+    if int(keep.sum()) < MIN_COLUMNS:
+        raise HogPaintError(
+            f"only {int(keep.sum())} columns lie on one curve (need {MIN_COLUMNS})")
+    coef = np.polyfit(cols[keep], outer[keep], 2)
     keep = np.abs(outer - np.polyval(coef, cols)) < OUTLIER_PX
     if int(keep.sum()) < MIN_COLUMNS:
         raise HogPaintError(
@@ -148,3 +159,13 @@ def find_hog_line(plate, calib: PanelCalib) -> HogLine:
         raise HogPaintError(
             f"paint found at y={centre:.3f} on the centre line, outside {PLAUSIBLE_Y}")
     return line
+
+
+def robust_quadratic(cols, rows) -> np.ndarray:
+    """A first quadratic through the medians of the columns' three thirds,
+    each taken about that third's own median column: a parked stone, a marker
+    or the frame's own edge in a few columns cannot pull it off the paint."""
+    parts = np.array_split(np.argsort(cols), 3)
+    xs = np.array([np.median(cols[p]) for p in parts])
+    ys = np.array([np.median(rows[p]) for p in parts])
+    return np.polyfit(xs, ys, 2)

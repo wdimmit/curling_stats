@@ -37,6 +37,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from curling_score.geometry.calibrate import PanelCalib
+from curling_score.geometry.hogpaint import robust_quadratic
 
 # The paint is looked for only this close to the panel's back edge. On the
 # ten panels probed its outer edge sat 12-38 rows inside it.
@@ -119,7 +120,7 @@ def find_back_line(plate, calib: PanelCalib) -> tuple[BackLine | None, str | Non
     # The paint is the curve most columns lie on; a robust first fit, from
     # the median of thirds, keeps a parked stone or the frame's own dark edge
     # from pulling it.
-    coef = _robust_fit(cols, outer)
+    coef = robust_quadratic(cols, outer)
     keep = np.abs(outer - np.polyval(coef, cols)) < OUTLIER_PX
     if int(keep.sum()) < MIN_COLUMNS:
         return None, f"only {int(keep.sum())} columns lie on one curve (need {MIN_COLUMNS})"
@@ -136,11 +137,3 @@ def find_back_line(plate, calib: PanelCalib) -> tuple[BackLine | None, str | Non
     return BackLine(coef=tuple(float(c) for c in coef), flipped=calib.flipped, height=h,
                     columns=int(keep.sum()), scatter_px=scatter), None
 
-
-def _robust_fit(cols, rows) -> np.ndarray:
-    """A first quadratic through the medians of the columns' three thirds,
-    each taken about that third's own median column."""
-    parts = np.array_split(np.argsort(cols), 3)
-    xs = np.array([np.median(cols[p]) for p in parts])
-    ys = np.array([np.median(rows[p]) for p in parts])
-    return np.polyfit(xs, ys, 2)
