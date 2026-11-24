@@ -3853,6 +3853,19 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
             note_auto_done(job.id)
         return {"ok": True, "again": again}
 
+    @app.post("/api/worker/clips/{job_id}/hold")
+    async def clips_hold(job_id: str, request: Request,
+                         authorization: str | None = Header(default=None)):
+        """A job whose video is in none of the caches a stand-in clips worker
+        sees: put back for later without costing a try, never called gone.
+        A route of its own, so an API without it answers 404 -- a try spent
+        -- rather than reading the hold as `later` and calling it gone."""
+        require_worker(authorization)
+        body = await request.json()
+        job = owned_clip_job(job_id, body.get("worker_id"))
+        gameclips.hold(repo, job, str(body.get("reason", ""))[:500], now())
+        return {"ok": True}
+
     @app.post("/api/worker/clips/{job_id}/fail")
     async def clips_fail(job_id: str, request: Request,
                          authorization: str | None = Header(default=None)):

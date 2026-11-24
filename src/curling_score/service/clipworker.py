@@ -8,6 +8,10 @@ cut from the cameras' files (``WORKER_CAMS``, read-only too): kept, or still
 being recorded. It loads no model, starts no live lane and never talks to
 YouTube: a game whose video has left every cache gets no clips
 (`video_gone`), not a download.
+
+A stand-in that sees only some of the caches (``WORKER_CLIP_HOLD=1``: the
+box that ran a game is down, its cache with it) does not call a video it
+cannot find gone. It holds the job (gameclips.hold) for that box to cut.
 """
 
 import logging
@@ -55,22 +59,26 @@ def _complete(api, job_id, worker_id, results, sleep):
 
 
 def process(job: dict, api, worker_id: str, *, sources, workdir, cams=(), cut=None,
-            sleep=time.sleep) -> dict:
+            sleep=time.sleep, hold=False) -> dict:
     """Cut, upload and report one clip job's rocks; what came of each. A
-    camera game whose files are not ready yet is handed back (``{}``)."""
+    camera game whose files are not ready yet is handed back (``{}``); with
+    ``hold``, so is any job whose video or files are in none of ``sources``
+    and ``cams``, for a box that sees more of them."""
     scratch = Path(workdir) / job["id"]
     try:
-        return _process(job, api, worker_id, sources, cams, scratch, cut, sleep)
+        return _process(job, api, worker_id, sources, cams, scratch, cut, sleep, hold)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def _process(job, api, worker_id, sources, cams, scratch, cut, sleep) -> dict:
+def _process(job, api, worker_id, sources, cams, scratch, cut, sleep, hold) -> dict:
     rocks = job["spec"].get("rocks", [])
     try:
         video = game_clips.find_source(job["video_id"], sources, cams,
                                        feed=job["spec"].get("feed"))
     except game_clips.NotReady as exc:
+        if hold:
+            return _hold(api, job, worker_id, str(exc))
         # Being filed, or cut where its stream began: put back without
         # costing a try. An API too old to take it back fails it instead.
         log.info("clip job %s: %s; handed back", job["id"], exc)
@@ -81,6 +89,9 @@ def _process(job, api, worker_id, sources, cams, scratch, cut, sleep) -> dict:
         # its recording being filed under videos/ there is a moment with
         # neither. Failed, the job is tried again shortly (gameclips.fail).
         raise RuntimeError("the live recording is in no cache just now")
+    if video is None and hold:
+        return _hold(api, job, worker_id,
+                     f"{job['video_id']} is in none of this stand-in's caches")
     if video is None:
         results = {r["name"]: {"clip": None, "reason": "video_gone"} for r in rocks}
         _complete(api, job["id"], worker_id, results, sleep)
@@ -117,13 +128,23 @@ def _process(job, api, worker_id, sources, cams, scratch, cut, sleep) -> dict:
     return results
 
 
+def _hold(api, job, worker_id, reason) -> dict:
+    """Put a job this stand-in cannot source back for the box that can. An
+    API without the hold route answers 404, which reaches clip_fail: a try
+    spent, never the job called gone."""
+    log.info("clip job %s: %s; held for another worker", job["id"], reason)
+    api.clip_hold(job["id"], worker_id, reason[:500])
+    return {}
+
+
 def run_forever(api, worker_id: str, *, sources, workdir, cams=(), mode="ask",
-                sleep=time.sleep, once=False, cut=None):
+                sleep=time.sleep, once=False, cut=None, hold=False):
     """Claim and cut clip jobs until stopped. ``mode="auto"`` is a loop of the
     auto pass (service/gameclips.queue_auto): it claims only those jobs, and
     the API hands them out only while nothing is being recorded."""
-    log.info("clips worker %s: caches %s, cameras %s, scratch %s", worker_id,
-             [str(s) for s in sources], [str(c) for c in cams], workdir)
+    log.info("clips worker %s: caches %s, cameras %s, scratch %s%s", worker_id,
+             [str(s) for s in sources], [str(c) for c in cams], workdir,
+             "; holding what they lack" if hold else "")
     while True:
         try:
             job = api.claim_clips(worker_id, mode=mode)
@@ -137,7 +158,7 @@ def run_forever(api, worker_id: str, *, sources, workdir, cams=(), mode="ask",
             continue
         try:
             got = process(job, api, worker_id, sources=sources, workdir=workdir, cams=cams,
-                          cut=cut, sleep=sleep)
+                          cut=cut, sleep=sleep, hold=hold)
             log.info("clip job %s: %d of %d rocks clipped", job["id"],
                      sum(1 for r in got.values() if r.get("clip")), len(got))
         except Lost as exc:
@@ -170,6 +191,7 @@ def main(argv=None) -> int:
         return 2
     worker_id = os.environ.get("WORKER_ID") or socket.gethostname()
     once = "--once" in argv
+    hold = os.environ.get("WORKER_CLIP_HOLD", "0") == "1"
     loops = []
     # The auto pass's loops, each under a name of its own so what it held is
     # handed back at a restart, beside the one that answers people's asks.
@@ -180,13 +202,13 @@ def main(argv=None) -> int:
         thread = threading.Thread(
             target=run_forever, args=(auto_api, auto_id), name=auto_id, daemon=True,
             kwargs={"sources": sources, "workdir": root / "clips", "cams": cams,
-                    "mode": "auto", "once": once})
+                    "mode": "auto", "once": once, "hold": hold})
         thread.start()
         loops.append(thread)
     api = ApiClient(os.environ["API_URL"], os.environ["WORKER_TOKEN"])
     release_held(api, worker_id)
     run_forever(api, worker_id, sources=sources, workdir=root / "clips", cams=cams,
-                once=once)
+                once=once, hold=hold)
     for thread in loops:
         thread.join()
     return 0

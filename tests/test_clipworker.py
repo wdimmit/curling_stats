@@ -12,7 +12,7 @@ class FakeClipApi:
     def __init__(self, jobs, lost_on=None):
         self.jobs, self.lost_on = list(jobs), lost_on
         self.completed, self.failed, self.uploads, self.progress = [], [], {}, 0
-        self.later_calls, self.modes = [], []
+        self.later_calls, self.modes, self.held = [], [], []
 
     def claim_clips(self, worker_id, mode="ask"):
         self.modes.append(mode)
@@ -45,6 +45,10 @@ class FakeClipApi:
         self.later_calls.append(job_id)
         return {"ok": True, "again": True}
 
+    def clip_hold(self, job_id, worker_id, reason):
+        self.held.append((job_id, reason))
+        return {"ok": True}
+
 
 def a_job(*rocks):
     return {"id": "cj_1", "run_id": "r1", "video_id": "VID",
@@ -66,6 +70,36 @@ class TestOneJob:
         assert got == {"0.3.5": {"clip": None, "reason": "video_gone"},
                        "0.3.7": {"clip": None, "reason": "video_gone"}}
         assert api.completed == [("cj_1", got)] and api.uploads == {}
+
+    def test_a_stand_in_holds_a_video_it_cannot_find(self, tmp_path):
+        """WORKER_CLIP_HOLD: the box that ran the game may come back with it."""
+        api = FakeClipApi([])
+        got = clipworker.process(a_job(rock(), rock(name="0.3.7")), api, "w",
+                                 sources=[tmp_path], workdir=tmp_path / "w", cut=made,
+                                 hold=True)
+        assert got == {} and api.completed == [] and api.failed == []
+        assert [j for j, _ in api.held] == ["cj_1"] and "VID" in api.held[0][1]
+
+    def test_a_stand_in_still_cuts_what_it_has(self, cache, tmp_path):
+        api = FakeClipApi([])
+        got = clipworker.process(a_job(), api, "w", sources=cache, workdir=tmp_path / "w",
+                                 cut=made, hold=True)
+        assert got["0.3.5"]["clip"] is True and api.held == []
+
+    def test_a_hold_an_older_api_refuses_spends_a_try_not_the_job(self, tmp_path):
+        import httpx
+
+        api = FakeClipApi([a_job()])
+
+        def old_api(job_id, worker_id, reason):
+            request = httpx.Request("POST", "http://api/x")
+            raise httpx.HTTPStatusError("404", request=request,
+                                        response=httpx.Response(404, request=request))
+
+        api.clip_hold = old_api
+        clipworker.run_forever(api, "w", sources=[tmp_path], workdir=tmp_path / "w",
+                               sleep=lambda s: None, once=True, cut=made, hold=True)
+        assert api.completed == [] and len(api.failed) == 1
 
     def test_one_asked_while_live_waits_out_a_recording_in_no_cache(self, tmp_path):
         """Between the stream ending and its recording being filed there is
@@ -151,6 +185,7 @@ def _clip_env(monkeypatch, tmp_path, sources):
     monkeypatch.setenv("WORKER_CLIP_SOURCES", sources)
     monkeypatch.delenv("WORKER_CAMS", raising=False)
     monkeypatch.delenv("CLIP_AUTO_LOOPS", raising=False)
+    monkeypatch.delenv("WORKER_CLIP_HOLD", raising=False)
 
 
 def test_worker_role_clips_runs_the_clips_main_and_nothing_else(tmp_path, monkeypatch):
@@ -210,6 +245,17 @@ class TestMain:
         assert got["sources"] == [src, Path("/data/src2")]
         assert got["workdir"] == tmp_path / "cache" / "clips"
         assert got["once"] is True
+        assert got["hold"] is False
+
+    def test_a_stand_in_holds_when_told(self, tmp_path, monkeypatch):
+        got = {}
+        (tmp_path / "src1" / "videos").mkdir(parents=True)
+        _clip_env(monkeypatch, tmp_path / "cache", str(tmp_path / "src1"))
+        monkeypatch.setenv("WORKER_CLIP_HOLD", "1")
+        monkeypatch.setattr(clipworker, "run_forever",
+                            lambda api, wid, **kw: got.update(kw))
+        assert clipworker.main(["--once"]) == 0
+        assert got["hold"] is True
 
     @pytest.mark.parametrize("sources", ["", "NOVIDEOS"])
     def test_refuses_to_start_without_a_cache_holding_videos(self, tmp_path, monkeypatch,
@@ -298,6 +344,14 @@ class TestCameraGames:
                                  workdir=tmp_path / "w", cams=[cams], cut=cut)
         assert seen == [(d / "long_h.ts", 1000.0)]     # clock.json's offset, its files' clock
         assert got["0.3.5"]["clip"] is True
+
+    def test_a_stand_in_holds_a_camera_job_it_cannot_read(self, tmp_path):
+        """`later` would call it gone past NOT_READY_MAX_S; a hold does not."""
+        api = FakeClipApi([])
+        got = clipworker.process(self.camera_job(), api, "w", sources=[], workdir=tmp_path / "w",
+                                 cams=[], cut=made, hold=True)
+        assert got == {} and [j for j, _ in api.held] == ["cj_1"]
+        assert api.later_calls == [] and api.completed == []
 
     def test_a_not_ready_camera_job_goes_back(self, tmp_path):
         from tests.test_game_clips import kept_dir

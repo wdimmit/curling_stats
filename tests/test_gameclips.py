@@ -508,6 +508,43 @@ class TestLater:
                                    T + timedelta(minutes=5))
 
 
+class TestHold:
+    def test_held_is_put_back_later_without_an_attempt(self):
+        repo, run, _ = world()
+        run.ready_at = T
+        queued(repo, ["1.2.13"], state="running")
+        repo.update_clip_job("cj_x", attempts=1, worker_id="w", lease_expires_at=T)
+        now = T + timedelta(minutes=5)
+        gameclips.hold(repo, repo.get_clip_job("cj_x"), "in none of its caches", now)
+        job = repo.get_clip_job("cj_x")
+        assert (job.state, job.attempts, job.worker_id, job.lease_expires_at) == \
+            ("queued", 0, None, None)
+        assert job.run_after == now + timedelta(seconds=gameclips.HOLD_WAIT_S)
+        assert job.error == "in none of its caches"
+
+    def test_held_is_never_called_gone_however_long_ago_the_run_was_ready(self):
+        """`later` gives up past NOT_READY_MAX_S; a hold waits for the box
+        that has the video, however long it is away."""
+        repo, run, _ = world()
+        run.ready_at = T
+        queued(repo, ["1.2.13"], state="running")
+        repo.update_clip_job("cj_x", attempts=3)
+        now = T + timedelta(days=9)
+        gameclips.hold(repo, repo.get_clip_job("cj_x"), "away", now)
+        job = repo.get_clip_job("cj_x")
+        assert job.state == "queued" and not job.rocks and job.finished_at is None
+        assert job.attempts == 2
+
+    def test_a_held_job_is_not_claimed_until_its_wait_is_over(self):
+        repo, run, _ = world()
+        run.ready_at = T - timedelta(hours=1)
+        queued(repo, ["1.2.13"], state="running")
+        gameclips.hold(repo, repo.get_clip_job("cj_x"), "away", T)
+        assert gameclips.claim(repo, "w", T + timedelta(seconds=60), 600) is None
+        got = gameclips.claim(repo, "w", T + timedelta(seconds=gameclips.HOLD_WAIT_S + 1), 600)
+        assert got is not None and got.id == "cj_x"
+
+
 def auto_job(repo, id="ca_r1_1.2", run_id="r1", at=T, state="queued", rocks=("1.2.13",)):
     repo.put_clip_job(ClipJob(id=id, play_id="", user_id=gameclips.AUTO_USER, source_id="s1",
                               run_id=run_id, video_id="VID", state=state, created_at=at,

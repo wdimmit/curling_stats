@@ -47,6 +47,9 @@ NOT_READY_MAX_S = 3 * 3600.0
 # A job on a run not yet ready waits at most this long from when it was asked
 # for: a live game's stream runs at most ~5 h (the recorders' cap).
 NOT_READY_LIVE_MAX_S = 6 * 3600.0
+# A job a stand-in clips worker held (`hold`) -- its video in none of the
+# caches that worker sees -- is offered again this much later.
+HOLD_WAIT_S = 1800.0
 # An overlay is ~1 KB a rock; one far bigger is not one.
 MAX_OVERLAY_BYTES = 16_000
 # A clip of one shot, asked for from its page: its job's id begins so.
@@ -449,6 +452,17 @@ def later(repo, job, run, reason: str, now) -> bool:
     repo.update_clip_job(job.id, state="done", finished_at=now, error=reason, worker_id=None,
                          lease_expires_at=None, rocks=rocks)
     return False
+
+
+def hold(repo, job, reason: str, now) -> None:
+    """A job whose video, or camera files, are in none of the caches its
+    clips worker sees, from a stand-in that sees only some of them (the
+    worker's WORKER_CLIP_HOLD): queued again HOLD_WAIT_S later, the try it
+    took given back, and never called gone -- the box that ran the game may
+    come back with them. Unlike `later`, no bound: held jobs wait for it."""
+    repo.update_clip_job(job.id, state="queued", error=reason, worker_id=None,
+                         lease_expires_at=None, attempts=max(0, job.attempts - 1),
+                         run_after=now + timedelta(seconds=HOLD_WAIT_S))
 
 
 def auto_job_id(run_id: str, game_index, end_ident) -> str:

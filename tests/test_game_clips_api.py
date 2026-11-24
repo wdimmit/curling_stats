@@ -125,6 +125,24 @@ class TestTheClipsWorkersRoutes:
         job = w["repo"].get_clip_job("cj_1")
         assert (job.state, job.attempts) == ("queued", 0)
 
+    def test_a_stand_in_can_hold_a_clip_job(self, w):  # noqa: F811
+        _, _, src = a_played_game(w)
+        a_clip_job(w, src)
+        claim(w)
+        r = wpost(w, "/api/worker/clips/cj_1/hold", {"reason": "in none of its caches"})
+        assert r.status_code == 200, r.text
+        assert r.json() == {"ok": True}
+        job = w["repo"].get_clip_job("cj_1")
+        assert (job.state, job.attempts, job.worker_id) == ("queued", 0, None)
+        assert job.run_after == w["clock"]() + timedelta(seconds=gameclips.HOLD_WAIT_S)
+        assert not job.rocks
+
+    def test_holding_a_job_not_held_is_refused(self, w):  # noqa: F811
+        _, _, src = a_played_game(w)
+        a_clip_job(w, src)
+        r = wpost(w, "/api/worker/clips/cj_1/hold", {"reason": "x"})
+        assert r.status_code in (404, 409)
+
     def test_putting_back_a_job_not_held_is_refused(self, w):  # noqa: F811
         _, _, src = a_played_game(w)
         a_clip_job(w, src)
