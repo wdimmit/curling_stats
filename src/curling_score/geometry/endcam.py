@@ -60,6 +60,11 @@ class EndPaint:
     # The fewest rows a painted centre line must be traced on: fewer where
     # logos on the ice break up a faint line, as at Martensville.
     centre_min_rows: int = _CL_MIN_ROWS
+    # The 12-foot ring's median miss a fit may have, where not the default
+    # for its kind of camera: Cincinnati's wider 2026 cameras fit the ring to
+    # ~3 cm alone but 5-7 cm with the painted centre line held, likely lens
+    # distortion, which `SideView` does not model.
+    max_ring_residual_m: float | None = None
 
 
 @dataclass(frozen=True)
@@ -252,7 +257,8 @@ def solve(plate, rect, paint: EndPaint, name: str = "end", end_camera: bool = Tr
     if paint.centre == "sidelines":
         top = int(outer[:, 1].min()) - 30
         line, centre_rows = _sideline_centre(lum, p, hog, rect, np.arange(top, int(hog) + 60), name)
-        return _finish(view, rect, pts, radii, outer, hog, p, line, centre_rows, name, end_camera)
+        return _finish(view, rect, pts, radii, outer, hog, p, line, centre_rows, name, end_camera,
+                       paint.max_ring_residual_m)
     # A long camera sees the far house small, with few rows to its hog line,
     # but the line runs on toward the camera: trace it the rest of the view.
     last = int(hog) - 6 if end_camera else h - 2
@@ -278,14 +284,17 @@ def solve(plate, rect, paint: EndPaint, name: str = "end", end_camera: bool = Tr
     if keep.sum() < paint.centre_min_rows:
         raise SideViewError(f"{name}: the centre line was traced on only {int(keep.sum())} rows")
     line = (float(q[1]), float(q[0]))
-    return _finish(view, rect, pts, radii, outer, hog, p, line, int(keep.sum()), name, end_camera)
+    return _finish(view, rect, pts, radii, outer, hog, p, line, int(keep.sum()), name, end_camera,
+                   paint.max_ring_residual_m)
 
 
-def _finish(view, rect, pts, radii, outer, hog, p, line, centre_rows, name, end_camera):
+def _finish(view, rect, pts, radii, outer, hog, p, line, centre_rows, name, end_camera, limit=None):
     # 3. The rings again, the centre line held to the paint.
     t, r = _lm(lambda tt: _residuals(tt, pts, radii, hog, rect, line), np.array([p[0], p[1], p[4]]))
     ring = float(np.median(np.abs(r[:len(outer)])))
-    if ring > (MAX_RING_RESIDUAL_M if end_camera else MAX_RING_RESIDUAL_LONG_M):
+    if limit is None:
+        limit = MAX_RING_RESIDUAL_M if end_camera else MAX_RING_RESIDUAL_LONG_M
+    if ring > limit:
         raise SideViewError(f"{name}: the 12-foot ring fits only to {ring * 100:.1f} cm")
     v = _view(rect, hog, t[0], t[1], line[0], line[1], t[2], end_camera)
     inner = r[len(outer):]

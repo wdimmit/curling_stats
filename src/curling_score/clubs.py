@@ -95,6 +95,40 @@ CINCINNATI = Club("cincinnati", (
     # hand and under the sweepers on the end cameras (cin2, cin3).
     overhead_model="cin1a-11n.pt", side_model="cin3a.pt")
 
+# Cincinnati's stream from November 2026 (1920x1080): the same houses and end
+# cameras, framed anew. A centre column of two overheads in navy frames, the
+# blue house on top with its front at the bottom (as Granite's) and the red
+# below with its front at the top, each with ~2 m of ice in front of the
+# 12-foot. The end cameras sit higher and further back: each sees the hack,
+# its own house, its hog line at mid-height and the ice past it toward the
+# camera -- the blue house's on the left, the red's on the right, as before.
+# The next sheets' houses show at the views' edges; the wall and its
+# scoreboard fill the rows above ~230. These cameras see the paint paler than
+# the old ones: the blue band S 28-105 at V ~130, the red S 57-114 at V
+# 116-148, and the black 8-to-4 V 74-96 -- against ice at S <8 and V 166-186,
+# too close to the old grey's V 160.
+_END26_BLUE = (((100, 20, 60), (130, 255, 200)),)
+_END26_RED = (((0, 35, 60), (10, 255, 255)), ((165, 35, 60), (179, 255, 255)))
+_END26_BLACK = ((0, 0, 0), (179, 45, 115))
+CINCINNATI_2026 = Club("cincinnati-2026", (
+    ("top", Panel("bottom", HousePaint(twelve_ft=(BLUE_HSV,)))),
+    ("bottom", Panel("top", HousePaint(twelve_ft=RED_HSV, four_ft=(DARK_HSV,),
+                                       four_ft_edge="inner"))),
+), end_cameras={
+    "top": ("left", EndPaint(ring=_END26_BLUE, inner_radius_m=None, max_ring_residual_m=0.08)),
+    "bottom": ("right", EndPaint(ring=_END26_RED, inner_radius_m=None, also=(_END26_BLACK,),
+                                       max_ring_residual_m=0.08)),
+}, panel_layout=PanelLayout(top=(798, 11, 323, 525), bottom=(798, 552, 323, 517)),
+    side_views={"left": (0, 200, 783, 880), "right": (1133, 200, 787, 880)},
+    # The end cameras now see far past the hog line toward themselves, so
+    # the stone does not come into view at the line (`end_camera_crossing`
+    # gives none): it is timed across the line as a long camera's is. The
+    # panels reach 3.75 m (blue) and 3.87 m (red) in front of the tee.
+    far_hog_from_long=True, guards_from_long_m=3.6)
+# Granite's models, not the old stream's cin1a/cin3a: on cWI2K_GVV9g they
+# found as many deliveries or more (end 1: 15 vs 13) and read end 3's red
+# that cin1a missed; far hog and splits were level (55 vs 59, 55 vs 55).
+
 # Swift Current's broadcast (SSN, 1920x1080): two house-only overheads framed
 # in white with a rotating sponsor tile between them, and long cameras either
 # side, as at Granite -- the left one looks down at the top house. The houses
@@ -222,7 +256,7 @@ COYOTES = Club("coyotes", (
     far_hog_from_long=True, guards_from_long_m=3.3,
     channel_ids=("UC9UxStfKtgUd60o0mkmxlpw",))
 
-CLUBS = {c.name: c for c in (GRANITE, CINCINNATI, SWIFT_CURRENT, ARDSLEY, MARTENSVILLE, DALLAS, COYOTES)}
+CLUBS = {c.name: c for c in (GRANITE, CINCINNATI, CINCINNATI_2026, SWIFT_CURRENT, ARDSLEY, MARTENSVILLE, DALLAS, COYOTES)}
 
 
 def for_channel(channel_id) -> Club:
