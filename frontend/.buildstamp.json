@@ -12,7 +12,7 @@
     "frontend/core/hitsim-ice.mjs": "3698bbb21830f56f22ce138647ac2a20f94117543e66c06595104d9372299f25",
     "frontend/core/hitsim-params.mjs": "0e4a52de5dd305f78506a429189df9e05e31ba1dc02ae34cc14792c663bf9389",
     "frontend/core/hitsim-throw.mjs": "9dc644ec5a1355c126f63c970f8d86c55be94425505cb86afa8d5b4e06a5062b",
-    "frontend/core/hitsim-ui.mjs": "21f5b8ba7f331f3c5321ddb055223208453032472e293ff673b32c2920d4856a",
+    "frontend/core/hitsim-ui.mjs": "4b942237e99e1b106e4b68d63564f6a2685860afdf035f84d05c7b14ae4181d7",
     "frontend/core/hitsim.mjs": "ff7630f4126fa0af0f6339dedfed230cca47b2f264383543c76882559835bee9",
     "frontend/core/house.mjs": "94d64eae255dc61ae56b90901710908c5016eee29601b86133d4aeb7717a0631",
     "frontend/core/houseimage.mjs": "66480b400329879398ba815ffcc54642eff3bbfd5f22ba7dec76ec374d9cf09e",
@@ -107,7 +107,7 @@
     "frontend/viewer/main.jsx": "1e45734803d6687722c9109e2cf44d17017e4c70e5300eca42e4ea36f6c3bf22"
   },
   "outputs": {
-    "src/curling_score/service/static/site.js": "194326a11c05d02fcb986f457339a2be44783e69a3fb195151a5fea9f593ff1c",
+    "src/curling_score/service/static/site.js": "e532c39ca6d0d68787f11157d0ab6b500f7a12a8d4d8e3fe48f644c7755a7a8e",
     "src/curling_score/viewer/app.js": "064d861209789d1eb92ec7ad7335ebd585674704f78518d2e72decdcf03cd64c"
   }
 }

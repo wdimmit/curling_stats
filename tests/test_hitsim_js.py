@@ -581,11 +581,32 @@ def test_edit_house_removes_dragged_off():
 
 
 def test_edit_house_clamps_up_to_the_hog_line():
-    """Guards go out to a stone's width short of the hog line (HOGGED_Y_M); across, LIMIT stands."""
-    out = run_js(UI + ["constants.mjs"], """
-      out({s: editHouse([], {add: true, color: 'red', x: 2.3, y: 6.35}), LIMIT});""")
-    s, lim = out["s"][0], out["LIMIT"]
-    assert s["y"] == pytest.approx(6.259) and s["x"] == pytest.approx(lim["x"])
+    """Guards go out to a stone's width short of the hog line (HOGGED_Y_M)."""
+    out = run_js(UI, "out(editHouse([], {add: true, color: 'red', x: 2.2, y: 6.35}));")
+    assert out[0]["y"] == pytest.approx(6.259) and out[0]["x"] == pytest.approx(2.2)
+
+
+def test_edit_house_out_of_play_is_off_the_sheet():
+    """Ruling R19: a drop out of play (hitsim.mjs outOfPlay: |x| > 2.233 or y < -1.971) is a drag
+    off the sheet -- not clamped back into play -- and no nudge pushes a stone out of play."""
+    out = run_js(UI, """
+      const a = editHouse([], {add: true, color: 'red', x: 0, y: 0});
+      const id = a[0].id;
+      const deep = editHouse([], {add: true, color: 'red', x: 0, y: -1.8});
+      const b = editHouse(deep, {add: true, color: 'yellow', x: 1, y: 0});
+      out({a, addBack: editHouse(a, {add: true, color: 'red', x: 0, y: -2.0}),
+           addSide: editHouse(a, {add: true, color: 'red', x: 2.3, y: 1.0}),
+           moveBack: editHouse(a, {move: true, id, x: 0, y: -2.0}),
+           moveSide: editHouse(a, {move: true, id, x: -2.3, y: 1.0}),
+           keep: editHouse(a, {move: true, id, x: 0, y: -1.9}),
+           b, nudged: editHouse(b, {move: true, id: b[1].id, x: 0, y: -1.95})});""")
+    a = out["a"]
+    assert out["addBack"] == a and out["addSide"] == a
+    assert out["moveBack"] == [] and out["moveSide"] == []
+    assert out["keep"] == [{**a[0], "y": pytest.approx(-1.9)}]
+    # Pushed out to touching from the stone at y = -1.8 would put it past the back line: it stays
+    # where it was instead.
+    assert out["nudged"] == out["b"]
 
 
 def test_needs_note_for_guards():

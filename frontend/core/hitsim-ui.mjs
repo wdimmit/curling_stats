@@ -5,6 +5,7 @@
 // thrower, +x the thrower's right facing down-sheet. Stones are {id, color, x, y}.
 import { LIMIT, R } from "./constants.mjs";
 import { onSheet } from "./house.mjs";
+import { outOfPlay } from "./hitsim.mjs";
 import { TRUSTED_Y } from "./hitsim-throw.mjs";
 
 export { TRUSTED_Y };
@@ -16,8 +17,12 @@ export const WEIGHT_MARKS = [
 ];
 
 // Where a stone may be put: the viewer's LIMIT, but out to a stone's width short of the
-// hog line (HOGGED_Y_M), so guards can be placed and hit.
-const PLACE = { ...LIMIT, yHi: 6.259 };
+// hog line (HOGGED_Y_M), so guards can be placed and hit, and no further back than the last
+// spot still in play (hitsim.mjs outOfPlay: y < -1.971 is out), so a nudge can't push a stone
+// out of play. Across, LIMIT.x is already the side lines' edge of play (2.233).
+const PLACE = { ...LIMIT, yLo: -1.971, yHi: 6.259 };
+// A drop here is a drag off the sheet: off the drawn sheet, or out of play.
+const off = p => !onSheet(p) || outOfPlay(p);
 const D = 2 * R.stone;
 const PASSES = 20;
 const MOVED_M = 0.01;
@@ -48,18 +53,18 @@ const nextId = stones =>
 
 // The set-up after one edit; `stones` is never mutated. action is one of
 // {add: true, color, x, y}, {move: true, id, x, y}, {remove: true, id} or {clear: true}.
-// A stone dropped off the sheet is removed (moved) or not added; one dropped over another
-// is nudged out to touching; if it can't be placed, nothing changes.
+// A stone dropped off the sheet or out of play is removed (moved) or not added; one dropped
+// over another is nudged out to touching; if it can't be placed in play, nothing changes.
 export function editHouse(stones, action) {
   if (action.clear) return [];
   if (action.remove) return stones.filter(s => s.id !== action.id);
   if (action.add) {
-    if (!onSheet(action)) return stones;
+    if (off(action)) return stones;
     const p = clearSpot(stones, action.x, action.y);
     return p ? [...stones, { id: nextId(stones), color: action.color, ...p }] : stones;
   }
   if (action.move) {
-    if (!onSheet(action)) return stones.filter(s => s.id !== action.id);
+    if (off(action)) return stones.filter(s => s.id !== action.id);
     const p = clearSpot(stones.filter(s => s.id !== action.id), action.x, action.y);
     return p ? stones.map(s => (s.id === action.id ? { ...s, ...p } : s)) : stones;
   }
