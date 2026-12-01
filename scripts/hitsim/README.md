@@ -13,7 +13,7 @@ Run the steps in this order. Each one reads what the one before it wrote.
 D=~/curling-work/hitsim
 python scripts/hitsim/pull.py --out $D --exclude $D/exclude.txt                     # 1. timelines -> $D/tl/
 node scripts/hitsim/reduce.mjs $D/catalogue.json $D/tl $D                            # 2. ice, hits, throws .jsonl
-node scripts/hitsim/fit_ice.mjs $D --from 2026-10-24 --to 2026-11-20                 # 3. ice + heading map
+node scripts/hitsim/fit_ice.mjs $D --from 2026-10-24 --to 2026-11-20                 # 3. ice + both heading maps
 node scripts/hitsim/fit_weight.mjs $D --from 2026-10-24 --to 2026-11-20              # 4. weight map
 # 5. the measured hits: copy each game video's detection caches from the store, then measure
 #    (for every video id of $D/tl/*.json under gs://<bucket>/detcache/)
@@ -61,9 +61,14 @@ Step 9 is the commit: the params file, `site.js` and `.buildstamp.json` together
 - **The bundle carries the params.** `site.js` is built from `hitsim-params.mjs`, and
   `.buildstamp.json` hashes it. A refit without step 8 fails `tests/test_frontend_build.py`.
   Run that test on the laptop, not on this box.
-- **The heading map alone.** `fit_ice.mjs ... --maps-only` refits only `throw.heading`, on the ice
-  the params file already holds. It doesn't refit or rewrite the ice, and it replaces only the
-  `## Throw maps` section of `ice-fit.md`. Then run steps 7–9.
+- **The heading maps (`throw.heading`, `throw.hogHeading`).** fit_ice fits both. `heading` is the
+  hits' start heading on split; `hogHeading` is the long camera's heading at the far hog line
+  (atan of the path's sideways slope, an ice row's `hog` from reduce.mjs, toward the curl) on
+  split, and draws start from it (`hitsim-draw.mjs`). The hog rows exist only in an `ice.jsonl`
+  written by this version of reduce.mjs: rerun step 2 first.
+- **The heading maps alone.** `fit_ice.mjs ... --maps-only` refits both `throw.heading` and
+  `throw.hogHeading`, on the ice the params file already holds. It doesn't refit or rewrite the
+  ice, and it replaces only the `## Throw maps` section of `ice-fit.md`. Then run steps 7–9.
 - **Dry runs.** `--no-write` on steps 3, 4, 6 and 7 leaves the params file alone. `--report PATH`
   on steps 3, 4 and 6 writes the report somewhere else.
 

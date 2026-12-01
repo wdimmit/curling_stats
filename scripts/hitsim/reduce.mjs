@@ -7,6 +7,9 @@
 // excluded.json (counts by reason, overall and by period; throws are not counted there).
 // Sheet frame: metres, origin at the tee, +y up-sheet toward the thrower.
 //
+// An ice row's `hog` is where its long-camera path crossed the far hog line and its sideways
+// slope there (hogCrossing, line.mjs), or null: the draws' heading map (fit_ice) reads it.
+//
 // A hit row's `start` is fitted over the pre-contact track samples that lie in the
 // speed zone (y <= SPEED_Y = 1.0 m: above it the overhead track's speeds read low) and
 // within 0.5 s before the last sample before contact (at least 3 of them): the least-
@@ -42,7 +45,7 @@ import fs from "fs";
 import path from "path";
 import { pathToFileURL } from "url";
 import * as core from "../../frontend/core/index.mjs";
-import { curlEnd, struckStones, turnOf, restOf } from "../../frontend/core/line.mjs";
+import { curlEnd, struckStones, turnOf, restOf, hogCrossing } from "../../frontend/core/line.mjs";
 import { R } from "../../frontend/core/constants.mjs";
 import { SPEED_Y } from "../../frontend/core/hitsim-throw.mjs";
 
@@ -203,7 +206,8 @@ function reduceShot(doc, row, date, endNo, shot) {
     if (zone.length < MIN_ICE_SAMPLES) return { skip: "no-velocity" };
     if (arrivals) return { skip: "arrivals" };
     if (!num(rpm)) return { skip: "no-spin" };
-    return { ice: { ...common, track: zone, rest, split: shot.long_split_s ?? null, rpm, curl: turnOf(shot) } };
+    return { ice: { ...common, track: zone, rest, split: shot.long_split_s ?? null, rpm, curl: turnOf(shot),
+      hog: hogCrossing(shot.line?.path) } };
   }
 
   const pc = preContact(shot, track, struck);

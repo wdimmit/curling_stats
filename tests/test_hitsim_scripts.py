@@ -196,10 +196,37 @@ def test_ice_rows_are_untouched_draws_inside_the_trusted_zone():
     out = _base()
     assert out["ice"]
     for r in out["ice"]:
-        assert set(r) == {"sid", "date", "sheet", "track", "rest", "split", "rpm", "curl"}
+        assert set(r) == {"sid", "date", "sheet", "track", "rest", "split", "rpm", "curl", "hog"}
         assert r["sid"] == SID and r["date"] == "2026-11-08" and r["sheet"] == 1
         assert len(r["track"]) >= 10 and all(p[2] <= TRUSTED_Y for p in r["track"])
         assert set(r["rest"]) == {"x", "y"} and r["rpm"] > 0
+
+
+@needs_node
+def test_ice_rows_carry_the_hog_crossing():
+    """Each untouched draw's row says where its long-camera path crossed the far hog line and how
+    fast it was going sideways there (hogCrossing of the shot's path), or null when it never did."""
+    doc = _doc("hitsim", SID)
+    out = _base()
+    # the shots' own crossings, by the rest they came to (an ice row's rest is its shot's restOf)
+    expect = run_mjs(f"""import {{ hogCrossing, restOf }} from {(ROOT / 'frontend/core/line.mjs').as_uri()!r};
+        import * as core from {(ROOT / 'frontend/core/index.mjs').as_uri()!r};
+        const {{ doc, rows }} = JSON.parse(input);
+        const view = core.buildGameView(doc, 0, {{}});
+        const res = [];
+        for (const {{ shots }} of view.ends) for (const shot of shots) {{
+          const rest = shot.missing ? null : restOf(shot);
+          const h = hogCrossing(shot.line?.path);
+          if (rest && rows.some(r => r.rest.x === rest.x && r.rest.y === rest.y)) res.push({{ rest, hog: h }});
+        }}
+        out(res);""", stdin=json.dumps({"doc": doc, "rows": out["ice"]}))
+    assert out["ice"] and all("hog" in r for r in out["ice"])
+    for r in out["ice"]:
+        if r["hog"] is not None:
+            assert set(r["hog"]) == {"x", "slope"} and abs(r["hog"]["x"]) < 2.4
+            e = [x for x in expect if x["rest"] == r["rest"]]
+            assert e and r["hog"] in [x["hog"] for x in e]
+    assert any(r["hog"] is not None for r in out["ice"])
 
 
 @needs_node
@@ -595,14 +622,35 @@ def test_fit_ice_patches_carry_the_heading_and_no_weight():
     """Ruling R25: fit_ice clears the check; it writes the heading map, never the weight map
     (fit_weight.mjs's) nor data.hits (R17's count); --maps-only leaves the ice and the window alone."""
     r = run_mjs(f"""import {{ fitPatch }} from {FIT_ICE!r};
-        const heading = {{ h0: -10, h1: 1.2, n: 2300 }};
-        out({{ maps: fitPatch({{ date: "2026-12-01", heading }}),
-              full: fitPatch({{ date: "2026-12-01", heading, ice: {{ c0: 0.1 }},
+        const heading = {{ h0: -10, h1: 1.2, n: 2300 }}, hogHeading = {{ h0: -1.5, h1: 0.35, n: 900 }};
+        out({{ maps: fitPatch({{ date: "2026-12-01", heading, hogHeading }}),
+              full: fitPatch({{ date: "2026-12-01", heading, hogHeading, ice: {{ c0: 0.1 }},
                                window: {{ from: "2026-10-24", to: "2026-11-20", games: 285, rocks: 4759 }} }}) }});""")
     m, f = r["maps"], r["full"]
-    assert m == {"version": "2026-12-01", "fitted": True, "check": None, "throw": {"heading": {"h0": -10, "h1": 1.2}}}
+    assert m == {"version": "2026-12-01", "fitted": True, "check": None,
+                 "throw": {"heading": {"h0": -10, "h1": 1.2}, "hogHeading": {"h0": -1.5, "h1": 0.35}}}
     assert f["ice"] == {"c0": 0.1} and f["check"] is None and "weight" not in f["throw"]
     assert f["data"] == {"from": "2026-10-24", "to": "2026-11-20", "games": 285, "rocks": 4759}
+
+
+@needs_node
+def test_hog_heading_fit_recovers_known_values():
+    """throw.hogHeading: deg = atan(slope) at the far hog line, toward the curl (negated for an
+    out-turn), least squares on [1, split]."""
+    r = run_mjs(f"""import {{ fitHogHeading }} from {FIT_ICE!r};
+        let seed = 99;
+        const rnd = () => {{ seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }};
+        const rows = [];
+        for (let i = 0; i < 300; i++) {{
+          const split = 12 + 4 * rnd(), left = i % 2 === 1;
+          const deg = -1.5 + 0.35 * split, slope = Math.tan(deg * Math.PI / 180) * (left ? -1 : 1);
+          rows.push({{ split, curl: left ? "left" : "right", hog: {{ x: 0.1, slope }} }});
+        }}
+        rows.push({{ split: 14, curl: "right", hog: null }}, {{ split: null, curl: "right", hog: {{ x: 0, slope: 0.3 }} }},
+                  {{ split: 14, curl: null, hog: {{ x: 0, slope: 0.3 }} }});
+        out(fitHogHeading(rows));""")
+    assert r["h0"] == pytest.approx(-1.5, abs=0.01) and r["h1"] == pytest.approx(0.35, abs=0.001)
+    assert r["n"] == 300
 
 
 FIT_WEIGHT = (SCRIPTS / "fit_weight.mjs").as_uri()

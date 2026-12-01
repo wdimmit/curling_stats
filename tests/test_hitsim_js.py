@@ -57,9 +57,10 @@ def test_live_params_have_the_right_shape():
     assert set(p["ice"]) == {"c0", "c1", "v1", "k1", "v2", "wSat", "spinDecay", "struck", "struckTau"} and num(p["ice"], p["ice"])
     assert set(p["contact"]) == {"eFull", "eThin", "kappa", "mu"} and num(p["contact"], p["contact"])
     t = p["throw"]
-    assert set(t) == {"spinFactor", "weight", "heading"} and isinstance(t["spinFactor"], (int, float))
+    assert set(t) == {"spinFactor", "weight", "heading", "hogHeading"} and isinstance(t["spinFactor"], (int, float))
     assert set(t["weight"]) == {"A", "B", "C"} and num(t["weight"], t["weight"])
     assert set(t["heading"]) == {"h0", "h1"} and num(t["heading"], t["heading"])
+    assert set(t["hogHeading"]) == {"h0", "h1"} and num(t["hogHeading"], t["hogHeading"])
 
 
 def test_seed_is_frozen_and_is_what_the_tests_pin():

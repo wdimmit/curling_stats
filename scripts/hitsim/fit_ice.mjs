@@ -6,7 +6,7 @@
 // <dir> holds ice.jsonl and hits.jsonl (scripts/hitsim/reduce.mjs); the report goes to
 // <dir>/ice-fit.md. Sheet frame: metres, +y up-sheet, stones travel -y.
 //
-// --maps-only refits the heading map alone, on PARAMS.ice as fitted (the ice is neither refitted
+// --maps-only refits the two heading maps alone, on PARAMS.ice as fitted (the ice is neither refitted
 // nor rewritten), and replaces only the report's "## Throw maps" section.
 // It writes check: null (R25): run the later steps and check.mjs next, then rebuild the site
 // (scripts/hitsim/README.md). The weight map is fit_weight.mjs's.
@@ -22,7 +22,9 @@
 //       held at the seed (0.05, 0.15): the data does not pin them. The report gives the loss
 //       with all five free beside it.
 //   throw.heading  least squares of such a hit's heading off -y, signed toward its curl, on split.
-//   Bootstrap: whole games (sids) resampled; 200 reps for the heading fit (the ice held at its
+//   throw.hogHeading  least squares of the heading at the far hog line (deg, toward the curl: atan of
+//       the long camera path's sideways slope there, an ice row's `hog`) on split. Draws start from it.
+//   Bootstrap: whole games (sids) resampled; 200 reps for the heading fits (the ice held at its
 //       fit), --reps (30) warm-started Nelder-Mead runs of at most 80 iterations for the ice.
 import fs from "fs";
 import path from "path";
@@ -41,7 +43,7 @@ const ICE_KEYS = ["c0", "c1", "v1", "k1", "v2"];
 // The ice the fit starts from and compares with, and the two speed scales it holds (the data
 // does not pin them; the free fit's loss is within 0.5% of the held one).
 const SEED_ICE = { c0: 0.075, c1: 0.012, v1: 0.05, k1: 0.004, v2: 0.15, wSat: 0.5, spinDecay: 0 };
-const SEED_THROW = { heading: { h0: 1.5, h1: 0 } };
+const SEED_THROW = { heading: { h0: 1.5, h1: 0 }, hogHeading: { h0: -1.0, h1: 0.3 } };
 const HOLD = { v1: SEED_ICE.v1, v2: SEED_ICE.v2 };
 const FREE_KEYS = ICE_KEYS.filter(k => !(k in HOLD));
 const HOG_TO_HOG = 21.945;
@@ -215,6 +217,15 @@ export function fitHeading(hits) {
   return { h0, h1, n: rows.length };
 }
 
+// throw.hogHeading: the heading at the far hog line (deg, toward the curl) ~ h0 + h1 * split, from
+// the ice rows' hog crossings: atan of the path's sideways slope, negated for an out-turn.
+export function fitHogHeading(iceRows) {
+  const rows = iceRows.filter(r => r.hog && Number.isFinite(r.hog.slope) && hasSplit(r) && r.curl);
+  const deg = r => Math.atan(r.hog.slope) * 180 / Math.PI * (turnOf(r.curl) === "in" ? 1 : -1);
+  const [h0, h1] = lstsq(rows.map(r => [1, r.split]), rows.map(deg));
+  return { h0, h1, n: rows.length };
+}
+
 // ---- cross-checks ------------------------------------------------------------------------
 
 // The hog-line speed a fitted ice run backwards from a hit's start implies.
@@ -280,11 +291,12 @@ function seattleToday() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
 }
 
-// What fit_ice hands writeParams: the heading map and no check (R25: the old check was of other
+// What fit_ice hands writeParams: the heading maps and no check (R25: the old check was of other
 // values, so the page says "not yet checked" until check.mjs runs). A full fit also gives `ice`
 // and the window ({from, to, games, rocks}); --maps-only leaves both as they are.
-export function fitPatch({ date, heading, ice = null, window = null }) {
-  const patch = { version: date, fitted: true, throw: { heading: { h0: heading.h0, h1: heading.h1 } }, check: null };
+export function fitPatch({ date, heading, hogHeading, ice = null, window = null }) {
+  const patch = { version: date, fitted: true, check: null,
+    throw: { heading: { h0: heading.h0, h1: heading.h1 }, hogHeading: { h0: hogHeading.h0, h1: hogHeading.h1 } } };
   if (ice) { patch.ice = ice; patch.data = window; }
   return patch;
 }
@@ -368,17 +380,20 @@ function fitTheIce(dir, { from, to, reps, seed, start, log }) {
     seedErr: { rest: rest(base.ice) }, fitErr: { rest: rest(ice) } };
 }
 
-// The heading map on `ice`, its bootstrap (the ice held) and the cross-checks (on the weight map
-// the params file holds).
-function fitMaps(hitsAll, ice, seed) {
+// The heading maps on `ice` (the hog-line one from the window's ice rows), their bootstrap (the
+// ice held) and the cross-checks (on the weight map the params file holds).
+function fitMaps(hitsAll, iceRows, ice, seed) {
   const hits = hitsAll.filter(h => h.start && Number.isFinite(h.start.vy));
   const fitHits = hits.filter(h => h.start.y <= SPEED_Y);
   const heading = fitHeading(fitHits);
   const BOOT = 200;
   const hBoot = bootstrapGames(fitHits, s => fitHeading(s), BOOT, seed + 1);
-  const maps = { heading: { h0: sig6(heading.h0), h1: sig6(heading.h1) } };
+  const hogHeading = fitHogHeading(iceRows);
+  const hogBoot = bootstrapGames(iceRows.filter(r => r.hog), s => fitHogHeading(s), BOOT, seed + 4);
+  const maps = { heading: { h0: sig6(heading.h0), h1: sig6(heading.h1) },
+    hogHeading: { h0: sig6(hogHeading.h0), h1: sig6(hogHeading.h1) } };
   const P = { ...PARAMS, ice, throw: { ...PARAMS.throw, ...maps } };
-  return { hits: hitsAll.length, fitHits, heading, hBoot, maps, P,
+  return { hits: hitsAll.length, fitHits, heading, hBoot, hogHeading, hogBoot, hogRows: iceRows.length, maps, P,
     gap: hogGap(fitHits, P), hdg: headingCheck(fitHits, P) };
 }
 
@@ -389,12 +404,13 @@ async function run(dir, { from, to, reps, seed, write, start, report: reportPath
   const iceRun = mapsOnly ? null : fitTheIce(dir, { from, to, reps, seed, start, log });
   const ice = iceRun ? iceRun.ice : PARAMS.ice;
   if (mapsOnly) log(`maps only, on the ice as fitted: ${JSON.stringify(ice)}`);
-  const maps = fitMaps(hitsAll, ice, seed);
-  log(`${hitsAll.length} hit rows; heading ${JSON.stringify(maps.heading)}`);
+  const iceRows = iceRun ? iceRun.iceAll : readJsonl(path.join(dir, "ice.jsonl")).filter(r => inWindow(r, from, to));
+  const maps = fitMaps(hitsAll, iceRows, ice, seed);
+  log(`${hitsAll.length} hit rows; heading ${JSON.stringify(maps.maps.heading)}; ${maps.hogHeading.n} of ${iceRows.length} ice rows; hogHeading ${JSON.stringify(maps.maps.hogHeading)}`);
 
   const games = iceRun ? new Set([...iceRun.iceAll.map(r => r.sid), ...hitsAll.map(r => r.sid)]).size : null;
   if (write) {
-    await writeParams(fitPatch({ date, heading: maps.maps.heading,
+    await writeParams(fitPatch({ date, heading: maps.maps.heading, hogHeading: maps.maps.hogHeading,
       ...(iceRun ? { ice: iceRun.fittedIce, window: { from, to, games, rocks: iceRun.usable } } : {}) }));
   }
   const mapsText = mapsReport({ from, to, date, mapsOnly, ...maps });
@@ -469,12 +485,15 @@ function mapsReport(c) {
   L.push(
     `- throw.weight is fit_weight.mjs's (weight-fit.md): where an untouched stone stops, fitted on every delivery. The cross-checks below read it as the params file holds it.`,
     `- throw.heading: least squares of each hit's start heading off -y (degrees, toward its curl) on split.`,
-    `- Hit rows in the window: ${c.hits}; used by the heading fit: ${c.heading.n} (start.y <= ${SPEED_Y} m, with a split and a sense of curl).`);
+    `- Hit rows in the window: ${c.hits}; used by the heading fit: ${c.heading.n} (start.y <= ${SPEED_Y} m, with a split and a sense of curl).`,
+    `- throw.hogHeading: the long camera's heading at the far hog line, toward the curl, on split; draws only. Least squares of atan of the path's sideways slope there (negated for an out-turn) over the ice rows with a crossing, a split and a sense of curl: ${c.hogHeading.n} of ${c.hogRows} ice rows.`);
   if (Math.abs(fit.hdgMed) >= 1) L.push(`- **Heading cross-check is off by ${fmt(fit.hdgMed, 3)} degrees (median), more than the 1 degree the plan expected.**`);
   L.push("", `Ranges are 95% from a game bootstrap of ${c.hBoot.length} reps, with the ice held at its fitted values.`, "",
     "| value | seed | fitted | 95% range |", "|---|---|---|---|");
   L.push(`| throw.heading.h0 (deg) | ${SEED_THROW.heading.h0} | ${fmt(c.heading.h0, 4)} | ${range(c.hBoot.map(h => h.h0), 3)} |`);
   L.push(`| throw.heading.h1 (deg/s) | ${SEED_THROW.heading.h1} | ${fmt(c.heading.h1, 4)} | ${range(c.hBoot.map(h => h.h1), 3)} |`);
+  L.push(`| throw.hogHeading.h0 (deg) | ${SEED_THROW.hogHeading.h0} | ${fmt(c.hogHeading.h0, 4)} | ${range(c.hogBoot.map(h => h.h0), 3)} |`);
+  L.push(`| throw.hogHeading.h1 (deg/s) | ${SEED_THROW.hogHeading.h1} | ${fmt(c.hogHeading.h1, 4)} | ${range(c.hogBoot.map(h => h.h1), 3)} |`);
 
   L.push("", "### Cross-checks", "",
     `Heading: for each hit, a stone launched straight down-sheet from the hog line at \`speedAt(split, hog)\`, with the hit's spin, is run forward through the fitted ice to the hit's start y; its heading there (degrees off -y, toward the curl) is what the curl alone gives. It is compared with the fitted \`headingAt(split, w)\` at the same split. The straight launch is the check's assumption: whatever the thrower's own aim adds at the hog line is the difference.`,
