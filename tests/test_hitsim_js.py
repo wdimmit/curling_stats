@@ -808,3 +808,81 @@ def test_accuracy_note_copy():
     assert out[4] == ("Checked on 468 real hits near the tee (no better than a textbook collision yet): a stone "
                       "that stays in play typically finishes within 18 cm of where the real one did "
                       "(9 in 10 within 71 cm).")
+
+
+# Draws: a stone thrown from the far hog line on a line, with the weight map's speed.
+DRAW = ["hitsim.mjs", "hitsim-throw.mjs", "hitsim-draw.mjs"]
+LINE = ["line.mjs"]
+
+
+def test_hog_crossing_interpolates():
+    out = run_js(LINE, """
+      out([hogCrossing([[8, 0.10], [6, 0.20], [4, 0.40]]),
+           hogCrossing([[5, 0.10], [3, 0.20]]), hogCrossing([[9, 0.10], [7, 0.20]])]);""")
+    assert out[0]["x"] == pytest.approx(0.10 + (8 - 6.401) / 2 * 0.10)
+    assert out[0]["slope"] == pytest.approx(0.05)
+    assert out[1] is None and out[2] is None
+
+
+def test_hog_heading_follows_the_spin():
+    out = run_js(DRAW, """
+      const w = 2 * SEED.ice.wSat;
+      out([hogHeadingAt(14, w, SEED), hogHeadingAt(14, -w, SEED), hogHeadingAt(14, 0, SEED)]);""")
+    assert out[0] == pytest.approx((-1.0 + 0.3 * 14) * math.pi / 180)
+    assert out[1] == pytest.approx(-out[0])
+    assert out[2] == 0
+
+
+PLAN = "planDraw({color:'r', lineX: 0.2, split: 14, turn:'in', rpm: 10}, SEED)"
+
+
+def test_untouched_draw_stops_near_the_weight_maps_rest():
+    out = run_js(DRAW, f"const p = {PLAN}; out([p, restY(14, SEED)]);")
+    plan, rest = out
+    assert plan["shooter"]["y"] == 6.401 and plan["shooter"]["x"] == 0.2
+    assert abs(plan["target"]["y"] - rest) < 0.15
+    assert plan["target"]["x"] > 0.2
+    assert plan["out"] is False
+    assert plan["approach"][0] == pytest.approx([0.2, 6.401])
+
+
+def test_draw_from_target_round_trips():
+    out = run_js(DRAW, f"const p = {PLAN}; out(drawFromTarget(p.target, 'in', 10, SEED));")
+    assert out["split"] == pytest.approx(14, abs=0.01)
+    assert out["lineX"] == pytest.approx(0.2, abs=0.005)
+
+
+def test_draw_target_beyond_reach_clamps():
+    # under SEED the heaviest split (7 s) rests near -38.6 m, so -20 is reachable; -60 is not
+    out = run_js(DRAW, """out([drawFromTarget({x: 0, y: -60}, 'in', 10, SEED).split,
+                              drawFromTarget({x: 0, y: 6.0}, 'in', 10, SEED).split]);""")
+    assert out == [7, 17]
+
+
+def test_line_x_from_a_point_puts_the_path_through_it():
+    out = run_js(DRAW, """
+      const lx = lineXFrom({x: 0.5, y: 3.0}, 14, 'out', 12, SEED);
+      const p = planDraw({color:'r', lineX: lx, split: 14, turn:'out', rpm: 12}, SEED);
+      out([p.approach.map(([x, y]) => Math.hypot(x - 0.5, y - 3.0)).reduce((a, b) => Math.min(a, b)),
+           lineXFrom({x: 0.5, y: -10}, 14, 'out', 12, SEED)]);""")
+    assert out[0] < 0.01
+    assert out[1] is None
+
+
+def test_a_draw_meets_a_stone_in_its_way():
+    out = run_js(DRAW, f"""
+      const p = {PLAN};
+      const at = p.approach.reduce((b, q) => Math.abs(q[1] - 1.0) < Math.abs(b[1] - 1.0) ? q : b);
+      const hit = throwDraw({{color:'r', lineX: 0.2, split: 14, turn:'in', rpm: 10}},
+                            [{{id: 'g', color: 'y', x: at[0], y: 1.0}}], SEED);
+      const free = throwDraw({{color:'r', lineX: 0.2, split: 14, turn:'in', rpm: 10}}, [], SEED);
+      out([hit.result.contacts.length, free.result.final[0], free.plan.target]);""")
+    assert out[0] >= 1
+    assert math.hypot(out[1]["x"] - out[2]["x"], out[1]["y"] - out[2]["y"]) < 0.01
+
+
+def test_too_light_draw_is_invalid():
+    out = run_js(DRAW, """
+      const P = {...SEED, throw: {...SEED.throw, weight: {A: 7, B: 5.5, C: 0.042}}};
+      out(throwDraw({color:'r', lineX: 0, split: 25, turn:'in', rpm: 10}, [], P));""")
+    assert out["plan"] == {"invalid": "too-light"} and out["result"] is None

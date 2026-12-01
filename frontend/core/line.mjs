@@ -57,6 +57,19 @@ export function lineX(shot, y) {
   return null;
 }
 
+/* Where a [[y, x], ...] path (shot.line.path's order) crosses sheet y -- by default the far hog
+ * line, 6.401 m from the tee -- and how fast it is going sideways there: {x, slope}, slope the
+ * segment's x change per metre down-sheet. Null when no segment straddles y. */
+export function hogCrossing(path, y = 6.401) {
+  for (let i = 0; i + 1 < (path?.length ?? 0); i++) {
+    const [y1, x1] = path[i], [y2, x2] = path[i + 1];
+    if (y1 !== y2 && (y1 - y) * (y2 - y) <= 0) {
+      return { x: x1 + (y1 - y) / (y1 - y2) * (x2 - x1), slope: (x2 - x1) / (y1 - y2) };
+    }
+  }
+  return null;
+}
+
 /* The middle value, or null for none. */
 export const median = xs => {
   const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
