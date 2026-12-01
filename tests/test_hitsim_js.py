@@ -356,3 +356,135 @@ def test_inputs_not_mutated_and_deterministic():
 def test_engine_reexports_the_parts():
     out = run_js(ENGINE, "out([typeof collide, typeof eFor, typeof iceStep, V_STOP, PARAMS.stone.R, typeof simulate])")
     assert out == ["function", "function", "function", 0.005, 0.142, "function"]
+
+
+# ---- Task 4: from the player's inputs to a throw --------------------------------------------
+
+THROW = ["hitsim.mjs", "hitsim-throw.mjs"]
+# PARAMS with the heading forced to straight down-sheet.
+STRAIGHT = "const P0 = {...PARAMS, throw: {...PARAMS.throw, heading: {h0: 0, h1: 0}}};\n"
+
+
+def test_rock_covered():
+    out = run_js(THROW, "out([0, Math.PI/6, Math.PI/2].map(rockCovered))")
+    assert out == pytest.approx([1, 0.5, 0])
+
+
+def test_full_hit_geometry():
+    out = run_js(THROW, STRAIGHT + """
+      const p = planThrow({color:'r', targetId:'T', impactAngle: Math.PI/2, split: 10, turn:'in', rpm: 0},
+                          [{id:'T', color:'y', x:0, y:0}], P0);
+      out({p, v: speedAt(10, 0.284, P0)});""")
+    p = out["p"]
+    assert p["shooter"]["x"] == pytest.approx(0) and p["shooter"]["y"] == pytest.approx(0.284)
+    assert p["cut"] == pytest.approx(0, abs=1e-9) and p["rockCovered"] == pytest.approx(1)
+    assert p["shooter"]["vx"] == pytest.approx(0, abs=1e-9)
+    assert p["shooter"]["vy"] == pytest.approx(-out["v"])
+    assert p["shooter"]["id"] == "shooter" and p["shooter"]["color"] == "r"
+    assert p["approach"][0][1] == pytest.approx(6.401) and p["approach"][-1] == pytest.approx([0, 0.284])
+    assert p["start"]["y"] == pytest.approx(6.401)
+    # points are 0.1 m apart (the last gap to the hog line may be shorter)
+    pts = p["approach"]
+    gaps = [((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5 for a, b in zip(pts, pts[1:])]
+    assert all(g == pytest.approx(0.1, abs=1e-3) for g in gaps[1:]) and gaps[0] <= 0.1 + 1e-3
+
+
+def test_faster_for_shorter_split_and_higher_up():
+    out = run_js(THROW, "out([speedAt(9,0,PARAMS), speedAt(11,0,PARAMS), speedAt(10,4.0,PARAMS), speedAt(10,3.0,PARAMS)])")
+    assert out[0] > out[1] and out[2] > out[3]
+
+
+def test_speed_formula_and_backward_run():
+    out = run_js(THROW, """
+      const w = PARAMS.throw.weight;
+      out({a: speedAt(10, 1.0, PARAMS), f: w.c0 + w.c1 * 21.945 / 10 + w.c2 * 1.0,
+           b: speedAt(10, 3.0, PARAMS), c: speedAt(10, 6.401, PARAMS), g: speedAt(10, 3.0 + 1e-9, PARAMS)});""")
+    assert out["a"] == pytest.approx(out["f"])
+    assert out["c"] > out["b"] and out["g"] == pytest.approx(out["b"])
+    assert out["c"] - out["b"] < 0.5
+
+
+def test_spin_and_heading_signs():
+    out = run_js(THROW, """
+      out({i: spinAt('in', 30, PARAMS), o: spinAt('out', 30, PARAMS), z: spinAt('in', 0, PARAMS),
+           hp: headingAt(10, 2, PARAMS), hn: headingAt(10, -2, PARAMS), h0: headingAt(10, 0, PARAMS),
+           hs: headingAt(10, 0.25, PARAMS)});""")
+    import math
+    assert out["i"] == pytest.approx(30 * 2 * math.pi / 60) and out["o"] == pytest.approx(-out["i"])
+    assert out["z"] == 0
+    assert out["hp"] == pytest.approx(math.radians(1.5)) and out["hn"] == pytest.approx(-math.radians(1.5))
+    assert out["h0"] == 0 and out["hs"] == pytest.approx(math.radians(1.5) / 2)
+
+
+def test_in_turn_velocity_leans_toward_plus_x():
+    out = run_js(THROW, """
+      const mk = turn => planThrow({color:'r', targetId:'T', impactAngle: Math.PI/2, split: 10, turn, rpm: 30},
+                                   [{id:'T', color:'y', x:0, y:0}], PARAMS);
+      const a = mk('in'), b = mk('out');
+      out({ai: a.shooter.vx, bo: b.shooter.vx, aw: a.shooter.w, bw: b.shooter.w,
+           ax: a.approach[0][0], bx: b.approach[0][0]});""")
+    assert out["ai"] > 0 > out["bo"] and out["aw"] > 0 > out["bw"]
+    # an in-turn curls toward +x, so it started further toward -x than it ends
+    assert out["ax"] < 0 < out["bx"]
+
+
+def test_guard_blocks_the_approach():
+    out = run_js(THROW, STRAIGHT + """
+      const inp = {color:'r', targetId:'T', impactAngle: Math.PI/2, split: 10, turn:'in', rpm: 0};
+      const g = {id:'g', color:'y', x:0, y:2.5};
+      out([planThrow(inp, [{id:'T', color:'y', x:0, y:0}, g], P0).blockedBy,
+           planThrow(inp, [{id:'T', color:'y', x:1.0, y:0}, g], P0).blockedBy,
+           planThrow(inp, [{id:'T', color:'y', x:0, y:0}], P0).blockedBy]);""")
+    assert out == ["g", None, None]
+
+
+def test_impact_behind_target_is_invalid():
+    out = run_js(THROW, """
+      out(planThrow({color:'r', targetId:'T', impactAngle: -Math.PI/2, split: 10, turn:'in', rpm: 0},
+                    [{id:'T', color:'y', x:0, y:0}], PARAMS));""")
+    assert out == {"invalid": "behind"}
+
+
+def test_too_light_is_invalid():
+    out = run_js(THROW, """
+      out(planThrow({color:'r', targetId:'T', impactAngle: Math.PI/2, split: 60, turn:'in', rpm: 0},
+                    [{id:'T', color:'y', x:0, y:0}], PARAMS));""")
+    assert out == {"invalid": "too-light"}
+
+
+def test_no_spin_goes_straight():
+    out = run_js(THROW, """
+      const p = planThrow({color:'r', targetId:'T', impactAngle: Math.PI/2, split: 10, turn:'in', rpm: 0},
+                          [{id:'T', color:'y', x:0, y:0}], PARAMS);
+      out({w: p.shooter.w, h: headingAt(10, 0, PARAMS), xs: p.approach.map(a => a[0]),
+           bad: [p.cut, p.rockCovered, ...Object.values(p.shooter).filter(v => typeof v === 'number'),
+                 ...p.approach.flat(), ...Object.values(p.start).filter(v => typeof v === 'number')]
+                .some(v => !Number.isFinite(v))});""")
+    assert out["w"] == 0 and out["h"] == 0 and not out["bad"]
+    assert all(x == pytest.approx(0, abs=1e-9) for x in out["xs"])
+
+
+def test_full_hit_runs_the_target_out():
+    out = run_js(THROW, STRAIGHT + """
+      const r = throwAndRun({color:'r', targetId:'T', impactAngle: Math.PI/2, split: 10, turn:'in', rpm: 0},
+                            [{id:'T', color:'y', x:0, y:0}], P0);
+      out({T: r.result.final.find(s => s.id === 'T') || null, removed: r.result.removed.map(s => s.id),
+           S: r.result.final.find(s => s.id === 'shooter') || null, c: [r.plan.shooter.x, r.plan.shooter.y]});""")
+    assert out["T"] is None or out["T"]["y"] < -1 or "T" in out["removed"]
+    if out["S"] is not None:
+        d = ((out["S"]["x"] - out["c"][0]) ** 2 + (out["S"]["y"] - out["c"][1]) ** 2) ** 0.5
+        assert d < 0.15
+
+
+def test_throw_and_run_anyway_starts_at_the_hog_line():
+    out = run_js(THROW, STRAIGHT + """
+      const inp = {color:'r', targetId:'T', impactAngle: Math.PI/2, split: 10, turn:'in', rpm: 0};
+      const st = [{id:'T', color:'y', x:0, y:0}, {id:'g', color:'y', x:0, y:2.5}];
+      const a = throwAndRun(inp, st, P0), b = throwAndRun(inp, st, P0, {anyway: true});
+      const bad = throwAndRun({...inp, split: 60}, st, P0);
+      out({ba: a.plan.blockedBy, bb: b.plan.blockedBy,
+           f0: b.result.frames[0].stones.find(s => s.id === 'shooter').y,
+           a0: a.result.frames[0].stones.find(s => s.id === 'shooter').y, bad: bad});""")
+    assert out["ba"] == out["bb"] == "g"
+    assert out["f0"] == pytest.approx(6.401, abs=1e-3) and out["a0"] == pytest.approx(0.284, abs=1e-3)
+    assert out["bad"] == {"plan": {"invalid": "too-light"}, "result": None}
