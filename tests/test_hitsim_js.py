@@ -307,17 +307,31 @@ def test_out_of_play_and_dist_to_out():
 
 
 def test_halving_the_step_changes_little():
+    # Shooter onto a stone at (0, 5), full to thin cuts (offset b), slow to fast, with and
+    # without spin. Colliding at the detected overlap (rather than at touching) tilts the line
+    # of centres by ~v*dt/2R, so a thin cut moved the struck stone by centimetres when dt halved.
     out = run_js(ENGINE, """
-      const mk = () => [{id:'A',color:'r',x:0.05,y:1.5,vx:0.02,vy:-2.2,w:1.2}, {id:'B',color:'y',x:0,y:0},
-                        {id:'C',color:'y',x:0.5,y:-0.4}];
-      const a = simulate(mk(), PARAMS, {dt: 0.002}), b = simulate(mk(), PARAMS, {dt: 0.001});
-      out({a: a.final.concat(a.removed), b: b.final.concat(b.removed), na: a.contacts.length, nb: b.contacts.length});""")
-    assert out["na"] == out["nb"] >= 1
-    A = {s["id"]: s for s in out["a"]}
-    B = {s["id"]: s for s in out["b"]}
-    assert set(A) == set(B)
-    for k in A:
-        assert abs(A[k]["x"] - B[k]["x"]) < 0.01 and abs(A[k]["y"] - B[k]["y"]) < 0.01, k
+      const cases = [];
+      for (const v of [0.8, 1.2, 2, 3]) for (const b of [0.02, 0.1, 0.18, 0.26]) for (const w of [0, 1.2, -1.2]) {
+        const mk = () => [{id:'A',color:'r',x:b,y:7.5,vy:-v,w}, {id:'T',color:'y',x:0,y:5}];
+        const a = simulate(mk(), PARAMS, {dt: 0.002}), c = simulate(mk(), PARAMS, {dt: 0.001});
+        cases.push({v, b, w, a: a.final, c: c.final, ra: a.removed.map(r => r.id), rc: c.removed.map(r => r.id),
+                    na: a.contacts.length > 0, nc: c.contacts.length > 0});
+      }
+      out(cases);""")
+    both = hits = 0
+    for case in out:
+        tag = (case["v"], case["b"], case["w"])
+        assert case["na"] == case["nc"], tag          # a curling shot may miss; both steps agree
+        hits += case["na"]
+        assert case["ra"] == case["rc"], tag
+        A = {s["id"]: s for s in case["a"]}
+        B = {s["id"]: s for s in case["c"]}
+        assert set(A) == set(B), tag
+        for k in A:
+            both += 1
+            assert abs(A[k]["x"] - B[k]["x"]) < 0.01 and abs(A[k]["y"] - B[k]["y"]) < 0.01, (tag, k)
+    assert hits >= 40 and both >= 50      # most cases really hit, and in-play stones are compared
 
 
 def test_overlapping_start_is_separated_without_motion():

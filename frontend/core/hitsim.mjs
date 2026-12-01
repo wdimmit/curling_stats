@@ -37,8 +37,11 @@ const MAX_PASSES = 20;
 //
 // Each step: iceStep every moving stone; remove out-of-play stones; resolve
 // contacts by up to 20 pairwise passes; push still-overlapping pairs apart.
-// collide() is called where the overlap is found (at most ~dt * speed, about
-// 1 cm at dt = 0.002 and 5 m/s), not backed up to exact touching.
+// Contacts are taken at exact touching: the overlap found at the end of a step is
+// undone along the pair's relative velocity (the time tau since they touched),
+// collide() is called there, and both stones are advanced tau again at their new
+// velocities. Colliding at the overlap instead tilts the line of centres by
+// ~v*dt/2R (up to ~0.8 degrees), which is first order in dt.
 export function simulate(stones, P, opts = {}) {
   const { dt = 0.002, frameEvery = 1 / 30, tMax = 40 } = opts;
   const D = 2 * P.stone.R;
@@ -68,7 +71,24 @@ export function simulate(stones, P, opts = {}) {
           const a = live[i], b = live[j];
           const dx = b.x - a.x, dy = b.y - a.y;
           if (dx * dx + dy * dy >= D * D) continue;
+          // Time since touching: |p - rv*tau| = D with p = b - a, rv = vb - va, only
+          // for an approaching pair (p.rv < 0; collide ignores the others).
+          const rx = b.vx - a.vx, ry = b.vy - a.vy;
+          const pr = dx * rx + dy * ry, rr = rx * rx + ry * ry;
+          let tau = 0;
+          if (pr < 0 && rr > 0) {
+            const disc = Math.max(0, pr * pr - rr * (dx * dx + dy * dy - D * D));
+            tau = Math.min(dt, Math.max(0, (pr + Math.sqrt(disc)) / rr));
+          }
+          if (tau > 0) {
+            a.x -= a.vx * tau; a.y -= a.vy * tau;
+            b.x -= b.vx * tau; b.y -= b.vy * tau;
+          }
           const r = collide(a, b, P);
+          if (tau > 0) {
+            a.x += a.vx * tau; a.y += a.vy * tau;
+            b.x += b.vx * tau; b.y += b.vy * tau;
+          }
           if (r) {
             contacts.push({ t, a: a.id, b: b.id, Jn: r.Jn, Jt: r.Jt });
             hit = true;
