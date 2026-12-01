@@ -1,0 +1,17 @@
+// The hit simulator's parameters. Written by scripts/hitsim/write_params.mjs;
+// the values below are the seed (Hit Lab's published numbers and our own
+// first guesses) until a fit replaces them. Every other hitsim module reads
+// these names.
+//
+// Sheet frame: metres, origin at the playing house's tee, +y up-sheet toward
+// the thrower, +x the thrower's right facing down-sheet. Spin w is rad/s about
+// the frame's z axis; w > 0 is clockwise seen from above (an in-turn for a
+// right-hander, curling toward +x).
+export const PARAMS = {
+  version: "seed", fitted: false, data: null,   // data: {from, to, games, hits, rocks} once fitted
+  stone: { R: 0.142 },
+  ice: { c0: 0.075, c1: 0.012, v1: 0.05, k1: 0.004, v2: 0.15, wSat: 0.5, spinDecay: 0 },
+  contact: { eFull: 0.90, eThin: 0.78, kappa: 0.5, mu: 0.3 },
+  throw: { spinFactor: 1.0, weight: { c0: -0.45, c1: 1.0, c2: 0.04 }, heading: { h0: 1.5, h1: 0 } },
+  check: null,                                  // {median_m, p90_m, n, date, beatsBaselines}
+};
