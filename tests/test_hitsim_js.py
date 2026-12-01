@@ -1014,3 +1014,109 @@ def test_try_link_round_trips_and_refuses_junk():
     assert out["ok"]["from"]["label"].endswith("(réd)")
     assert set(out["enc"]) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
     assert out["junk"] == [None] * 9
+
+
+# ---- Task 5 of "Try this shot": the simulator page opened from a hand-over (hitsim-ui.mjs) ----
+
+SETUP = ["hitsim.mjs", "hitsim-throw.mjs", "hitsim-draw.mjs", "hitsim-ui.mjs"]
+LEFT_OUT = "A stone outside the area that can be set up was left out."
+TRY_HIT = {"v": 1, "from": {"url": "/g/s_1/#e=3&s=6", "label": "End 4 · Rock 7 (red)"},
+           "house": [["r", 0.12, -0.31], ["y", -0.84, 1.02], ["y", 0.9, 2.5]],
+           "shot": {"color": "red", "split": 12.54, "turn": "in", "rpm": 11.4,
+                    "kind": "hit", "target": 1, "impact": 1.274},
+           "after": [["y", -1.1, -1.5], ["r", -0.5, 0.6], ["y", 0.9, 2.5]],
+           "notes": ["Spin not recorded: in-turn, 10 rpm."]}
+
+
+def setup(state):
+    return run_js(SETUP, f"out(setupFromTry({json.dumps(state)}, SEED));")
+
+
+def test_setup_from_try_for_a_hit():
+    s = setup(TRY_HIT)
+    assert s["mode"] == "hit"
+    assert [(t["color"], t["x"], t["y"]) for t in s["stones"]] == [
+        ("red", 0.12, -0.31), ("yellow", -0.84, 1.02), ("yellow", 0.9, 2.5)]
+    assert len({t["id"] for t in s["stones"]}) == 3
+    assert s["targetId"] == s["stones"][1]["id"] and s["impactAngle"] == 1.274
+    assert s["ghosts"] == [{"color": "yellow", "x": -1.1, "y": -1.5}, {"color": "red", "x": -0.5, "y": 0.6},
+                           {"color": "yellow", "x": 0.9, "y": 2.5}]
+    assert (s["color"], s["split"], s["turn"], s["rpm"]) == ("red", 12.54, "in", 11.4)
+    assert s["from"] == TRY_HIT["from"]
+    assert s["notes"] == TRY_HIT["notes"]
+    assert s["asPlayed"] == "The shot as played: red, 12.5 s, in-turn 11 rpm."
+
+
+def test_setup_from_try_drops_what_cannot_be_set_up():
+    """Review Focus 3: a stone past the hog and one of two overlapping stones are left out, the rest
+    kept where they were, with one note; a hit on a stone left out becomes a draw on its line."""
+    st = {**TRY_HIT, "house": [["r", 0.3, 7.0], ["y", 0.0, 0.0], ["r", 0.1, 0.0], ["y", 1.0, 1.0]],
+          "shot": {**TRY_HIT["shot"], "target": 2, "lineX": 0.31}, "notes": []}
+    s = setup(st)
+    assert [(t["color"], t["x"], t["y"]) for t in s["stones"]] == [("yellow", 0.0, 0.0), ("yellow", 1.0, 1.0)]
+    assert s["notes"].count(LEFT_OUT) == 1
+    assert s["mode"] == "draw" and s["targetId"] is None and s["lineX"] == 0.31
+    # the first of the pair is kept; touching stones measured a little inside 2R both stay
+    touching = setup({**st, "house": [["y", 0.0, 0.0], ["r", 0.27, 0.0]],
+                      "shot": {**TRY_HIT["shot"], "target": 1}})
+    assert len(touching["stones"]) == 2 and LEFT_OUT not in touching["notes"]
+    assert touching["mode"] == "hit" and touching["targetId"] == touching["stones"][1]["id"]
+
+
+def test_setup_from_try_resolves_a_through_point():
+    st = {**TRY_HIT, "shot": {"color": "yellow", "split": 14, "turn": "out", "rpm": 12, "kind": "draw",
+                              "through": [0.5, 3.0]}}
+    out = run_js(SETUP, f"""const st = {json.dumps(st)};
+      const s = setupFromTry(st, SEED);
+      out({{s, want: lineXFrom({{x: 0.5, y: 3.0}}, 14, 'out', 12, SEED),
+            beyond: setupFromTry({{...st, shot: {{...st.shot, through: [0.5, -40]}}}}, SEED).lineX,
+            given: setupFromTry({{...st, shot: {{...st.shot, through: undefined, lineX: -0.4}}}}, SEED).lineX,
+            none: setupFromTry({{...st, shot: {{...st.shot, through: undefined}}}}, SEED).lineX}});""")
+    s = out["s"]
+    assert s["mode"] == "draw" and s["targetId"] is None
+    assert s["lineX"] == pytest.approx(out["want"]) and s["lineX"] != 0.5
+    assert out["beyond"] == 0.5          # the run never gets that deep: its x
+    assert out["given"] == -0.4 and out["none"] == 0
+
+
+def test_setup_from_try_fills_in_what_was_not_recorded():
+    st = {"v": 1, "house": [], "shot": {"color": "yellow", "split": None, "turn": None, "rpm": None, "kind": "draw"},
+          "after": [], "notes": ["Spin not recorded: in-turn, 10 rpm.", "Split not recorded: Normal weight."]}
+    s = setup(st)
+    assert (s["color"], s["split"], s["turn"], s["rpm"]) == ("yellow", 9.5, "in", 10)
+    assert s["mode"] == "draw" and s["lineX"] == 0 and s["from"] is None and s["stones"] == []
+    assert s["notes"] == st["notes"] and s["ghosts"] == []
+
+
+def test_setup_from_try_back_link_stays_on_the_site():
+    """The hand-over travels in a shareable link: a back link off this site is dropped."""
+    out = run_js(SETUP, f"""const st = {json.dumps(TRY_HIT)};
+      const at = url => setupFromTry({{...st, from: {{url, label: 'x'}}}}, SEED, 'https://curling.example').from;
+      out([at('/g/s_1/#e=3&s=6'), at('https://curling.example/s/abc/#e=1&s=2'), at('https://evil.example/s/abc/'),
+           at('//evil.example/x'), at('/\\\\evil.example'), at('javascript:alert(1)'), at('/\\t/evil.example'), at(7),
+           setupFromTry({{...st, from: null}}, SEED).from]);""")
+    assert out[0] == {"url": "/g/s_1/#e=3&s=6", "label": "x"}
+    assert out[1] == {"url": "https://curling.example/s/abc/#e=1&s=2", "label": "x"}
+    assert out[2:] == [None] * 7
+
+
+def test_as_played_line():
+    out = run_js(SETUP, """out([asPlayedLine({color: 'red', split: 12.54, turn: 'in', rpm: 11.4, kind: 'hit'}),
+                               asPlayedLine({color: 'yellow', split: null, turn: null, rpm: null, kind: 'draw'}),
+                               asPlayedLine({color: 'yellow', split: 14, turn: 'out', rpm: null, kind: 'draw'})]);""")
+    assert out[0] == "The shot as played: red, 12.5 s, in-turn 11 rpm."
+    assert out[1] == "The shot as played: yellow."
+    assert out[2] == "The shot as played: yellow, 14.0 s, out-turn."
+
+
+SIGNIN = Path(__file__).resolve().parents[1] / "frontend/site/signinState.mjs"
+
+
+def test_sign_in_keeps_the_shot():
+    """Review Focus 1: the emailed-link flow stores pathname + search + hash through safeNext."""
+    proc = subprocess.run([node, "--input-type=module", "-e",
+                           f"const S = await import({SIGNIN.as_uri()!r});"
+                           "console.log(JSON.stringify(S.safeNext('/hits/try#shot=abc_-')));"],
+                          capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout.strip()) == "/hits/try#shot=abc_-"

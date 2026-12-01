@@ -1,11 +1,13 @@
 // The hit simulator page's pure logic: editing the set-up, when to say a throw isn't
-// checked against real hits, and how close the check says the simulation gets.
+// checked against real hits, how close the check says the simulation gets, and the set-up
+// a game's hand-over (tryshot.mjs) opens the page on.
 //
 // Sheet frame as in hitsim.mjs: metres, origin at the tee, +y up-sheet toward the
 // thrower, +x the thrower's right facing down-sheet. Stones are {id, color, x, y}.
 import { LIMIT, R } from "./constants.mjs";
 import { onSheet } from "./house.mjs";
 import { outOfPlay } from "./hitsim.mjs";
+import { lineXFrom } from "./hitsim-draw.mjs";
 import { SPEED_Y } from "./hitsim-throw.mjs";
 
 // Where the check on real hits stops (Ruling R22): its hits all make contact below the speed
@@ -111,4 +113,99 @@ export function accuracyNote(P) {
   if (!c.draws) return hits;
   return `${hits} Draws: an untouched draw typically stops within ${cm(c.draws.median_m)} cm of where the real one `
     + `did (9 in 10 within ${cm(c.draws.p90_m)} cm).`;
+}
+
+// ---- Opened from a game: the hand-over state (tryshot.mjs decodeTry) as the page's set-up ----
+
+export const LEFT_OUT_NOTE = "A stone outside the area that can be set up was left out.";
+const TARGET_LEFT_OUT_NOTE = "The stone this rock hit was left out: shown as a draw.";
+const FULL = Math.PI / 2;        // the page's default impact point: a full hit
+const NORMAL = WEIGHT_MARKS.find(m => m.name === "Normal").split;
+// A played stone editHouse would move further than this to set it up is left out rather than
+// shown somewhere it wasn't. Under it, frozen stones measured a few cm inside 2R stay, nudged
+// to touching.
+const NUDGE_OK_M = 0.05;
+
+const num = v => typeof v === "number" && Number.isFinite(v);
+const colourOf = c => ({ r: "red", y: "yellow" })[c] ?? null;
+const rowStone = row => (Array.isArray(row) && colourOf(row[0]) && num(row[1]) && num(row[2])
+  ? { color: colourOf(row[0]), x: row[1], y: row[2] } : null);
+
+// The hand-over travels in a link anyone can be sent, so its back link must stay on this site: a
+// path here, or an http(s) address on `origin`. Anything else (another site, "//host",
+// "javascript:", a control character a browser would strip) is dropped.
+function backLink(from, origin) {
+  const url = from?.url;
+  if (typeof url !== "string" || /[\u0000-\u001f\u007f\\]/.test(url)) return null;
+  let ok = url.startsWith("/") && !url.startsWith("//");
+  if (!ok && origin) {
+    try {
+      const u = new URL(url);
+      ok = (u.protocol === "https:" || u.protocol === "http:") && u.origin === origin;
+    } catch { ok = false; }
+  }
+  return ok ? { url, label: typeof from.label === "string" ? from.label : "" } : null;
+}
+
+// "The shot as played: red, 12.5 s, in-turn 11 rpm.", leaving out what wasn't recorded.
+export function asPlayedLine(shot) {
+  const parts = [shot?.color === "yellow" ? "yellow" : "red"];
+  if (num(shot?.split)) parts.push(`${shot.split.toFixed(1)} s`);
+  const turn = shot?.turn === "in" || shot?.turn === "out" ? `${shot.turn}-turn` : null;
+  const rpm = num(shot?.rpm) ? `${Math.round(shot.rpm)} rpm` : null;
+  if (turn || rpm) parts.push([turn, rpm].filter(Boolean).join(" "));
+  return `The shot as played: ${parts.join(", ")}.`;
+}
+
+// The page's set-up for a hand-over `state`: the house added stone by stone through editHouse
+// (one it refuses, or would move more than NUDGE_OK_M, is left out, with LEFT_OUT_NOTE once), the
+// shot (a hit on a stone left out becomes a draw on the shot's line), and what is shown beside
+// it: the real "after" house as ghosts, the back link (kept only on this site, see backLink;
+// `origin` is the page's), the as-played line and the notes. Unrecorded split, turn and rpm are
+// the page's defaults: Normal, in-turn, 10 rpm.
+export function setupFromTry(state, P, origin = null) {
+  const shot = state?.shot ?? {};
+  const notes = (Array.isArray(state?.notes) ? state.notes : []).filter(n => typeof n === "string");
+  let stones = [];
+  const idAt = new Map();          // index in state.house -> the id of the stone set up from it
+  let leftOut = false;
+  (Array.isArray(state?.house) ? state.house : []).forEach((row, i) => {
+    const s = rowStone(row);
+    if (!s) { leftOut = true; return; }
+    const next = editHouse(stones, { add: true, ...s });
+    const added = next.length > stones.length ? next[next.length - 1] : null;
+    if (!added || Math.hypot(added.x - s.x, added.y - s.y) > NUDGE_OK_M) { leftOut = true; return; }
+    stones = next;
+    idAt.set(i, added.id);
+  });
+  if (leftOut) notes.push(LEFT_OUT_NOTE);
+
+  const color = shot.color === "yellow" ? "yellow" : "red";
+  const split = num(shot.split) ? shot.split : NORMAL;
+  const turn = shot.turn === "out" ? "out" : "in";
+  const rpm = num(shot.rpm) ? shot.rpm : 10;
+
+  let lineX = 0;
+  if (num(shot.lineX)) lineX = shot.lineX;
+  else if (Array.isArray(shot.through) && num(shot.through[0]) && num(shot.through[1])) {
+    const [x, y] = shot.through;
+    lineX = lineXFrom({ x, y }, split, turn, rpm, P) ?? x;
+  }
+
+  let mode = "draw", targetId = null, impactAngle = FULL;
+  if (shot.kind === "hit") {
+    if (idAt.has(shot.target)) {
+      mode = "hit";
+      targetId = idAt.get(shot.target);
+      if (num(shot.impact)) impactAngle = shot.impact;
+    } else if (Number.isInteger(shot.target) && shot.target >= 0 && shot.target < (state.house?.length ?? 0)) {
+      notes.push(TARGET_LEFT_OUT_NOTE);
+    }
+  }
+
+  const ghosts = (Array.isArray(state?.after) ? state.after : []).map(rowStone).filter(Boolean);
+  return {
+    stones, color, split, turn, rpm, mode, targetId, impactAngle, lineX, ghosts,
+    from: backLink(state?.from, origin), asPlayed: asPlayedLine(shot), notes,
+  };
 }

@@ -5,14 +5,18 @@
  * painted as viewer/House.jsx paints it -- the same PAINT, R and rings -- but redrawn here,
  * since that drawing is bound to the viewer's drag store and body state.
  *
- * In set-up it takes the gestures: a tap on the ice places a stone, a drag moves one (off
- * the sheet removes it), a tap on a stone makes it the target, and a tap around the target
- * picks where the thrown stone strikes it. Given a result, it plays the frames in real time
- * and takes no gestures. */
+ * In set-up it takes the gestures. For a hit: a tap on the ice places a stone, a drag moves
+ * one (off the sheet removes it), a tap on a stone makes it the target, and a tap around the
+ * target picks where the thrown stone strikes it. For a draw: a tap or drag anywhere on the ice
+ * (a stone included, or the target marker) puts the target there, and a stone dragged still
+ * moves. Given a result, it plays the frames in real time and takes no gestures.
+ *
+ * `ghosts`, the real house after a played rock, are drawn over everything as faded stones. */
 import { useEffect, useRef, useState } from "react";
 import { DRAG_MIN_M, PAINT, R } from "../core/constants.mjs";
 
 const VIEWBOX = "-2.6 -2.6 5.2 9.2";
+const VIEW = { x: 2.6, top: -2.6 };   // the viewBox's half width and its top edge (the back end)
 const SLOP = 0.12;                    // m past a stone's edge that still picks it on a tap
 const AROUND = 2 * R.stone + 0.15;    // a tap this near the target's centre picks the impact point
 
@@ -126,26 +130,92 @@ function Impact({ target, impactAngle }) {
   );
 }
 
-/* `stones` is the set-up and `plan` planThrow's for it (or null). With `result`, the throw
- * is played (again whenever `playId` changes) and the set-up is not editable. */
-export function HitSimSheet({ stones, targetId, impactAngle, plan, result, playId, color,
-                              onEdit, onTarget, onImpact }) {
+/* A draw's target: where it stops if nothing is in its way, a ringed cross the size of a stone.
+ * One past the back end of the drawing (a heavy draw) is an arrow at the top edge, where its
+ * path (`approach`, hog line first) leaves the drawing. */
+const ARM = R.stone + 0.07;
+function DrawTarget({ at, approach }) {
+  if (at.y < VIEW.top + R.stone) {
+    const tip = VIEW.top + 0.03;
+    let x = at.x;
+    for (let i = 0; i + 1 < approach.length; i++) {
+      const [x1, y1] = approach[i], [x2, y2] = approach[i + 1];
+      if (y1 >= tip && tip > y2) { x = x1 + (y1 - tip) / (y1 - y2) * (x2 - x1); break; }
+    }
+    x = Math.max(-VIEW.x + 0.15, Math.min(VIEW.x - 0.15, x));
+    return (
+      <polygon points={`${x},${tip} ${x - 0.13},${tip + 0.22} ${x + 0.13},${tip + 0.22}`}
+               fill={PAINT.accent} pointerEvents="none" data-mark="draw-target-off" />
+    );
+  }
+  return (
+    <g pointerEvents="none" data-mark="draw-target">
+      <circle cx={at.x} cy={at.y} r={R.stone} fill="none" stroke={PAINT.accent} strokeWidth={0.03} />
+      <path d={`M${at.x - ARM},${at.y}H${at.x + ARM}M${at.x},${at.y - ARM}V${at.y + ARM}`}
+            stroke={PAINT.accent} strokeWidth={0.02} />
+    </g>
+  );
+}
+
+/* Where the stones of the played rock's house really stopped: faded, over everything. */
+function Ghosts({ ghosts }) {
+  return (
+    <g pointerEvents="none" data-mark="ghosts">
+      {ghosts.map((g, i) => (
+        <circle key={i} cx={g.x} cy={g.y} r={R.stone} fill={g.color === "red" ? PAINT.red : PAINT.yellow}
+                fillOpacity={0.18} stroke={g.color === "red" ? PAINT.red : PAINT.yellow}
+                strokeWidth={0.03} strokeOpacity={0.85} />
+      ))}
+    </g>
+  );
+}
+
+/* `stones` is the set-up and `plan` the planner's for it (planThrow's for a hit, planDraw's for a
+ * draw; or null). With `result`, the throw is played (again whenever `playId` changes) and the
+ * set-up is not editable. In draw mode `onDrawTarget({x, y})` is where the ice was touched. */
+export function HitSimSheet({ stones, mode = "hit", targetId, impactAngle, plan, result, playId, color,
+                              ghosts = [], onEdit, onTarget, onImpact, onDrawTarget }) {
   const svgRef = useRef(null);
   const gesture = useRef(null);
+  const aim = useRef({ raf: 0, p: null });      // a draw target dragged: one update per frame
   const [drag, setDrag] = useState(null);       // {id, x, y} while a stone is dragged
   const frame = useFrame(result, playId);
-  const target = stones.find(s => s.id === targetId) ?? null;
+  const draw = mode === "draw";
+  const target = draw ? null : stones.find(s => s.id === targetId) ?? null;
+  const drawAt = draw && plan && !plan.invalid ? plan.target : null;
+
+  useEffect(() => () => cancelAnimationFrame(aim.current.raf), []);
+  const aimAt = p => {
+    aim.current.p = p;
+    if (!aim.current.raf) {
+      aim.current.raf = requestAnimationFrame(() => { aim.current.raf = 0; onDrawTarget(aim.current.p); });
+    }
+  };
+  const aimDone = p => {
+    cancelAnimationFrame(aim.current.raf);
+    aim.current.raf = 0;
+    onDrawTarget(p);
+  };
 
   const onPointerDown = ev => {
     if (result) return;
     const p = sheetPoint(ev, svgRef.current);
-    const s = nearest(stones, p, R.stone + SLOP);
+    // In draw mode the target marker, drawn over the stones, is picked before them.
+    const onMark = drawAt && Math.hypot(p.x - drawAt.x, p.y - drawAt.y) <= R.stone;
+    const s = onMark ? null : nearest(stones, p, R.stone + SLOP);
+    if (draw && !s) {
+      gesture.current = { aim: true };
+      svgRef.current.setPointerCapture(ev.pointerId);
+      aimAt(p);
+      return;
+    }
     gesture.current = { id: s ? s.id : null, start: p, moved: false };
     if (s) svgRef.current.setPointerCapture(ev.pointerId);
   };
 
   const onPointerMove = ev => {
     const g = gesture.current;
+    if (g?.aim) { aimAt(sheetPoint(ev, svgRef.current)); return; }
     if (!g || g.id === null) return;
     const p = sheetPoint(ev, svgRef.current);
     if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) < DRAG_MIN_M) return;
@@ -158,12 +228,14 @@ export function HitSimSheet({ stones, targetId, impactAngle, plan, result, playI
     gesture.current = null;
     if (!g) return;
     const p = sheetPoint(ev, svgRef.current);
+    if (g.aim) { aimDone(p); return; }
     if (g.moved) {
       setDrag(null);
       onEdit({ move: true, id: g.id, x: p.x, y: p.y });
       return;
     }
     if (Math.hypot(p.x - g.start.x, p.y - g.start.y) >= DRAG_MIN_M) return;   // a swipe
+    if (draw) { aimDone(p); return; }                 // a tap on a stone: draw to it
     if (g.id !== null && g.id !== targetId) { onTarget(g.id); return; }
     if (target && Math.hypot(p.x - target.x, p.y - target.y) <= AROUND) {
       onImpact(Math.atan2(p.y - target.y, p.x - target.x));
@@ -172,7 +244,12 @@ export function HitSimSheet({ stones, targetId, impactAngle, plan, result, playI
     onEdit({ add: true, color, x: p.x, y: p.y });
   };
 
-  const onPointerCancel = () => { gesture.current = null; setDrag(null); };
+  const onPointerCancel = () => {
+    gesture.current = null;
+    setDrag(null);
+    cancelAnimationFrame(aim.current.raf);
+    aim.current.raf = 0;
+  };
 
   let drawn;
   if (frame) {
@@ -185,7 +262,7 @@ export function HitSimSheet({ stones, targetId, impactAngle, plan, result, playI
     const blocker = plan && !plan.invalid ? plan.blockedBy : null;
     drawn = stones.map(s => {
       const at = drag && drag.id === s.id ? drag : s;
-      const ring = s.id === targetId ? PAINT.accent : s.id === blocker ? PAINT.warn : null;
+      const ring = s.id === target?.id ? PAINT.accent : blocker != null && s.id === blocker ? PAINT.warn : null;
       return <Stone key={s.id} id={s.id} x={at.x} y={at.y} color={s.color} ring={ring} />;
     });
   }
@@ -201,8 +278,12 @@ export function HitSimSheet({ stones, targetId, impactAngle, plan, result, playI
          onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}>
       <Ice />
       {!frame && !drag && target && plan && !plan.invalid && <Approach plan={plan} />}
+      {/* A draw's plan doesn't depend on the stones, so it stays up while one is dragged. */}
+      {!frame && drawAt && <Approach plan={plan} />}
       {drawn}
       {!frame && !drag && target && <Impact target={target} impactAngle={impactAngle} />}
+      {!frame && drawAt && <DrawTarget at={drawAt} approach={plan.approach} />}
+      {ghosts.length > 0 && <Ghosts ghosts={ghosts} />}
     </svg>
   );
 }

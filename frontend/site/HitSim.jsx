@@ -1,9 +1,16 @@
-/* Try a hit: set up stones in the house, pick one to hit and where on it, choose the
- * weight and the turn, and watch every stone the hit moves slow and curl to rest.
+/* Try a shot: set up stones in the house, then throw a hit (pick a stone and where on it) or
+ * a draw (pick where it stops), choose the weight and the turn, and watch every stone it moves
+ * slow and curl to rest.
  *
  * One outcome per throw, from the engine the fits were run through
- * (core/hitsim-throw.mjs and core/hitsim.mjs) with the fitted PARAMS. The set-up and the
- * notes are core/hitsim-ui.mjs; the drawing and the gestures are HitSimSheet.jsx.
+ * (core/hitsim-throw.mjs, core/hitsim-draw.mjs and core/hitsim.mjs) with the fitted PARAMS.
+ * The set-up and the notes are core/hitsim-ui.mjs; the drawing and the gestures are
+ * HitSimSheet.jsx.
+ *
+ * Opened from a game (`#shot=…`, core/tryshot.mjs) it starts on that rock's house with the
+ * shot queued, the real house after it as faded stones, a link back to the game, the shot as
+ * played and any notes. A missing or malformed hash opens it empty. The address is never
+ * rewritten: the queued shot lives in the page's state.
  *
  * With accounts on it is for people signed in, like the ice reports.
  *
@@ -15,13 +22,17 @@ import { HitSimSheet } from "./HitSimSheet.jsx";
 import { signInTrouble } from "./signinState.mjs";
 import { Card, Header } from "./ui.jsx";
 import { useAuthUser } from "./useAuth.js";
-import { PHONE_QUERY } from "../core/constants.mjs";
+import { PHONE_QUERY, R } from "../core/constants.mjs";
 import { PARAMS } from "../core/hitsim.mjs";
+import { drawFromTarget, planDraw, throwDraw } from "../core/hitsim-draw.mjs";
 import { planThrow, throwAndRun } from "../core/hitsim-throw.mjs";
-import { GUARD_NOTE, WEIGHT_MARKS, accuracyNote, editHouse, needsNote } from "../core/hitsim-ui.mjs";
+import { GUARD_NOTE, WEIGHT_MARKS, accuracyNote, editHouse, needsNote, setupFromTry }
+  from "../core/hitsim-ui.mjs";
+import { decodeTry } from "../core/tryshot.mjs";
 
-// From a little heavier than Peel (the fits saw hits down to about 7 s) to past Hack.
-const SPLIT = { min: 7, max: 15 };
+// From a little heavier than Peel (the fits saw hits down to about 7 s) to a guard's weight:
+// a guard that rests about 3.3 m in front of the tee needs about 16.5 s.
+const SPLIT = { min: 7, max: 17 };
 const NORMAL = WEIGHT_MARKS.find(m => m.name === "Normal").split;
 const FULL = Math.PI / 2;           // the up-sheet side of the target: a full hit
 
@@ -41,6 +52,24 @@ function Toggle({ options, value, onChange }) {
       {options.map(([v, text]) => (
         <button key={v} type="button" aria-pressed={v === value}
                 className={v === value ? "primary" : undefined} onClick={() => onChange(v)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* Hit | Draw: the same choice as Toggle, but joined in one frame, so beside Throw (another dark
+ * button) it reads as a switch and not as a second action. Disabled while a throw plays. */
+function ModeSwitch({ value, onChange, disabled }) {
+  const seg = { border: 0, borderRadius: 0, padding: "8px 14px" };
+  return (
+    <div role="group" aria-label="Shot"
+         style={{ display: "inline-flex", border: "1px solid var(--line)", borderRadius: 7, overflow: "hidden" }}>
+      {[["hit", "Hit"], ["draw", "Draw"]].map(([v, text], i) => (
+        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} disabled={disabled}
+                className={v === value ? "primary" : undefined}
+                style={{ ...seg, borderLeft: i ? "1px solid var(--line)" : 0 }}>
           {text}
         </button>
       ))}
@@ -90,25 +119,67 @@ function Prompt({ stones, target, plan }) {
   return `${rock} Tap around the target to change where it's struck.`;
 }
 
-function Simulator() {
+/* The same for a draw: where its target is, or that it can't be thrown. */
+function DrawPrompt({ plan }) {
+  if (plan.invalid) return "Too light: at this weight it stops before the hog line.";
+  const how = "Tap or drag on the ice to move it, or drag a stone to move the stone (place stones in Hit).";
+  if (plan.out) {
+    const past = R.back - plan.target.y;       // its centre past the back line's, when it rests there
+    return past > 0 ? `Untouched, it goes out of play: it would stop ${past.toFixed(1)} m past the back line. ${how}`
+      : `Untouched, it goes out of play. ${how}`;
+  }
+  return `The ringed cross is where it stops if nothing is in its way. ${how}`;
+}
+
+/* Opened from a game: the way back, what was really played, and the hand-over's notes. */
+function FromGame({ game }) {
+  return (
+    <div style={{ marginBottom: 10 }}>
+      {game.from ? (
+        <p style={{ margin: "0 0 4px" }}>
+          <a href={game.from.url}>← Back to the game{game.from.label ? `: ${game.from.label}` : ""}</a>
+        </p>
+      ) : null}
+      <p style={{ margin: 0 }}>
+        {game.asPlayed}
+        {game.ghosts.length ? <span className="muted"> Faded stones: where they really stopped.</span> : null}
+      </p>
+      {game.notes.length ? (
+        <p className="muted" role="note" style={{ margin: "4px 0 0", fontSize: 13 }}>{game.notes.join(" ")}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/* `opened` is the hand-over state the page was opened with (decodeTry), or null. */
+function Simulator({ opened }) {
   const phone = useSyncExternalStore(subscribePhone, isPhone, () => false);
-  const [stones, setStones] = useState([]);
-  const [color, setColor] = useState("red");
-  const [targetId, setTargetId] = useState(null);
-  const [impactAngle, setImpactAngle] = useState(FULL);
-  const [split, setSplit] = useState(NORMAL);
-  const [turn, setTurn] = useState("in");
-  const [rpm, setRpm] = useState(10);
-  const [run, setRun] = useState(null);          // {plan, result, before} after a throw
+  const [start] = useState(() => (opened ? setupFromTry(opened, PARAMS, location.origin) : null));
+  const [stones, setStones] = useState(start?.stones ?? []);
+  const [color, setColor] = useState(start?.color ?? "red");
+  const [mode, setMode] = useState(start?.mode ?? "hit");
+  const [targetId, setTargetId] = useState(start?.targetId ?? null);
+  const [impactAngle, setImpactAngle] = useState(start?.impactAngle ?? FULL);
+  const [lineX, setLineX] = useState(start?.lineX ?? 0);         // a draw's x at the far hog line
+  const [split, setSplit] = useState(start?.split ?? NORMAL);
+  const [turn, setTurn] = useState(start?.turn ?? "in");
+  const [rpm, setRpm] = useState(start?.rpm ?? 10);
+  // What came with a game's hand-over, shown until Clear: {from, asPlayed, notes, ghosts}.
+  const [game, setGame] = useState(start);
+  const [run, setRun] = useState(null);          // {plan, result, before, mode} after a throw
   const [playId, setPlayId] = useState(0);
 
-  const target = stones.find(s => s.id === targetId) ?? null;
-  const plan = useMemo(
-    () => (target ? planThrow({ color, targetId, impactAngle, split, turn, rpm }, stones, PARAMS) : null),
-    [target, color, targetId, impactAngle, split, turn, rpm, stones]);
+  const draw = mode === "draw";
+  const target = draw ? null : stones.find(s => s.id === targetId) ?? null;
+  const plan = useMemo(() => {
+    if (draw) return planDraw({ color, lineX, split, turn, rpm }, PARAMS);
+    return target ? planThrow({ color, targetId, impactAngle, split, turn, rpm }, stones, PARAMS) : null;
+  }, [draw, target, color, lineX, targetId, impactAngle, split, turn, rpm, stones]);
   const accuracy = accuracyNote(PARAMS);
   const shown = run ? run.plan : plan;
-  const note = run ? needsNote(run.plan, run.result, run.before) : needsNote(plan, null, stones);
+  // The guard note is about hits: the accuracy note already says how close draws come.
+  const note = run ? run.mode === "hit" && needsNote(run.plan, run.result, run.before)
+    : !draw && needsNote(plan, null, stones);
 
   const edit = action => {
     const next = editHouse(stones, action);
@@ -116,63 +187,81 @@ function Simulator() {
     if (!next.some(s => s.id === targetId)) setTargetId(null);
   };
   const pick = id => { setTargetId(id); setImpactAngle(FULL); };
+  const aim = p => {
+    const d = drawFromTarget(p, turn, rpm, PARAMS, [SPLIT.min, SPLIT.max]);
+    setLineX(d.lineX);
+    setSplit(d.split);
+  };
   const fire = anyway => {
-    const { plan: p, result } = throwAndRun({ color, targetId, impactAngle, split, turn, rpm },
-                                            stones, PARAMS, { anyway });
-    setRun({ plan: p, result, before: stones });
+    const { plan: p, result } = draw
+      ? throwDraw({ color, lineX, split, turn, rpm }, stones, PARAMS)
+      : throwAndRun({ color, targetId, impactAngle, split, turn, rpm }, stones, PARAMS, { anyway });
+    setRun({ plan: p, result, before: stones, mode });
     setPlayId(n => n + 1);
   };
-  const clear = () => { setStones([]); setTargetId(null); setRun(null); };
+  // Clear empties the ice and drops the game's hand-over; the controls stay as they are.
+  const clear = () => {
+    setStones([]); setTargetId(null); setImpactAngle(FULL); setLineX(0);
+    setRun(null); setGame(null);
+  };
 
   const ready = plan && !plan.invalid;
+  const blocked = ready && !draw && plan.blockedBy !== null;
+  // On a phone Throw, Throw anyway, the switch and Clear don't fit on one line, so the switch
+  // has a line of its own there (kept during a run, so the sheet doesn't move when you throw).
+  const modeSwitch = <ModeSwitch value={run ? run.mode : mode} onChange={setMode} disabled={!!run} />;
   return (
-    <div style={phone ? undefined : { display: "flex", gap: 24, alignItems: "flex-start" }}>
-      <div style={phone ? undefined : { flex: "0 1 440px", minWidth: 0 }}>
-        <div style={row}>
-          {run ? (
-            <>
-              <button type="button" className="primary" onClick={() => setPlayId(n => n + 1)}>Replay</button>
-              <button type="button" onClick={() => setRun(null)}>Back to set-up</button>
-            </>
-          ) : (
-            <>
-              <button type="button" className="primary" disabled={!ready || plan.blockedBy !== null}
-                      onClick={() => fire(false)}>Throw</button>
-              {ready && plan.blockedBy !== null ? (
-                <button type="button" onClick={() => fire(true)}>Throw anyway</button>
-              ) : null}
-            </>
-          )}
-          <span style={{ flex: 1 }} />
-          <button type="button" onClick={clear}>Clear</button>
+    <>
+      {game ? <FromGame game={game} /> : null}
+      <div style={phone ? undefined : { display: "flex", gap: 24, alignItems: "flex-start" }}>
+        <div style={phone ? undefined : { flex: "0 1 440px", minWidth: 0 }}>
+          {phone ? <div style={{ marginBottom: 8 }}>{modeSwitch}</div> : null}
+          <div style={row}>
+            {run ? (
+              <>
+                <button type="button" className="primary" onClick={() => setPlayId(n => n + 1)}>Replay</button>
+                <button type="button" onClick={() => setRun(null)}>Back to set-up</button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="primary" disabled={!ready || blocked}
+                        onClick={() => fire(false)}>Throw</button>
+                {blocked ? <button type="button" onClick={() => fire(true)}>Throw anyway</button> : null}
+              </>
+            )}
+            {phone ? null : <><span style={{ flex: 1 }} />{modeSwitch}</>}
+            <span style={{ flex: 1 }} />
+            <button type="button" onClick={clear}>Clear</button>
+          </div>
+          {/* Tall enough for the longest prompt and the guard note (4 lines on a phone, 3 beside
+              the controls), so the sheet doesn't jump when the note comes and goes. */}
+          <p style={{ margin: "10px 0", minHeight: phone ? "6em" : "4.5em" }}>
+            {run ? (run.result.removed.length
+              ? `Left play: ${run.result.removed.map(nameOf).join(", ")}.` : "Nothing left play.")
+              : draw ? <DrawPrompt plan={plan} /> : <Prompt stones={stones} target={target} plan={plan} />}
+            {note ? <> <span role="note" style={{ color: "var(--warn)", fontWeight: 600 }}>{GUARD_NOTE}</span></>
+              : null}
+          </p>
+          <HitSimSheet stones={run ? run.before : stones} mode={run ? run.mode : mode} targetId={targetId}
+                       impactAngle={impactAngle} plan={shown} result={run ? run.result : null} playId={playId}
+                       color={color} ghosts={game ? game.ghosts : []}
+                       onEdit={edit} onTarget={pick} onImpact={setImpactAngle} onDrawTarget={aim} />
         </div>
-        {/* Tall enough for the longest prompt and the guard note (4 lines on a phone, 3 beside
-            the controls), so the sheet doesn't jump when the note comes and goes. */}
-        <p style={{ margin: "10px 0", minHeight: phone ? "6em" : "4.5em" }}>
-          {run ? (run.result.removed.length
-            ? `Left play: ${run.result.removed.map(nameOf).join(", ")}.` : "Nothing left play.")
-            : <Prompt stones={stones} target={target} plan={plan} />}
-          {note ? <> <span role="note" style={{ color: "var(--warn)", fontWeight: 600 }}>{GUARD_NOTE}</span></>
-            : null}
-        </p>
-        <HitSimSheet stones={run ? run.before : stones} targetId={targetId} impactAngle={impactAngle}
-                     plan={shown} result={run ? run.result : null} playId={playId} color={color}
-                     onEdit={edit} onTarget={pick} onImpact={setImpactAngle} />
+        <div style={phone ? { marginTop: 8 } : { flex: "1 1 260px", minWidth: 220 }}>
+          <label>Colour, for stones you place and the one you throw</label>
+          <Toggle options={[["red", "Red"], ["yellow", "Yellow"]]} value={color} onChange={setColor} />
+          <Weight split={split} onChange={setSplit} />
+          <label>Turn, for a right-handed thrower</label>
+          <Toggle options={[["in", "In-turn ↻"], ["out", "Out-turn ↺"]]} value={turn} onChange={setTurn} />
+          <label htmlFor="hs-rpm">Spin: {Math.round(rpm * 10) / 10} rpm</label>
+          <input id="hs-rpm" type="range" min={0} max={20} step={1} value={rpm}
+                 onChange={e => setRpm(+e.target.value)} style={{ padding: 0 }} />
+          <p className="muted" style={{ fontSize: 13 }}>{accuracy}</p>
+          <p className="muted" style={{ fontSize: 13 }}>One outcome per throw: where the stones most
+          likely finish on our ice, swept the way people normally sweep.</p>
+        </div>
       </div>
-      <div style={phone ? { marginTop: 8 } : { flex: "1 1 260px", minWidth: 220 }}>
-        <label>Colour, for stones you place and the one you throw</label>
-        <Toggle options={[["red", "Red"], ["yellow", "Yellow"]]} value={color} onChange={setColor} />
-        <Weight split={split} onChange={setSplit} />
-        <label>Turn, for a right-handed thrower</label>
-        <Toggle options={[["in", "In-turn ↻"], ["out", "Out-turn ↺"]]} value={turn} onChange={setTurn} />
-        <label htmlFor="hs-rpm">Spin: {rpm} rpm</label>
-        <input id="hs-rpm" type="range" min={0} max={20} step={1} value={rpm}
-               onChange={e => setRpm(+e.target.value)} style={{ padding: 0 }} />
-        <p className="muted" style={{ fontSize: 13 }}>{accuracy}</p>
-        <p className="muted" style={{ fontSize: 13 }}>One outcome per throw: where the stones most
-        likely finish on our ice, swept the way people normally sweep.</p>
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -180,21 +269,26 @@ export function HitSim() {
   const { user, ready, accounts } = useAuthUser();
   const signedOut = ready && accounts && !user;
   const [err, setErr] = useState("");
+  // Read once: the page keeps the queued shot in its own state from here on.
+  const [opened] = useState(() => decodeTry(location.hash));
   return (
     <>
-      <Header links={[["/", "All games"], ["/hits/try", "Try a hit", true]]} />
+      <Header links={[["/", "All games"], ["/hits/try", "Try a shot", true]]} />
       <main>
-        <p className="muted" style={{ marginTop: 0 }}>Set up stones in the house, pick one to hit and
-        where, choose the weight and the turn, and see where everything finishes.</p>
+        {opened ? null : (
+          <p className="muted" style={{ marginTop: 0 }}>Set up stones in the house, then throw a hit
+          (pick a stone and where to strike it) or a draw (pick where it stops), choose the weight and
+          the turn, and see where everything finishes.</p>
+        )}
         {signedOut ? (
           <Card>
-            <p style={{ marginTop: 0 }}>The hit simulator is for signed-in members.</p>
+            <p style={{ marginTop: 0 }}>The shot simulator is for signed-in members.</p>
             <button className="primary"
                     onClick={() => signIn().catch(e => setErr(signInTrouble(e)))}>
               Sign in</button>
             {err ? <p className="muted">{err}</p> : null}
           </Card>
-        ) : !ready ? <p className="muted">Loading…</p> : <Simulator />}
+        ) : !ready ? <p className="muted">Loading…</p> : <Simulator opened={opened} />}
       </main>
     </>
   );
