@@ -887,3 +887,119 @@ def test_too_light_draw_is_invalid():
       const P = {...SEED, throw: {...SEED.throw, weight: {A: 7, B: 5.5, C: 0.042}}};
       out(throwDraw({color:'r', lineX: 0, split: 25, turn:'in', rpm: 10}, [], P));""")
     assert out["plan"] == {"invalid": "too-light"} and out["result"] is None
+
+
+# ---- Task 3 of "Try this shot": the hand-over state from a played rock (tryshot.mjs) ----
+
+TRY = ["timeline.mjs", "line.mjs", "tryshot.mjs"]
+TRY_FIXTURE = Path(__file__).resolve().parent / "fixtures/hitsim/s_06Qlhcjg3LYXwnvF5.json.gz"
+# A doubles game: end 0's first rock is thrown into the two placed stones.
+TRY_PRELUDE = f"""
+import fs from 'fs';
+import zlib from 'zlib';
+const doc = JSON.parse(zlib.gunzipSync(fs.readFileSync({str(TRY_FIXTURE)!r})).toString());
+const gv = buildGameView(doc, 0, {{}});
+const rocks = gv.ends.flatMap((e, ei) => e.shots.map((s, i) => ({{ s, ei, i }})));
+const r2 = v => Math.round(v * 100) / 100;
+const rt = s => s.stones.map(t => [t.color === 'red' ? 'r' : 'y', r2(t.x), r2(t.y)]);
+const hitRock = () => rocks.find(({{ s }}) => !s.missing && struckStones(s).length);
+const drawRock = () => rocks.find(({{ s }}) => !s.missing && !struckStones(s).length && hogCrossing(s.line?.path));
+"""
+
+
+def test_try_state_for_a_hit():
+    out = run_js(TRY, TRY_PRELUDE + """
+      const { s } = hitRock();
+      const st = shotToTry(s, { fromUrl: '/g/x/#e=1&s=1', label: 'End 1 \\u00b7 Rock 1 (red)', houseKnown: true });
+      const c = curlEnd(s);
+      const t = st.house[st.shot.target];
+      const before = struckStones(s).map(p => ({ ...p, d: Math.hypot(p.x - t[1], p.y - t[2]) }));
+      out({ st, c, before, rt: rt(s), colours: [...(s.house_delta.removed || []), ...(s.house_delta.moved || [])].map(d => d.color) });""")
+    st = out["st"]
+    assert st["v"] == 1 and st["from"] == {"url": "/g/x/#e=1&s=1", "label": "End 1 · Rock 1 (red)"}
+    assert st["shot"]["kind"] == "hit"
+    tgt = st["house"][st["shot"]["target"]]
+    assert min(b["d"] for b in out["before"]) <= 0.10
+    assert {"r": "red", "y": "yellow"}[tgt[0]] in out["colours"]
+    c = out["c"]
+    want = math.atan2(c["y"] - tgt[2], c["x"] - tgt[1])
+    assert st["shot"]["impact"] == pytest.approx(want, abs=0.02)
+    assert st["after"] == out["rt"]
+    assert "lineX" not in st["shot"] and st["shot"]["color"] in ("red", "yellow")
+
+
+def test_try_state_for_a_draw():
+    out = run_js(TRY, TRY_PRELUDE + """
+      const { s } = drawRock();
+      const st = shotToTry(s, { houseKnown: true });
+      out({ st, x: r2(hogCrossing(s.line.path).x), turn: turnOf(s), rpm: s.spin.rpm, split: s.long_split_s });""")
+    st = out["st"]
+    assert st["shot"]["kind"] == "draw" and st["shot"]["lineX"] == out["x"]
+    assert "through" not in st["shot"] and st["from"] is None
+    assert st["shot"]["turn"] == {"right": "in", "left": "out"}[out["turn"]]
+    assert st["shot"]["rpm"] == out["rpm"] and st["shot"]["split"] == out["split"]
+    assert st["notes"] == []
+
+
+def test_try_state_falls_back_to_the_track():
+    out = run_js(TRY, TRY_PRELUDE + """
+      const { s } = drawRock();
+      const noLine = { ...s, line: undefined };
+      const a = shotToTry(noLine, { houseKnown: true });
+      const first = s.track.find(p => p[2] <= 3.0);
+      const b = shotToTry({ ...noLine, track: [] }, { houseKnown: true });
+      out({ a, b, first });""")
+    assert out["a"]["shot"]["through"] == [round(out["first"][1], 2), round(out["first"][2], 2)]
+    assert "lineX" not in out["a"]["shot"] and "Line not recorded." not in out["a"]["notes"]
+    assert "through" not in out["b"]["shot"] and "lineX" not in out["b"]["shot"]
+    assert out["b"]["shot"]["kind"] == "draw"
+    assert "Line not recorded." in out["b"]["notes"]
+
+
+def test_try_state_for_the_first_rock():
+    out = run_js(TRY, TRY_PRELUDE + """
+      const { s } = rocks[0];
+      const st = shotToTry(s, { houseKnown: true });
+      out({ st, placed: s.stones_before.map(t => [t.color === 'red' ? 'r' : 'y', r2(t.x), r2(t.y)]) });""")
+    assert out["st"]["house"] == out["placed"] and len(out["placed"]) == 2
+    assert not any("house" in n for n in out["st"]["notes"])
+
+
+def test_try_state_notes():
+    out = run_js(TRY, TRY_PRELUDE + """
+      const { s } = drawRock();
+      const bare = { ...s, spin: undefined, long_split_s: null };
+      out({ a: shotToTry(bare, { houseKnown: true }), b: shotToTry(bare, { houseKnown: false }),
+            c: shotToTry({ ...s, missing: true }, {}),
+            d: shotToTry({ ...s, spin: { rpm: null } }, { houseKnown: true }) });""")
+    both = ["Spin not recorded: in-turn, 10 rpm.", "Split not recorded: Normal weight."]
+    assert out["a"]["notes"] == both
+    assert out["a"]["shot"]["rpm"] is None and out["a"]["shot"]["split"] is None
+    assert out["b"]["notes"] == both + ["The house before this rock isn't known."]
+    assert out["c"] is None
+    assert out["d"]["notes"] == ["Spin not recorded: in-turn, 10 rpm."]
+
+
+def test_try_state_for_a_hit_whose_target_is_not_in_the_house():
+    out = run_js(TRY, TRY_PRELUDE + """
+      const { s } = hitRock();
+      out(shotToTry({ ...s, stones_before: [] }, { houseKnown: true }));""")
+    assert out["shot"]["kind"] == "draw" and "target" not in out["shot"] and "impact" not in out["shot"]
+    assert "The stone this rock hit isn't in the house before it: shown as a draw along its line." in out["notes"]
+
+
+def test_try_link_round_trips_and_refuses_junk():
+    out = run_js(TRY, TRY_PRELUDE + """
+      const { s } = hitRock();
+      const st = shotToTry(s, { fromUrl: '/g/x/#e=1&s=1', label: 'End 1 \\u00b7 Rock 1 (r\\u00e9d)', houseKnown: true });
+      const enc = encodeTry(st);
+      const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+      out({ ok: decodeTry('#shot=' + enc), same: JSON.stringify(decodeTry('#shot=' + enc)) === JSON.stringify(st),
+            bare: decodeTry(enc), key: decodeTry('shot=' + enc), enc,
+            junk: [decodeTry('#shot=%%%'), decodeTry('#shot='), decodeTry(''), decodeTry(undefined),
+                   decodeTry('#shot=' + b64({ ...st, v: 2 })), decodeTry(b64({ v: 1, house: [] })),
+                   decodeTry(b64({ v: 1, shot: {} })), decodeTry(b64([1])), decodeTry('#e=1&s=2')] });""")
+    assert out["same"] and out["ok"] and out["bare"] == out["ok"] == out["key"]
+    assert out["ok"]["from"]["label"].endswith("(réd)")
+    assert set(out["enc"]) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+    assert out["junk"] == [None] * 9
