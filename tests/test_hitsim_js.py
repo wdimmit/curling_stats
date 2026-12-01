@@ -1120,3 +1120,24 @@ def test_sign_in_keeps_the_shot():
                           capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout.strip()) == "/hits/try#shot=abc_-"
+
+
+# ---- Task 6 of "Try this shot": the back link from the game page ----
+
+def test_try_back_link_never_carries_edit_access():
+    """An edit-access chart (/c/) goes back to its view-only /s/ address, as a path (the
+    simulator keeps a site path or a same-origin URL, and the server's public base can differ
+    from the origin it is served on); a game or share page goes back to itself."""
+    out = run_js(["line.mjs", "tryshot.mjs"], """
+      const h = '#e=3&s=6';
+      out([
+        tryFromUrl('/c/abc/', h, { share_url: 'https://x/s/def/' }),
+        tryFromUrl('/c/abc/', h, { share_url: '/s/def/' }),
+        tryFromUrl('/c/abc/', h, {}),
+        tryFromUrl('/c/abc/', h, null),
+        tryFromUrl('/c/abc/', '', { share_url: 'https://x/s/def/#e=1&s=1' }),
+        tryFromUrl('/g/s_1/', h, {}),
+        tryFromUrl('/s/def/', h, { share_url: 'https://x/s/def/' }),
+      ]);""")
+    assert out == ["/s/def/#e=3&s=6", "/s/def/#e=3&s=6", None, None, "/s/def/",
+                   "/g/s_1/#e=3&s=6", "/s/def/#e=3&s=6"]

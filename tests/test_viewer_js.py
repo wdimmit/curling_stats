@@ -6956,9 +6956,9 @@ class TestTheWideMoreMenu:
         app = (self.ROOT / "frontend/viewer/App.jsx").read_text()
         menu = app[app.index('<div id="menu"'):app.index("{/* The house as a picture to keep")]
         assert "{wide ? null : downloadBtn}" in menu
-        assert "{wide ? null : <>{playedBtn}{teamsBtn}{clipBtn}</>}" in menu
+        assert "{wide ? null : <>{playedBtn}{teamsBtn}{clipBtn}{tryBtn}</>}" in menu
         assert '{wide && ui.menu === "open" ? (' in app
-        assert "{downloadBtn}{playedBtn}{teamsBtn}{clipBtn}" in app
+        assert "{downloadBtn}{playedBtn}{teamsBtn}{clipBtn}{tryBtn}" in app
         # Nothing to offer, no ⋯.
         assert "{wide && !more ? null : (" in app
 

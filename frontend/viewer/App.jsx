@@ -20,6 +20,7 @@ import {
   shotClipName, shotClipsOffered, houseImageCaption, houseImageName, endChoices, switchedEnds,
   chartSwapOff, endIdentity, restPassed,
 } from "../core/index.mjs";
+import { shotToTry, encodeTry, tryFromUrl } from "../core/tryshot.mjs";
 import { accountsOn, whoIsSignedIn } from "../runtime/auth.mjs";
 import { saveSwitchedEnds } from "../runtime/switched.mjs";
 import * as store from "../runtime/overridesStore.mjs";
@@ -863,9 +864,31 @@ function Header({ doc, config, ui, status, queue, view, shot, dispatch, goTo, de
       Clip…
     </button>
   );
+  // The rock on screen on the hit simulator, in a new tab: the house it was thrown
+  // into, the rock queued, what really happened shown faintly. A rock never seen
+  // has no house to hand over.
+  const rock = view.ends[ui.ei]?.shots[ui.si];
+  const tryable = config.hosted && !!rock && !rock.missing;
+  const tryBtn = (
+    <button id="tryBtn" title="Open the hit simulator on this rock's house, with this shot queued"
+            hidden={!tryable}
+            onClick={() => {
+              const prev = ui.si > 0 ? view.ends[ui.ei].shots[ui.si - 1] : null;
+              const state = shotToTry(rock, {
+                fromUrl: tryFromUrl(location.pathname, location.hash, doc.chart),
+                label: flagPlace(view, ui.ei, ui.si, view.format).text,
+                // The end's first rock is thrown into the end's start; any later one
+                // into what the rock before it left, which may not be known.
+                houseKnown: ui.si === 0 || (!!prev && !prev.missing && prev.state_known !== false),
+              });
+              if (state) window.open(`/hits/try#shot=${encodeTry(state)}`, "_blank", "noopener");
+            }}>
+      Try this shot
+    </button>
+  );
   // Whether the wide layout's ⋯ has any of them to offer.
   const more = !config.readOnly || (config.hosted && !!doc.chart?.source_id)
-    || (config.hosted && !!clipName && shotClipsOffered(doc, openedAt));
+    || (config.hosted && !!clipName && shotClipsOffered(doc, openedAt)) || tryable;
   const reportBtn = (
     <button id="reportBtn" className={ui.reporting ? "on" : undefined}
             onClick={() => dispatch({ type: "set", patch: { reporting: !ui.reporting } })}>
@@ -911,7 +934,7 @@ function Header({ doc, config, ui, status, queue, view, shot, dispatch, goTo, de
       )}
       {wide && ui.menu === "open" ? (
         <div id="more" onClick={() => dispatch({ type: "set", patch: { menu: "" } })}>
-          {downloadBtn}{playedBtn}{teamsBtn}{clipBtn}
+          {downloadBtn}{playedBtn}{teamsBtn}{clipBtn}{tryBtn}
         </div>
       ) : null}
       <div id="menu" onClick={() => dispatch({ type: "set", patch: { menu: "" } })}
@@ -935,7 +958,7 @@ function Header({ doc, config, ui, status, queue, view, shot, dispatch, goTo, de
                 }}>
           ⚑ Flag
         </button>
-        {wide ? null : <>{playedBtn}{teamsBtn}{clipBtn}</>}
+        {wide ? null : <>{playedBtn}{teamsBtn}{clipBtn}{tryBtn}</>}
         {/* The house as a picture to keep, from whichever tab is open. Only
             behind ⋯ -- on the phone and the portrait iPad -- which CSS decides. */}
         {shot ? (

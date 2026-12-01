@@ -35,7 +35,7 @@
     "frontend/core/stats.mjs": "e46d873b7c0f52055162813df60f9cfab5a4d526115fbbba60c973dd27325d07",
     "frontend/core/tablet.mjs": "9458c37883d15605f583ad07dc89a9d736935afd903da99cd779afe48f8e594d",
     "frontend/core/timeline.mjs": "5a1e70510a08c8f031d14ecb45686e66e19475b1bae710d71d73d86d9949b205",
-    "frontend/core/tryshot.mjs": "6279af3abb14df036c7ba019a7fcda952bd9fe72307bbde938cd7821a781be19",
+    "frontend/core/tryshot.mjs": "0c2beaa2d36e0115ed243bfd9a1877b89e2c0f3740238033e04c26c58b0096fc",
     "frontend/core/watch.mjs": "815a8d43bf85f5713c4802bb5e7273d5a64673e6ffbd2a98e27c5ba0a7b8100f",
     "frontend/core/wire.mjs": "f7d5fd9184377e808700c77115820cc9b0ffdd299c8a3b66040bbca02a4da5da",
     "frontend/runtime/access.mjs": "5fc9b1478a2f5107071ff455951d4e09115f6a07a655b2de3eee97955f03f358",
@@ -84,7 +84,7 @@
     "frontend/site/signinState.mjs": "341882fcb8e3c1e3412ca51c5e582597f078818a3b860f8beb82a3df7522a46e",
     "frontend/site/ui.jsx": "04a340c4c9cbbaebfb7d3516d7d6233c1cef25c91d84b1b4e59ab7488bc4a1c5",
     "frontend/site/useAuth.js": "637bd013b9d2171273d9b04d4d12482866a9ef008b3db63329ca0dc848952118",
-    "frontend/viewer/App.jsx": "ba963fc39652dea6970a0446299ad457bcfbbc66eef62d5a30b7ef0709169dc3",
+    "frontend/viewer/App.jsx": "8b2afa1c19791aca26c151bf5a5c8797db59e54fd60bf3b5f3496118edd52f9e",
     "frontend/viewer/ChartPanel.jsx": "922fc5ac6a29a627848cbb04d44270cbc6572231df0349c9fdc5410283cd0e55",
     "frontend/viewer/Charts.jsx": "31d5cbfa2ec2a23d36691a085970069e7c5e433c910024b8238f98c1d7f1b172",
     "frontend/viewer/Delivery.jsx": "3207f9bdfc9d56b0bbf5222d136dde05327fd98c60a499be9269bfc51f23d1a9",
@@ -109,7 +109,7 @@
     "frontend/viewer/main.jsx": "1e45734803d6687722c9109e2cf44d17017e4c70e5300eca42e4ea36f6c3bf22"
   },
   "outputs": {
-    "src/curling_score/service/static/site.js": "4e151f7822c5f3befbf503a73a38086b88530bbb9d59b0e7b2313dfbb1f110e0",
-    "src/curling_score/viewer/app.js": "714c824805e8aa01978a420edf0547ded308fa04d9dd435e6c9f50d1c2f6e1a3"
+    "src/curling_score/service/static/site.js": "6c62f3b52280c56393b355cc11f8423d1e8c7785943cedbe43d50bf6855cf50d",
+    "src/curling_score/viewer/app.js": "fc705673a48f3dcf13f8d5b75b7a0f38021349d70591b64a4a5d41e0aa3c4fb2"
   }
 }

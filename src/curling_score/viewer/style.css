@@ -598,6 +598,7 @@ body.reporting main { display:none; }
   header #playedBtn  { order: 13; }
   header #teamsBtn   { order: 14; }
   header #clipBtn    { order: 15; }
+  header #tryBtn     { order: 16; }
 }
 
 /* --- flag dialog ---------------------------------------------------------- */
@@ -1486,6 +1487,7 @@ body[data-mode="review"] #house { cursor:default; }
   header #playedBtn { order: 14; }
   header #teamsBtn  { order: 15; }
   header #clipBtn   { order: 16; }
+  header #tryBtn    { order: 17; }
 
   /* ⋯ is back, last in the row (2026-10-21): ⬇, I played…, Teams… and Clip…
      are behind it, which is what leaves room for Whole end at 1500 px. App

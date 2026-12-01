@@ -6,7 +6,7 @@
  * `shot` is a game view's shot (buildGameView): `stones_before` is the house the
  * rock was thrown into. Sheet frame: metres, origin at the tee, +y up-sheet,
  * +x the thrower's right. */
-import { struckStones, curlEnd, turnOf, hogCrossing } from "./line.mjs";
+import { struckStones, curlEnd, turnOf, hogCrossing, withHash } from "./line.mjs";
 
 // Past this the overhead panel's scale has collapsed; the first sample inside it
 // is the earliest track point worth trusting (hitsim-throw.mjs's TRUSTED_Y).
@@ -108,4 +108,20 @@ export function decodeTry(hashOrString) {
     if (st && st.v === 1 && Array.isArray(st.house) && st.shot && typeof st.shot === "object" && !Array.isArray(st.shot)) return st;
   } catch { /* junk */ }
   return null;
+}
+
+/* Where the simulator's Back goes: this rock on a page that can't edit. A /c/ page
+ * is the edit-access address, and a link carrying it must not travel, so it goes
+ * back to the chart's view-only /s/ address (null when it has none). Always a site
+ * path -- the simulator keeps only a path or a same-origin URL, and the server's
+ * public base URL can differ from the origin the page was served on. Anything else
+ * (/g/, /s/) is its own address. */
+export function tryFromUrl(pathname, hash, chart) {
+  if (!String(pathname ?? "").startsWith("/c/")) return withHash(pathname, hash);
+  if (!chart?.share_url) return null;
+  // The path of an absolute URL or of one that already is a path. (Not `new URL`: it
+  // needs a base, and a literal one is a host the viewer is tested never to name.)
+  const path = String(chart.share_url).split("#")[0].split("?")[0]
+    .replace(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]*/, "");
+  return path.startsWith("/") ? withHash(path, hash) : null;
 }
