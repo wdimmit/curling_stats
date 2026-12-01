@@ -1144,6 +1144,25 @@ def test_struck_factor_fit_recovers_a_known_factor():
 
 
 @needs_node
+def test_fading_struck_fit_recovers_known_values():
+    """Struck stones of several ages and speeds finished on a factor of 2.5 fading over 1 s: the
+    fading fit finds both. Each row starts at its own age since the hit."""
+    r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ carry, fitStruckFade }} from {FIT_DIRECT!r};
+        const truth = {{ ...SEED.ice, struck: 2.5, struckTau: 1 }}, rows = [];
+        for (let i = 0; i < 60; i++) {{
+          const ang = -Math.PI / 2 + (i % 9 - 4) * 0.12, v = 0.3 + 0.06 * (i % 15);
+          const start = {{ x: (i % 5 - 2) * 0.2, y: 0.4, vx: v * Math.cos(ang), vy: v * Math.sin(ang), w: 1,
+                          struck: true, struckAge: 0.1 + 0.05 * (i % 8) }};
+          const end = carry(start, Infinity, truth);
+          rows.push({{ sid: "g" + (i % 7), start, real: {{ x: end.x, y: end.y }} }});
+        }}
+        out(fitStruckFade(rows, SEED.ice, [1.8, 2.5]));""", timeout=600)
+    assert r["struck"] == pytest.approx(2.5, abs=0.1)
+    assert r["struckTau"] == pytest.approx(1, abs=0.15)
+
+
+@needs_node
 def test_direct_contact_fit_recovers_known_values():
     """Direct rows made by collide with known values, each stone then carried on its own ice
     (the struck stone on the struck law) to its window's mean time: the fit finds the values."""

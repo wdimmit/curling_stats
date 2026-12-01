@@ -4,6 +4,7 @@ restitution that falls with the cut, Coulomb-capped friction with the gear
 effect). Sheet frame: x right, y up-sheet; w > 0 turns x toward y."""
 
 import json
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -52,8 +53,8 @@ def test_live_params_have_the_right_shape():
         assert set(p["check"]["inPlay"]) == {"median_m", "p90_m", "n"}
         assert set(p["check"]["leftPlay"]) == {"agree", "really", "sim"}
     assert set(p["stone"]) == {"R"} and num(p["stone"], ["R"])
-    # fit_direct writes ice.struck, the struck stones' factor on the along-path law
-    assert set(p["ice"]) == {"c0", "c1", "v1", "k1", "v2", "wSat", "spinDecay", "struck"} and num(p["ice"], p["ice"])
+    # fit_direct writes ice.struck and ice.struckTau, the struck stones' factor and its fade (0: none)
+    assert set(p["ice"]) == {"c0", "c1", "v1", "k1", "v2", "wSat", "spinDecay", "struck", "struckTau"} and num(p["ice"], p["ice"])
     assert set(p["contact"]) == {"eFull", "eThin", "kappa", "mu"} and num(p["contact"], p["contact"])
     t = p["throw"]
     assert set(t) == {"spinFactor", "weight", "heading"} and isinstance(t["spinFactor"], (int, float))
@@ -233,6 +234,29 @@ def test_struck_stone_slows_by_the_struck_factor():
            noFactor: run(true, SEED.ice)});""")
     assert out["unmarked"] == out["plain"] and out["noFactor"] == out["plain"]
     assert out["marked"] == pytest.approx(out["plain"] / 2, rel=0.02)
+
+
+def test_struck_factor_fades_with_struck_tau():
+    """With ice.struckTau the factor starts at ice.struck and fades to 1 with the stone's age since
+    its hit; a struck stone then stops between the plain distance and the constant factor's. The
+    age is counted while it slides."""
+    out = run_js(ICE, """
+      const fade = {...SEED.ice, struck: 2.5, struckTau: 1};
+      const run = ice => {
+        const s = {x: 0, y: 0, vx: 0, vy: -0.8, w: 0, struck: true, struckAge: 0};
+        let t = 0;
+        while (s.vx || s.vy) { iceStep(s, 0.002, ice); t += 0.002; }
+        return {d: -s.y, age: s.struckAge, t};
+      };
+      out({k0: struckFactor(0, fade), k1: struckFactor(1, fade), late: struckFactor(30, fade),
+           flat: struckFactor(5, {...SEED.ice, struck: 2.5}), none: struckFactor(0, SEED.ice),
+           plain: run(SEED.ice), faded: run(fade), constant: run({...SEED.ice, struck: 2.5})});""")
+    assert out["k0"] == pytest.approx(2.5)
+    assert out["k1"] == pytest.approx(1 + 1.5 * math.exp(-1))
+    assert out["late"] == pytest.approx(1, abs=1e-9)
+    assert out["flat"] == 2.5 and out["none"] == 1
+    assert out["constant"]["d"] < out["faded"]["d"] < out["plain"]["d"]
+    assert out["faded"]["age"] == pytest.approx(out["faded"]["t"], abs=0.003)
 
 
 def test_curl_is_a_quarter_turn_from_the_heading_for_any_heading():

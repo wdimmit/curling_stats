@@ -4,7 +4,7 @@
 // (through writeParams) and a report beside the data.
 //
 //   node scripts/hitsim/fit_direct.mjs <dir> --direct FILE [FILE ...] [--to 2026-11-20] [--reps 50]
-//        [--seed 1] [--report PATH] [--no-write]
+//        [--seed 1] [--fade] [--report PATH] [--no-write]
 //
 // <dir> holds hits.jsonl; the report goes to <dir>/direct-fit.md. Rows dated after --to are left
 // out, so check.mjs's hold-out stays unseen. A hit in several --direct files counts once (the
@@ -17,6 +17,8 @@
 //    took out of play is scored by its distance from leaving, as replay.mjs scores finishes).
 //    Rows: the struck stone moving at STRUCK_MIN_V or more, and no other stone of the set-up within
 //    CLEAR_M of its straight line to its real finish or to where the unscaled ice leaves it.
+//    With --fade the factor fades instead (ice.struck at the hit, to 1 over ice.struckTau seconds;
+//    each row starts at the age it has slid since the hit); without, ice.struckTau is written 0.
 // 2. The contact (eFull, eThin, kappa, mu): collide on each row's measured state at the touch (as
 //    direct_compare.compareRow sets it up), then the shooter on the fitted ice and the struck stone
 //    on the struck ice for their windows' mean times; scored by the two velocity differences over
@@ -80,8 +82,10 @@ export function struckRows(direct, hits, P) {
     const st = touchState(d, hit, P);
     const b = { ...st.b };
     collide({ ...st.a }, b, P);
-    const start = { x: first.at.x + v.vx * v.t, y: first.at.y + v.vy * v.t, vx: v.vx, vy: v.vy, w: b.w, struck: true };
-    const loose = carry(start, Infinity, { ...P.ice, struck: 1 });
+    // it has slid the window's mean time since the hit: its age, for a fading factor
+    const start = { x: first.at.x + v.vx * v.t, y: first.at.y + v.vy * v.t, vx: v.vx, vy: v.vy, w: b.w,
+                    struck: true, struckAge: v.t };
+    const loose = carry(start, Infinity, { ...P.ice, struck: 1, struckTau: 0 });
     const others = hit.before.filter(s => s.id !== d.touch.id);
     const near = (p, q) => others.some(o => segDist(o, p, q) < CLEAR_M);
     if ((fin.to && near(start, fin.to)) || near(start, loose)) continue;
@@ -104,11 +108,25 @@ export function restErr(real, sim) {
   return Math.hypot(sim.x - real.x, sim.y - real.y);
 }
 
-export function struckLoss(rows, k, ice) {
-  const iceK = { ...ice, struck: k };
+// The struck rows' loss on `ice` (its struck and struckTau as they are).
+export function struckLossIce(rows, ice) {
   let s = 0;
-  for (const r of rows) s += huber(restErr(r.real, carry(r.start, Infinity, iceK)), DELTA);
+  for (const r of rows) s += huber(restErr(r.real, carry(r.start, Infinity, ice)), DELTA);
   return s;
+}
+
+// ... with one constant factor k.
+export function struckLoss(rows, k, ice) {
+  return struckLossIce(rows, { ...ice, struck: k, struckTau: 0 });
+}
+
+// The fading factor (--fade): {struck: the factor at the hit, struckTau: the seconds it fades
+// over}, by Nelder-Mead from x0, each held inside FADE_BOUNDS.
+export const FADE_BOUNDS = { struck: [1, 6], struckTau: [0.1, 10] };
+const fadeOf = x => ({ struck: clamp(x[0], FADE_BOUNDS.struck), struckTau: clamp(x[1], FADE_BOUNDS.struckTau) });
+export function fitStruckFade(rows, ice, x0 = [2.3, 1.5]) {
+  const best = nelderMead(x => struckLossIce(rows, { ...ice, ...fadeOf(x) }), x0, [0.3, 0.5], { maxIter: 200, tol: 1e-6 });
+  return fadeOf(best.x);
 }
 
 // Golden-section search for the factor on [lo, hi].
@@ -191,15 +209,15 @@ function bandTable(rows, Ps) {
   return lines.join("\n");
 }
 
-function struckSummary(rows, ice, k) {
-  const iceK = { ...ice, struck: k };
+function struckSummary(rows, iceK) {
   const runs = rows.map(r => ({ r, sim: carry(r.start, Infinity, iceK) }));
   const errs = runs.map(({ r, sim }) => restErr(r.real, sim));
   const fakeOut = runs.filter(({ r, sim }) => r.real && outOfPlay(sim)).length;
   const missedOut = runs.filter(({ r, sim }) => !r.real && !outOfPlay(sim)).length;
   const ratio = runs.filter(({ r, sim }) => r.real && !outOfPlay(sim)).map(({ r, sim }) =>
     Math.hypot(r.real.x - r.start.x, r.real.y - r.start.y) / Math.max(1e-6, Math.hypot(sim.x - r.start.x, sim.y - r.start.y)));
-  return `factor ${fmt(k)}: median miss ${fmt(median(errs))} m (90% ${fmt(quantile(errs, 0.9))} m); real/simulated distance median ${fmt(median(ratio))}; ` +
+  const what = iceK.struckTau ? `factor ${fmt(iceK.struck)} fading over ${fmt(iceK.struckTau)} s` : `factor ${fmt(iceK.struck)}`;
+  return `${what}: median miss ${fmt(median(errs))} m (90% ${fmt(quantile(errs, 0.9))} m); real/simulated distance median ${fmt(median(ratio))}; ` +
     `run out of play but really stayed: ${fakeOut}; really left play but the run keeps it: ${missedOut}`;
 }
 
@@ -213,9 +231,11 @@ function report(c) {
     `- Struck-stone rows (moving at ${STRUCK_MIN_V} m/s or more, nothing within ${CLEAR_M} m of the way): ${c.sRows.length}.`,
     `- Contact rows (both stones followed after the touch): ${c.cRows.length}.`, "",
     "## The struck stones' ice",
-    `- **ice.struck ${fmt(c.k)}** (game bootstrap ${c.reps} reps: ${fmt(c.kRange[0])} .. ${fmt(c.kRange[1])}): a stone a hit sets moving from rest slows along its path by this times the fitted law.`,
-    `- At 1: ${struckSummary(c.sRows, c.P0.ice, 1)}.`,
-    `- Fitted: ${struckSummary(c.sRows, c.P0.ice, c.k)}.`, "",
+    c.sIce.struckTau
+      ? `- **ice.struck ${fmt(c.sIce.struck)}, ice.struckTau ${fmt(c.sIce.struckTau)} s** (game bootstrap ${c.reps} reps: ${r(c.sRange, "struck")}; ${r(c.sRange, "struckTau")} s): a stone a hit sets moving from rest slows along its path by 1 + (struck - 1) exp(-age / struckTau) times the fitted law, age the seconds since the hit.`
+      : `- **ice.struck ${fmt(c.sIce.struck)}** (game bootstrap ${c.reps} reps: ${r(c.sRange, "struck")}): a stone a hit sets moving from rest slows along its path by this times the fitted law.`,
+    `- At 1: ${struckSummary(c.sRows, { ...c.P0.ice, struck: 1, struckTau: 0 })}.`,
+    `- Fitted: ${struckSummary(c.sRows, { ...c.P0.ice, ...c.sIce })}.`, "",
     "## The contact",
     `| | eFull | eThin | kappa | mu |`, `|---|---|---|---|---|`,
     `| before | ${KEYS.map(k => fmt(c.P0.contact[k])).join(" | ")} |`,
@@ -223,7 +243,7 @@ function report(c) {
     `| range | ${KEYS.map(k => r(c.cRange, k)).join(" | ")} |`, "",
     `Bounds as fit_contact.mjs: ${KEYS.map(k => `${k} ${BOUNDS[k][0]}..${BOUNDS[k][1]}`).join(", ")}. Loss: Huber (delta ${CONTACT_DELTA} of the incoming speed) on both stones' velocity differences at their windows' mean times; ${fmt(c.loss0)} before, ${fmt(c.loss1)} fitted.`, "",
     "Speed fractions just after contact (of the incoming speed at the touch), medians by cut, measured against the parameters before this fit and fitted (struck factor in both):", "",
-    bandTable(c.cRows, [["before", { ...c.P0, ice: { ...c.P0.ice, struck: c.k } }], ["fitted", c.P1]]), "",
+    bandTable(c.cRows, [["before", { ...c.P0, ice: { ...c.P0.ice, ...c.sIce } }], ["fitted", c.P1]]), "",
   ].join("\n");
 }
 
@@ -242,7 +262,7 @@ async function main(argv) {
   for (let i = di + 1; di >= 0 && i < argv.length && !argv[i].startsWith("--"); i++) files.push(argv[i]);
   if (!dir || !files.length) throw new Error("usage: fit_direct.mjs <dir> --direct FILE [FILE ...] [--to DATE] [--reps N] [--seed S] [--report PATH] [--no-write]");
   const to = opt("--to", "2026-11-20"), reps = Number(opt("--reps", 50)), seed = Number(opt("--seed", 1));
-  const write = !argv.includes("--no-write");
+  const write = !argv.includes("--no-write"), fade = argv.includes("--fade");
   const log = m => console.error(`[${new Date().toISOString().slice(11, 19)}] ${m}`);
 
   const hits = new Map(readJsonl(path.join(dir, "hits.jsonl")).filter(r => replayable(r) && r.contact_t != null).map(r => [key(r), r]));
@@ -265,10 +285,11 @@ async function main(argv) {
   const P0 = { ...PARAMS, throw: { ...PARAMS.throw, spinFactor: 1 } };
   const sRows = struckRows(direct, hits, P0);
   log(`${direct.length} hits; ${sRows.length} struck rows`);
-  const k = fitStruck(sRows, P0.ice);
-  const kBoot = bootstrapGames(sRows, rs => fitStruck(rs, P0.ice), reps, seed);
-  log(`struck factor ${k}`);
-  const Pk = { ...P0, ice: { ...P0.ice, struck: k } };
+  const fitS = fade ? (rs, x0) => fitStruckFade(rs, P0.ice, x0) : rs => ({ struck: fitStruck(rs, P0.ice), struckTau: 0 });
+  const sIce = fitS(sRows);
+  const sBoot = bootstrapGames(sRows, rs => fitS(rs, [sIce.struck, sIce.struckTau]), reps, seed);
+  log(`struck ice ${JSON.stringify(sIce)}`);
+  const Pk = { ...P0, ice: { ...P0.ice, ...sIce } };
   const cRows = contactRows(direct, hits);
   const contact = fitContact(cRows, Pk);
   log(`contact ${JSON.stringify(contact)}`);
@@ -276,8 +297,8 @@ async function main(argv) {
   const P1 = { ...Pk, contact };
   const c = {
     date: seattleToday(), files, to, read, measured, usable: direct.length, dupes,
-    games: new Set(direct.map(d => d.sid)).size, sRows, cRows, reps, P0, k,
-    kRange: [quantile(kBoot, 0.025), quantile(kBoot, 0.975)],
+    games: new Set(direct.map(d => d.sid)).size, sRows, cRows, reps, P0, sIce,
+    sRange: Object.fromEntries(["struck", "struckTau"].map(q => [q, [quantile(sBoot.map(b => b[q]), 0.025), quantile(sBoot.map(b => b[q]), 0.975)]])),
     contact, cRange: Object.fromEntries(KEYS.map(q => [q, [quantile(cBoot.map(b => b[q]), 0.025), quantile(cBoot.map(b => b[q]), 0.975)]])),
     loss0: contactLoss(cRows, { ...P0, ice: Pk.ice }), loss1: contactLoss(cRows, P1), P1,
   };
@@ -285,7 +306,7 @@ async function main(argv) {
   fs.writeFileSync(out, report(c));
   log(`wrote ${out}`);
   if (write) {
-    await writeParams({ version: c.date, fitted: true, ice: { struck: sig6(k) },
+    await writeParams({ version: c.date, fitted: true, ice: { struck: sig6(sIce.struck), struckTau: sig6(sIce.struckTau) },
                         contact: Object.fromEntries(KEYS.map(q => [q, sig6(contact[q])])),
                         throw: { spinFactor: 1 }, data: { games: c.games, hits: cRows.length }, check: null });
     log("wrote the parameters");

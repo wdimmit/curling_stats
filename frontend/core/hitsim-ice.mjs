@@ -30,13 +30,23 @@ export function spinAfter(w, dt, ice) {
   return w * Math.exp(-ice.spinDecay * dt);
 }
 
+// The along-path factor on a struck stone `age` seconds after its hit: ice.struck (1 without
+// one), or, with ice.struckTau, a factor that starts at ice.struck and fades to 1 over that
+// many seconds -- the tracks show struck stones braking hardest just after the hit.
+export function struckFactor(age, ice) {
+  const k0 = ice.struck ?? 1;
+  if (!ice.struckTau) return k0;
+  return 1 + (k0 - 1) * Math.exp(-age / ice.struckTau);
+}
+
 // Advance a moving stone {x, y, vx, vy, w} by dt: velocity from the laws
 // above, position by the mean of the old and new velocity, spin by its decay.
 // Other fields on the stone are left alone. Under V_STOP it stops dead.
 //
 // A stone marked `struck` (set moving from rest by a hit, see simulate) slows along its path by
-// ice.struck times the law: the laws are fitted on thrown stones, which are swept, and a
-// struck stone measured from just after its hit to rest stops far sooner. No factor is 1.
+// struckFactor times the law: the laws are fitted on thrown stones, which are swept, and a
+// struck stone measured from just after its hit to rest stops far sooner. Its `struckAge`
+// (seconds sliding since the hit) is counted here.
 export function iceStep(s, dt, ice) {
   const v = Math.hypot(s.vx, s.vy);
   if (v < V_STOP) {
@@ -47,7 +57,11 @@ export function iceStep(s, dt, ice) {
   // Unit vector a quarter turn from u toward the curl of w > 0 (for u = -y that is +x);
   // the sign of w lives in sideAccel, which is signed.
   const nx = -uy, ny = ux;
-  const k = s.struck ? (ice.struck ?? 1) : 1;
+  let k = 1;
+  if (s.struck) {
+    k = struckFactor(s.struckAge ?? 0, ice);
+    s.struckAge = (s.struckAge ?? 0) + dt;
+  }
   const vAlong = v - k * alongDecel(v, ice) * dt;
   const vSide = sideAccel(v, s.w, ice) * dt;
   const vx = vAlong * ux + vSide * nx;

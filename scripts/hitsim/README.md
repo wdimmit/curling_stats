@@ -18,7 +18,7 @@ node scripts/hitsim/fit_ice.mjs $D --from 2026-10-24 --to 2026-11-20            
 #    (for every video id of $D/tl/*.json under gs://<bucket>/detcache/)
 #    gcloud storage cp -n "gs://<bucket>/detcache/<video>/*.npz" $D/detcache-gcs/<video>/
 python scripts/hitsim/direct_gcs.py --hits $D/hits.jsonl --tl $D/tl --caches $D/detcache-gcs --out $D/direct-gcs.jsonl
-node scripts/hitsim/fit_direct.mjs $D --direct $D/direct-gcs.jsonl --to 2026-11-20  # 5. struck ice + contact
+node scripts/hitsim/fit_direct.mjs $D --direct $D/direct-gcs.jsonl --to 2026-11-20 --fade   # 5. struck ice + contact
 node scripts/hitsim/check.mjs $D --from 2026-11-21                                   # 6. check on unseen hits
 (cd frontend && npm run build)                                                      # 7. rebuild the site
 git add frontend/core/hitsim-params.mjs src/curling_score/service/static/site.js frontend/.buildstamp.json
@@ -34,13 +34,16 @@ Step 8 is the commit: the params file, `site.js` and `.buildstamp.json` together
 - **Who writes the counts.** fit_ice writes `data.from`, `to`, `games`, `rocks` and `weightRows`
   (`--maps-only`: `weightRows` alone). fit_direct then writes `data.games` and `hits`, the games and
   measured hits the contact was fitted on. So fit_direct goes after a full fit_ice.
-- **Struck stones (`ice.struck`).** A stone a hit sets moving from rest slows along its path by
-  `ice.struck` times the ice law (`iceStep`; `simulate` marks it). The law is fitted on thrown
-  stones, which are swept; a struck stone run on it from its measured state just after the hit
-  travels about 1.6 times as far as it really does. fit_direct fits the factor on where struck
-  stones came to rest, then the contact on the measured velocities with that factor in place.
-  Over the first second after a hit the tracks show more still (about 2.3 times): a factor that
-  fades over ~1.5 s fits the finishes about 2% better than one constant factor, which was kept.
+- **Struck stones (`ice.struck`, `ice.struckTau`).** A stone a hit sets moving from rest slows
+  along its path by a factor on the ice law (`iceStep`; `simulate` marks it and counts its age
+  since the hit). The law is fitted on thrown stones, which are swept; a struck stone run on it
+  from its measured state just after the hit travels about 1.6 times as far as it really does,
+  and the tracks show it braking hardest over its first second (about 2.4 times the law). With
+  `--fade` the factor starts at `ice.struck` and fades to 1 over `ice.struckTau` seconds; without,
+  it is `ice.struck` throughout and `struckTau` is 0. fit_direct fits it on where struck stones
+  came to rest, then the contact on the measured velocities with it in place. On the hold-out
+  (12-01) the fading factor beat the constant one on every kind of hit's median and on the
+  headline, at 2-5 cm on the worst tenth of thin and multi-stone hits, so the rerun uses `--fade`.
 - **The finishes-only contact fit.** `fit_contact.mjs` fits the contact on where stones finished
   instead of on measured velocities. It is no longer a step: run after fit_direct, it would replace
   the contact fit_direct wrote.

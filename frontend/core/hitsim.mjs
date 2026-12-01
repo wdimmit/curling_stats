@@ -96,8 +96,8 @@ export function simulate(stones, P, opts = {}) {
           // A stone the hit sets moving from rest slides on the struck law from now on
           // (iceStep); the stone that was moving keeps its own.
           if (r) {
-            if (restA) a.struck = true;
-            if (restB) b.struck = true;
+            if (restA) { a.struck = true; a.struckAge = 0; }
+            if (restB) { b.struck = true; b.struckAge = 0; }
           }
           if (tau > 0) {
             a.x += a.vx * tau; a.y += a.vy * tau;
