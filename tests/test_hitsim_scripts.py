@@ -7,12 +7,16 @@ schema-10 doubles game (tests/fixtures/hitsim) and on a schema-8 one
 (tests/fixtures/ice) whose every rock must skip as old-schema.
 
 Task 6: lib.mjs (readJsonl, nelderMead, huber, bootstrapGames), write_params.mjs and
-fit_ice.mjs, driven through node on synthetic data."""
+fit_ice.mjs, driven through node on synthetic data.
+
+Task 10: direct_track.py on synthetic detection-cache files (numpy only, written by the
+cache's own save), and direct_compare.mjs's pure comparison against collide."""
 
 import copy
 import gzip
 import importlib.util
 import json
+import math
 import shutil
 import subprocess
 from functools import lru_cache
@@ -775,3 +779,117 @@ def test_bucket_rules():
     assert "full" in r["takeout"] and "thin" not in r["takeout"] and "thin" in r["moved"]
     assert r["noContact"] == ["single takeout", "no shooter contact"]     # neither thin nor full
     assert "touching" in r["order"]
+
+
+# ---- Task 10: direct_track.py, direct_compare.mjs ------------------------------------------
+
+def _load_direct_track():
+    spec = importlib.util.spec_from_file_location("hitsim_direct_track", SCRIPTS / "direct_track.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _cache_file(tmp_path, monkeypatch, name, frames):
+    """`frames` ([(t, [(color, x, y), ...])]) written by the detection cache's own save."""
+    from curling_score.detect import cache
+    from curling_score.detect.rocks import Detection, Seen
+    monkeypatch.setattr(cache, "cache_dir", lambda: tmp_path)
+    cache.save(name, [(t, Seen([Detection(c, x, y, 0.0, 0.0, 400.0, 0.9) for c, x, y in dets]))
+                      for t, dets in frames])
+    return tmp_path / f"{name}.npz"
+
+
+def test_match_by_track(tmp_path, monkeypatch):
+    """A file matches when 80% of the track's samples have a same-colour detection within
+    0.02 m at the nearest frame; the track's video times go back to the camera's by the clock."""
+    dt = _load_direct_track()
+    clock = {"kind": "cameras", "offset_s": 66.3858, "steps": [[0.0, 66.3858]]}
+    cam = [133.62 + 0.1 * k for k in range(200)]                        # 10 fps camera frames
+    path = {k: (0.3 + 0.002 * k, 9.0 - 0.1 * k) for k in range(50, 90)}  # a red stone in frames 50..89
+    track = [[round(cam[k] + 66.3858, 2), round(x, 3), round(y, 3)] for k, (x, y) in path.items()]
+    still = [("yellow", -0.5, 0.2), ("red", 1.0, -1.0)]
+
+    def frames(shift, color="red", upto=90):
+        return [(t, still + ([(color, path[k][0] + (shift if k < upto else 0.5), path[k][1])] if k in path else []))
+                for k, t in enumerate(cam)]
+
+    near = _cache_file(tmp_path, monkeypatch, "near", frames(0.01))
+    far = _cache_file(tmp_path, monkeypatch, "far", frames(0.5))
+    yellow = _cache_file(tmp_path, monkeypatch, "yellow", frames(0.0, color="yellow"))
+    part = _cache_file(tmp_path, monkeypatch, "part", frames(0.0, upto=78))      # its last 30% 0.5 m off
+    on_camera = dt.camera_track(track, clock)
+    assert on_camera[0][0] == pytest.approx(cam[50], abs=0.006)
+    assert dt.camera_track(track, None) == [tuple(p) for p in track]
+    files = {p: dt.load_frames(p) for p in (near, far, yellow, part)}
+    assert dt.match_fraction(files[near], on_camera, "red") == 1.0
+    assert dt.match_fraction(files[far], on_camera, "red") == 0.0
+    assert dt.match_fraction(files[yellow], on_camera, "red") == 0.0
+    assert dt.match_fraction(files[part], on_camera, "red") == pytest.approx(0.7)
+    assert dt.best_file(files, on_camera, "red") == (near, 1.0)
+    assert dt.best_file({p: files[p] for p in (far, yellow, part)}, on_camera, "red")[0] is None
+
+
+def test_velocity_after_contact(tmp_path, monkeypatch):
+    """Straight-line detections at 10 fps with 1 cm noise: a red shooter at 1.5 m/s onto a yellow
+    stone at the tee, which leaves at 1.2 m/s while the shooter carries on at 0.15 m/s. Another red
+    stone sits 1 m from the contact."""
+    import numpy as np
+    dt = _load_direct_track()
+    rng = np.random.default_rng(7)
+    noise = lambda: 0.01 * rng.standard_normal()
+    R2 = 2 * 0.142
+    t_touch = 300.03
+    shooter = lambda t: (0.0, R2 + 1.5 * (t_touch - t)) if t < t_touch else (0.0, R2 - 0.15 * (t - t_touch))
+    struck = lambda t: (0.0, 0.0) if t < t_touch else (0.0, -1.2 * (t - t_touch))
+    frames, track = [], []
+    for t in (298.0 + 0.1 * k for k in range(40)):
+        s = ("red", *(v + noise() for v in shooter(t)))
+        frames.append((t, [s, ("yellow", *(v + noise() for v in struck(t))), ("red", -0.8 + noise(), -0.3 + noise())]))
+        track.append((round(t, 2), round(s[1], 3), round(s[2], 3)))
+    contact_t = next(t for t, x, y in track if math.hypot(x, y) <= R2 + 0.10)
+    hit = {"color": "red", "before": [{"id": 0, "color": "yellow", "x": 0.0, "y": 0.0},
+                                      {"id": 1, "color": "red", "x": -0.8, "y": -0.3}],
+           "finish": {"shooter": {"x": 0.0, "y": 0.1}, "struck": [{"id": 0, "to": None}]}}
+    f = _cache_file(tmp_path, monkeypatch, "contact", frames)
+    m = dt.measure(dt.load_frames(f), hit, track, contact_t)
+    assert "skip" not in m, m
+    (s,) = m["struck"]
+    assert s["id"] == 0 and math.hypot(s["v_after"]["vx"], s["v_after"]["vy"]) == pytest.approx(1.2, abs=0.05)
+    assert s["v_after"]["vy"] < 0 and s["at"]["y"] == pytest.approx(0.0, abs=0.03)
+    assert m["shooter_v_before"]["vy"] == pytest.approx(-1.5, abs=0.05)
+    assert m["shooter_v_after"]["vy"] == pytest.approx(-0.15, abs=0.05)
+    assert m["touch"]["id"] == 0 and contact_t + m["touch"]["dt"] == pytest.approx(t_touch, abs=0.03)
+
+
+DIRECT_COMPARE = (SCRIPTS / "direct_compare.mjs").as_uri()
+CONTACT = (ROOT / "frontend" / "core" / "hitsim-contact.mjs").as_uri()
+THROW = (ROOT / "frontend" / "core" / "hitsim-throw.mjs").as_uri()
+
+
+@needs_node
+def test_direct_compare_head_on_matches_collide():
+    """A head-on in-turn contact measured exactly as collide makes it: the comparison's prediction is
+    collide's (leftover about (1 - e) / 2, the struck stone dragged to the spin's side) and agrees with
+    the measurement; carried 0.35 s on the ice, the shooter has slowed."""
+    r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ collide }} from {CONTACT!r};
+        import {{ spinAt }} from {THROW!r};
+        import {{ compareRow }} from {DIRECT_COMPARE!r};
+        const P = {{ ...SEED, contact: {{ eFull: 0.852, eThin: 0.85, kappa: 0.7, mu: 1 }} }};
+        const hit = {{ curl: "right", rpm: 10 }};
+        const a = {{ x: 0, y: 0.284, vx: 0, vy: -2, w: spinAt("in", 10, P) }}, b = {{ x: 0, y: 0, vx: 0, vy: 0, w: 0 }};
+        collide(a, b, P);
+        const d = t => ({{ sid: "g", touch: {{ id: 0, dt: 0.05, x: 0, y: 0.284 }}, shooter_at: {{ x: 0, y: 0.384 }},
+          shooter_v_before: {{ vx: 0, vy: -2, t: -0.27, n: 5 }}, shooter_v_after: {{ vx: a.vx, vy: a.vy, t, n: 5 }},
+          struck: [{{ id: 0, at: {{ x: 0, y: 0 }}, v_after: {{ vx: b.vx, vy: b.vy, t: 0, n: 5 }} }}] }});
+        out({{ now: compareRow(d(0), hit, P), later: compareRow(d(0.35), hit, P), collide: Math.hypot(a.vx, a.vy) / 2 }});""")
+    now = r["now"]
+    assert now["cut"] == pytest.approx(0, abs=1e-6)
+    assert now["predicted"]["leftover"] == pytest.approx(r["collide"], rel=1e-9)
+    assert now["predicted"]["leftover"] == pytest.approx((1 - 0.852) / 2, abs=0.005)
+    assert now["predicted"]["struck"] == pytest.approx((1 + 0.852) / 2, abs=0.005)
+    for k in ("leftover", "struck", "drag", "split"):
+        assert now["measured"][k] == pytest.approx(now["predicted"][k], rel=1e-9)
+    assert now["predicted"]["drag"] > 0
+    assert r["later"]["predicted"]["leftover"] < now["predicted"]["leftover"] - 0.01
