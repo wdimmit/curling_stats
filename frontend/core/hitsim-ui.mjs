@@ -15,10 +15,10 @@ export const CHECKED_Y = SPEED_Y;
 export const GUARD_NOTE = "Hits this far up the house aren't checked against real ones yet.";
 const NOT_CHECKED = "Not yet checked against real hits.";
 
-// Named weights beside the split slider. Approximate placeholders, for the user to refine.
+// Named weights beside the split slider, heaviest first: the user's hog-to-hog times (12/01).
 export const WEIGHT_MARKS = [
-  { name: "Peel", split: 8.5 }, { name: "Normal", split: 10.0 },
-  { name: "Control", split: 11.5 }, { name: "Tap", split: 13.5 },
+  { name: "Peel", split: 7.5 }, { name: "Firm", split: 8.5 }, { name: "Normal", split: 9.5 },
+  { name: "Control", split: 10.5 }, { name: "Board", split: 11.5 }, { name: "Hack", split: 12.5 },
 ];
 
 // Where a stone may be put: the viewer's LIMIT, but out to a stone's width short of the

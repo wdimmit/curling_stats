@@ -20,7 +20,9 @@ import { PARAMS } from "../core/hitsim.mjs";
 import { planThrow, throwAndRun } from "../core/hitsim-throw.mjs";
 import { GUARD_NOTE, WEIGHT_MARKS, accuracyNote, editHouse, needsNote } from "../core/hitsim-ui.mjs";
 
-const SPLIT = { min: 8, max: 15 };
+// From a little heavier than Peel (the fits saw hits down to about 7 s) to past Hack.
+const SPLIT = { min: 7, max: 15 };
+const NORMAL = WEIGHT_MARKS.find(m => m.name === "Normal").split;
 const FULL = Math.PI / 2;           // the up-sheet side of the target: a full hit
 
 const row = { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" };
@@ -46,7 +48,8 @@ function Toggle({ options, value, onChange }) {
   );
 }
 
-/* The split slider, the named weights under it where they fall on the scale. */
+/* The split slider, the named weights under it where they fall on the scale. They are a
+ * second apart, so alternate ones drop to a second row to stay clear of each other. */
 function Weight({ split, onChange }) {
   const at = s => `${((s - SPLIT.min) / (SPLIT.max - SPLIT.min)) * 100}%`;
   return (
@@ -54,11 +57,11 @@ function Weight({ split, onChange }) {
       <label htmlFor="hs-split">Weight: {split.toFixed(1)} s hog to hog</label>
       <input id="hs-split" type="range" min={SPLIT.min} max={SPLIT.max} step={0.1} value={split}
              onChange={e => onChange(+e.target.value)} style={{ padding: 0 }} />
-      <div style={{ position: "relative", height: 30, margin: "0 8px" }}>
-        {WEIGHT_MARKS.map(m => (
+      <div style={{ position: "relative", height: 58, margin: "0 8px" }}>
+        {WEIGHT_MARKS.map((m, i) => (
           <button key={m.name} type="button" onClick={() => onChange(m.split)}
-                  style={{ position: "absolute", left: at(m.split), transform: "translateX(-50%)",
-                           padding: "2px 6px", fontSize: 12 }}>
+                  style={{ position: "absolute", left: at(m.split), top: i % 2 ? 29 : 0,
+                           transform: "translateX(-50%)", padding: "2px 6px", fontSize: 12 }}>
             {m.name}
           </button>
         ))}
@@ -93,7 +96,7 @@ function Simulator() {
   const [color, setColor] = useState("red");
   const [targetId, setTargetId] = useState(null);
   const [impactAngle, setImpactAngle] = useState(FULL);
-  const [split, setSplit] = useState(10);
+  const [split, setSplit] = useState(NORMAL);
   const [turn, setTurn] = useState("in");
   const [rpm, setRpm] = useState(10);
   const [run, setRun] = useState(null);          // {plan, result, before} after a throw

@@ -595,8 +595,9 @@ def test_ui_constants():
     out = run_js(UI, "out({CHECKED_Y, GUARD_NOTE, WEIGHT_MARKS})")
     assert out["CHECKED_Y"] == 1.0                    # Ruling R22: the check covers contacts below 1 m
     assert out["GUARD_NOTE"] == "Hits this far up the house aren't checked against real ones yet."
-    assert out["WEIGHT_MARKS"] == [{"name": "Peel", "split": 8.5}, {"name": "Normal", "split": 10.0},
-                                   {"name": "Control", "split": 11.5}, {"name": "Tap", "split": 13.5}]
+    assert out["WEIGHT_MARKS"] == [{"name": "Peel", "split": 7.5}, {"name": "Firm", "split": 8.5},
+                                   {"name": "Normal", "split": 9.5}, {"name": "Control", "split": 10.5},
+                                   {"name": "Board", "split": 11.5}, {"name": "Hack", "split": 12.5}]
 
 
 def test_edit_house_refuses_overlap():
