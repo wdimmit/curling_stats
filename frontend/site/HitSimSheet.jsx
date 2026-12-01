@@ -42,9 +42,11 @@ function nearest(stones, p, within) {
 }
 
 /* The frame of `result` to draw: played from the first in real time each time `playId`
- * changes, then held on the last. */
-function useFrame(result, playId) {
+ * changes, then held on the last; `onEnd(playId)` once the last is reached. */
+function useFrame(result, playId, onEnd) {
   const [at, setAt] = useState({ key: null, i: 0 });
+  const ended = useRef(onEnd);
+  ended.current = onEnd;
   useEffect(() => {
     if (!result) return undefined;
     const { frames } = result;
@@ -55,6 +57,7 @@ function useFrame(result, playId) {
       while (k + 1 < frames.length && frames[k + 1].t <= t) k++;
       setAt(prev => (prev.key === playId && prev.i === k ? prev : { key: playId, i: k }));
       if (k + 1 < frames.length) raf = requestAnimationFrame(step);
+      else ended.current?.(playId);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
@@ -177,15 +180,16 @@ function Ghosts({ ghosts }) {
 }
 
 /* `stones` is the set-up and `plan` the planner's for it (planThrow's for a hit, planDraw's for a
- * draw; or null). With `result`, the throw is played (again whenever `playId` changes) and the
- * set-up is not editable. In draw mode `onDrawTarget({x, y})` is where the ice was touched. */
+ * draw; or null). With `result`, the throw is played (again whenever `playId` changes, then
+ * `onPlayed(playId)` at its end) and the set-up is not editable. In draw mode
+ * `onDrawTarget({x, y})` is where the ice was touched. */
 export function HitSimSheet({ stones, mode = "hit", targetId, impactAngle, plan, result, playId, color,
-                              ghosts = [], onEdit, onTarget, onImpact, onDrawTarget }) {
+                              ghosts = [], onEdit, onTarget, onImpact, onDrawTarget, onPlayed }) {
   const svgRef = useRef(null);
   const gesture = useRef(null);
   const aim = useRef({ raf: 0, p: null });      // a draw target dragged: one update per frame
   const [drag, setDrag] = useState(null);       // {id, x, y} while a stone is dragged
-  const frame = useFrame(result, playId);
+  const frame = useFrame(result, playId, onPlayed);
   const draw = mode === "draw";
   const target = draw ? null : stones.find(s => s.id === targetId) ?? null;
   const drawAt = draw && plan && !plan.invalid ? plan.target : null;

@@ -113,6 +113,9 @@ function Prompt({ stones, target, plan }) {
     return "The thrown stone can't reach that side of the target. Tap a point facing the hog line.";
   }
   if (plan.invalid === "too-light") return "Too light: at this weight it stops before it gets there.";
+  if (plan.invalid === "off-sheet") {
+    return "To hit it there it would have to start off the sheet. Try the other turn, or tap a point facing the hog line more squarely.";
+  }
   const rock = `How much rock: ${Math.round(plan.rockCovered * 100)}%.`;
   if (plan.blockedBy !== null) {
     return `${rock} Another stone is in the way (ringed): thrown, it hits that stone first.`;
@@ -176,6 +179,10 @@ function Simulator({ opened }) {
   useEffect(() => {
     if (playId > 0) sheetRef.current?.scrollIntoView({ block: "nearest" });
   }, [playId]);
+  // The last playId whose replay reached its end: the outcome is said only then, not while the
+  // rock is still coming in from the hog line.
+  const [playedId, setPlayedId] = useState(0);
+  const played = !!run && playedId === playId;
 
   const draw = mode === "draw";
   const target = draw ? null : stones.find(s => s.id === targetId) ?? null;
@@ -185,8 +192,9 @@ function Simulator({ opened }) {
   }, [draw, target, color, lineX, targetId, impactAngle, split, turn, rpm, stones]);
   const accuracy = accuracyNote(PARAMS);
   const shown = run ? run.plan : plan;
-  // The guard note is about hits: the accuracy note already says how close draws come.
-  const note = run ? run.mode === "hit" && needsNote(run.plan, run.result, run.before)
+  // The guard note is about hits: the accuracy note already says how close draws come. After a
+  // throw it waits, with the outcome, for the replay to end.
+  const note = run ? played && run.mode === "hit" && needsNote(run.plan, run.result, run.before)
     : !draw && needsNote(plan, null, stones);
 
   const edit = action => {
@@ -244,7 +252,7 @@ function Simulator({ opened }) {
           {/* Tall enough for the longest prompt and the guard note (4 lines on a phone, 3 beside
               the controls), so the sheet doesn't jump when the note comes and goes. */}
           <p style={{ margin: "10px 0", minHeight: phone ? "6em" : "4.5em" }}>
-            {run ? (run.result.removed.length
+            {run ? (!played ? null : run.result.removed.length
               ? `Left play: ${run.result.removed.map(nameOf).join(", ")}.` : "Nothing left play.")
               : draw ? <DrawPrompt plan={plan} /> : <Prompt stones={stones} target={target} plan={plan} />}
             {note ? <> <span role="note" style={{ color: "var(--warn)", fontWeight: 600 }}>{GUARD_NOTE}</span></>
@@ -254,7 +262,8 @@ function Simulator({ opened }) {
             <HitSimSheet stones={run ? run.before : stones} mode={run ? run.mode : mode} targetId={targetId}
                          impactAngle={impactAngle} plan={shown} result={run ? run.result : null} playId={playId}
                          color={color} ghosts={game ? game.ghosts : []}
-                         onEdit={edit} onTarget={pick} onImpact={setImpactAngle} onDrawTarget={aim} />
+                         onEdit={edit} onTarget={pick} onImpact={setImpactAngle} onDrawTarget={aim}
+                         onPlayed={setPlayedId} />
           </div>
         </div>
         <div style={phone ? { marginTop: 8 } : { flex: "1 1 260px", minWidth: 220 }}>

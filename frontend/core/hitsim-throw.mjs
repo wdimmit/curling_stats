@@ -5,7 +5,7 @@
 // Sheet frame: metres, origin at the tee, +y up-sheet toward the thrower, +x the
 // thrower's right facing down-sheet. The shooter travels down-sheet (-y). Spin w > 0 is
 // clockwise seen from above (an in-turn for a right-hander), curling toward +x.
-import { simulate } from "./hitsim.mjs";
+import { outOfPlay, simulate } from "./hitsim.mjs";
 import { alongDecel, iceStep } from "./hitsim-ice.mjs";
 
 export const HOG_Y = 6.401;        // the near hog line
@@ -132,9 +132,11 @@ function firstBlocker(approach, stones, targetId, R) {
 }
 
 // input: {color, targetId, impactAngle, split, turn, rpm}; impactAngle is atan2 from the
-// target's centre to the contact point. Returns {invalid: "behind" | "too-light"} or
-// {shooter, cut, rockCovered, approach, start, blockedBy}. "too-light": the ice stops the
-// stone before the contact point (speedAt there is under TOO_LIGHT).
+// target's centre to the contact point. Returns {invalid: "behind" | "too-light" | "off-sheet"}
+// or {shooter, cut, rockCovered, approach, start, blockedBy}. "too-light": the ice stops the
+// stone before the contact point (speedAt there is under TOO_LIGHT). "off-sheet": the path from
+// the hog line into the contact crosses the side line (a target near the side, struck on the
+// side the curl comes from), so a throw would be out of play before it got there.
 export function planThrow(input, stones, P) {
   const R = P.stone.R;
   const target = stones.find(s => s.id === input.targetId);
@@ -150,6 +152,7 @@ export function planThrow(input, stones, P) {
   const cut = Math.atan2(ux * ny - uy * nx, dot);
   const shooter = { id: "shooter", color: input.color, x, y, vx: speed * ux, vy: speed * uy, w };
   const { approach, start } = backAlong(shooter, P);
+  if (approach.some(([ax, ay]) => outOfPlay({ x: ax, y: ay }))) return { invalid: "off-sheet" };
   return {
     shooter, cut, rockCovered: rockCovered(cut), approach, start,
     blockedBy: firstBlocker(approach, stones, input.targetId, R),

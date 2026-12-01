@@ -91,6 +91,10 @@ to set it:
   where it was aimed; a stone in the way is the "blocked" warning, and "Throw anyway" runs it from the
   hog line, as today. (Starting every hit at the hog line was considered and dropped: the approach is
   found by running the ice backwards, which does not retrace exactly, and a thin hit could miss.)
+  Superseded 12/01 (docs/superpowers/specs/2026-12-01-hits-from-the-hog-line-design.md): every hit
+  is now played from the hog line. Measured, the run lands within 5 mm of one from the contact and
+  no thin cut misses; a blocked line plays off the stone in the way; a hit whose path from the hog
+  line would cross the side line is "off-sheet".
 - **Draw** (new): a line and a weight, run in `simulate` from the hog line, so whatever it meets on
   the way, it meets. The line is the stone's x at the far hog line, `lineX`. The heading there comes
   from a new **hog-line heading map**, `throw.hogHeading` (below), the speed from the weight map

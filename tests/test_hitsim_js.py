@@ -677,6 +677,23 @@ def test_a_hit_from_the_hog_line_ends_as_one_from_the_contact():
     assert len(out) >= 12 and max(out) < 0.005
 
 
+def test_a_hit_that_would_start_off_the_sheet_is_invalid():
+    """Final review 12/01: the run starts at the hog line, and the engine takes a stone past the
+    side line out of play before it moves, so a hit whose approach crosses the side line is
+    'off-sheet' rather than a run where nothing happens. Heading forced to 20° toward the curl
+    side: from a target at x = -1.8 the approach runs back 6.4 m * tan 20° = 2.3 m further left."""
+    out = run_js(THROW, """
+      const P = {...SEED, throw: {...SEED.throw, heading: {h0: 20, h1: 0}}};
+      const inp = x => ({color:'r', targetId:'T', impactAngle: Math.PI/2, split: 10, turn:'in', rpm: 10});
+      const side = planThrow(inp(), [{id:'T', color:'y', x:-1.8, y:0}], P);
+      const ok = planThrow(inp(), [{id:'T', color:'y', x:1.0, y:0}], P);
+      const run = throwAndRun(inp(), [{id:'T', color:'y', x:-1.8, y:0}], P);
+      out({side, okInvalid: ok.invalid ?? null, okStartX: ok.start?.x, run});""")
+    assert out["side"] == {"invalid": "off-sheet"}
+    assert out["okInvalid"] is None and -2.233 < out["okStartX"] < 2.233
+    assert out["run"] == {"plan": {"invalid": "off-sheet"}, "result": None}
+
+
 def test_a_contact_above_the_hog_line_plays_from_the_contact():
     out = run_js(THROW, STRAIGHT + """
       const r = throwAndRun({color:'r', targetId:'T', impactAngle: Math.PI/2, split: 10, turn:'in', rpm: 0},
