@@ -519,3 +519,22 @@ def test_throw_and_run_anyway_starts_at_the_hog_line():
     assert out["ba"] == out["bb"] == "g"
     assert out["f0"] == pytest.approx(6.401, abs=1e-3) and out["a0"] == pytest.approx(0.284, abs=1e-3)
     assert out["bad"] == {"plan": {"invalid": "too-light"}, "result": None}
+
+
+def test_on_contact_hook_sees_both_stones_as_they_touch():
+    """opts.onContact({t, a, b}) is called for each collision that happened, with copies of both
+    stones' state at touching, before the impulse (the replay check reads the shooter's velocity)."""
+    out = run_js(ENGINE, """
+      const R = SEED.stone.R;
+      const stones = [{id:'A',color:'r',x:0.03,y:1.0,vy:-1.5}, {id:'B',color:'y',x:0,y:0}];
+      const seen = [];
+      const r = simulate(stones, SEED, {frameEvery: 1e9, onContact: c => seen.push(c)});
+      const plain = simulate(stones, SEED, {frameEvery: 1e9});
+      out({n: seen.length, nContacts: r.contacts.length, first: seen[0], same: JSON.stringify(r) === JSON.stringify(plain), R});""")
+    assert out["n"] == out["nContacts"] >= 1
+    a, b = out["first"]["a"], out["first"]["b"]
+    assert (a["id"], b["id"]) == ("A", "B")
+    assert -1.5 < a["vy"] < -1.0                                    # the ice has slowed it a little: still the approach speed
+    assert b["vx"] == 0 and b["vy"] == 0                           # the target is at rest before the impulse
+    assert ((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** 0.5 == pytest.approx(2 * out["R"], abs=1e-6)
+    assert out["same"]

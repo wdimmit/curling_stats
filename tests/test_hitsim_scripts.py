@@ -718,3 +718,60 @@ def test_contact_fit_recovers_known_values():
     assert r["contact"]["eFull"] == pytest.approx(0.85, abs=0.03)
     assert r["contact"]["mu"] == pytest.approx(0.2, abs=0.03)
     assert r["loss"] < 0.01
+
+
+# ---- Task 8: check.mjs -----------------------------------------------------------------
+
+CHECK = (SCRIPTS / "check.mjs").as_uri()
+
+
+@needs_node
+def test_summarise_medians():
+    """The pooled median and p90 of the finish distances: shooters 0.1..0.4 m off give 0.25 m."""
+    r = run_mjs(f"""import {{ summarise }} from {CHECK!r};
+        const dists = [0.1, 0.2, 0.3, 0.4];
+        const rows = dists.map(() => ({{ finish: {{ shooter: {{ x: 0, y: 0 }}, struck: [] }} }}));
+        const results = dists.map(d => ({{ final: [{{ id: "shooter", x: 0, y: d }}], removed: [] }}));
+        out(summarise(rows, results));""")
+    assert r["median_m"] == pytest.approx(0.25)
+    assert r["p90_m"] == pytest.approx(0.37)
+    assert r["n"] == 4
+
+
+@needs_node
+def test_summarise_pools_the_shooter_and_every_struck_stone():
+    r = run_mjs(f"""import {{ summarise }} from {CHECK!r};
+        const rows = [{{ finish: {{ shooter: {{ x: 0, y: 0 }}, struck: [{{ id: 0, to: {{ x: 1, y: 1 }} }}, {{ id: 1, to: null }}] }} }}];
+        // shooter 0.1 off; stone 0 0.3 off; stone 1 really left and the simulation took it out: 0
+        const results = [{{ final: [{{ id: "shooter", x: 0, y: 0.1 }}, {{ id: 0, x: 1, y: 1.3 }}],
+                           removed: [{{ id: 1, x: 3, y: 0, t: 1 }}] }}];
+        out(summarise(rows, results));""")
+    assert r["median_m"] == pytest.approx(0.1) and r["n"] == 1
+
+
+@needs_node
+def test_bucket_rules():
+    """The overlapping buckets: touching at the 0.304 m edge, a single takeout vs one moved and
+    stayed, two or more moved, thin vs full by rockCovered(cut), no shooter contact."""
+    r = run_mjs(f"""import {{ bucketsOf }} from {CHECK!r};
+        const st = (id, x, y) => ({{ id, color: "yellow", x, y }});
+        // the first-struck stone (id 0) is the one nearest the shooter's start; a neighbour sits `gap` m from it
+        const row = (gap, struck) => ({{ before: [st(0, 0, 0), st(1, gap, 0), st(2, 0, -2)],
+          start: {{ x: 0, y: 0.9, vx: 0, vy: -1 }}, finish: {{ shooter: {{ x: 0, y: 1 }}, struck }} }});
+        const left = [{{ id: 0, to: null }}], stayed = [{{ id: 0, to: {{ x: 0, y: -1 }} }}];
+        const two = [{{ id: 0, to: null }}, {{ id: 2, to: {{ x: 0, y: -3 }} }}];
+        const full = 0.1, thin = 1.2;                       // cut, rad: rockCovered 0.90 and 0.07
+        out({{
+          edge: bucketsOf(row(0.304, left), full), inside: bucketsOf(row(0.303, left), full), outside: bucketsOf(row(0.305, left), full),
+          takeout: bucketsOf(row(2, left), full), moved: bucketsOf(row(2, stayed), thin), two: bucketsOf(row(2, two), full),
+          noContact: bucketsOf(row(2, left), null),
+          // the struck stone nearest the shooter's start is the first struck, wherever it sits in the list
+          order: bucketsOf(row(0.2, [{{ id: 2, to: null }}, {{ id: 0, to: null }}]), full),
+        }});""")
+    assert "touching" in r["edge"] and "touching" in r["inside"] and "touching" not in r["outside"]
+    assert "single takeout" in r["takeout"] and "touching" not in r["takeout"]
+    assert "one moved, stayed" in r["moved"] and "single takeout" not in r["moved"]
+    assert "two or more moved" in r["two"] and "single takeout" not in r["two"] and "one moved, stayed" not in r["two"]
+    assert "full" in r["takeout"] and "thin" not in r["takeout"] and "thin" in r["moved"]
+    assert r["noContact"] == ["single takeout", "no shooter contact"]     # neither thin nor full
+    assert "touching" in r["order"]

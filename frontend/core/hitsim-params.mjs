@@ -15,5 +15,5 @@ export const PARAMS = {
   ice: { c0: 0.106697, c1: 0.00521024, v1: 0.05, k1: 0.00692338, v2: 0.15, wSat: 0.5, spinDecay: 0 },
   contact: { eFull: 0.852007, eThin: 0.849865, kappa: 0.7, mu: 1 },
   throw: { spinFactor: 1, weight: { c0: -1.85803, c1: 1.56734, c2: 0.0740122 }, heading: { h0: -10.8875, h1: 1.27084 } },
-  check: null,   // {median_m, p90_m, n, date, beatsBaselines}
+  check: { median_m: 0.0980424, p90_m: 0.685704, n: 468, date: "2026-12-01", beatsBaselines: true },   // {median_m, p90_m, n, date, beatsBaselines}
 };

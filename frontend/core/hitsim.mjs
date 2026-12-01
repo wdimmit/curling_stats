@@ -35,6 +35,9 @@ const MAX_PASSES = 20;
 //   contacts: [{t, a, b, Jn, Jt}] one per collide() call, in time order (a, b are ids)
 //   t:        the time the run ended
 //
+// opts.onContact({t, a, b}), if given, is called after each collision that happened with copies
+// of both stones ({id, color, x, y, vx, vy, w}) as they were at touching, before the impulse.
+//
 // Each step: iceStep every moving stone; remove out-of-play stones; resolve
 // contacts by up to 20 pairwise passes; push still-overlapping pairs apart.
 // Contacts are taken at exact touching: the overlap found at the end of a step is
@@ -43,7 +46,7 @@ const MAX_PASSES = 20;
 // velocities. Colliding at the overlap instead tilts the line of centres by
 // ~v*dt/2R (up to ~0.8 degrees), which is first order in dt.
 export function simulate(stones, P, opts = {}) {
-  const { dt = 0.002, frameEvery = 1 / 30, tMax = 40 } = opts;
+  const { dt = 0.002, frameEvery = 1 / 30, tMax = 40, onContact = null } = opts;
   const D = 2 * P.stone.R;
   let live = stones.map(s => ({
     id: s.id, color: s.color, x: s.x, y: s.y, vx: s.vx ?? 0, vy: s.vy ?? 0, w: s.w ?? 0,
@@ -84,6 +87,7 @@ export function simulate(stones, P, opts = {}) {
             a.x -= a.vx * tau; a.y -= a.vy * tau;
             b.x -= b.vx * tau; b.y -= b.vy * tau;
           }
+          const pre = onContact ? [{ ...a }, { ...b }] : null;
           const r = collide(a, b, P);
           if (tau > 0) {
             a.x += a.vx * tau; a.y += a.vy * tau;
@@ -91,6 +95,7 @@ export function simulate(stones, P, opts = {}) {
           }
           if (r) {
             contacts.push({ t, a: a.id, b: b.id, Jn: r.Jn, Jt: r.Jt });
+            if (onContact) onContact({ t, a: pre[0], b: pre[1] });
             hit = true;
           }
         }
