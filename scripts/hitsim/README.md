@@ -80,6 +80,45 @@ Step 9 is the commit: the params file, `site.js` and `.buildstamp.json` together
 - **Dry runs.** `--no-write` on steps 3, 4, 6 and 7 leaves the params file alone. `--report PATH`
   on steps 3, 4 and 6 writes the report somewhere else.
 
+## Try this shot
+
+On a game page, ⋯ -> "Try this shot" opens `/hits/try#shot=...` in a new tab: the house the thrower
+faced, the played rock queued (a hit on the stone it struck, or a draw on its line), and the stones
+as they really stopped shown faintly. Nothing is fetched: the game page puts everything in the
+address (design: `docs/superpowers/specs/2026-12-01-try-this-shot-design.md`).
+
+- **Where it lives.** `frontend/core/tryshot.mjs` builds and reads the hand-over (`shotToTry`,
+  `encodeTry`, `decodeTry`, `tryFromUrl`); it is pure and goes into the game viewer's bundle, so it
+  must not import `hitsim*.mjs`. The menu item is in `frontend/viewer/App.jsx`. The page reads it in
+  `frontend/site/HitSim.jsx` and `setupFromTry` (`hitsim-ui.mjs`) turns it into the page's set-up,
+  with the house put in through `editHouse`.
+- **The format.** `#shot=` and the base64url (no padding) of UTF-8 JSON, `{v: 1, from: {url, label},
+  house, shot, after, notes}`. `house` and `after` are rows `["r"|"y", x, y]` in the sheet frame
+  (metres, tee origin, +y up-sheet, +x the thrower's right): `house` is `stones_before`, `after` the
+  rock's result. `shot` is `{color, split, turn, rpm}` (null where not recorded: the page uses
+  Normal, in-turn, 10 rpm) plus `kind: "hit"` with `target` (an index into `house`) and `impact`, or
+  `kind: "draw"` with `lineX` (x at the far hog line, from the line's hog crossing) or else
+  `through` (the first track point at y <= 3 m). `notes` are what the sender couldn't say, shown as
+  they are. `decodeTry` takes only `v: 1` with a `house` array and a `shot` object. Unknown fields
+  are ignored, and anything it can't read (a bad or other-version payload, a bad row) opens the
+  page empty, as `/hits/try` does without a hash; a row of `house` it can't read, or a stone the page
+  won't set up, is left out with a note. Change the shape, and `v`, together.
+- **The back link.** `from.url` is where "Back to the game" goes. On `/c/` (the edit address) the
+  link would carry edit access to whoever it is sent, so `tryFromUrl` returns the chart's view-only
+  `share_url` path with the rock's hash (null if the chart has none); `/g/` and `/s/` go back to
+  themselves. Always a site path: the server's public base URL can differ from the origin the page
+  was served on. The page (`backLink`) keeps a back link only if it is a path starting with one `/`
+  or an http(s) address on its own origin, and drops anything else (another site, `//host`,
+  `javascript:`, control characters), since the hand-over is in a link anyone can be sent.
+- **Draws and the fits.** A draw starts at the far hog line (`hitsim-draw.mjs`) on a heading from
+  `throw.hogHeading`, not `throw.heading`: the hits' `heading` is the heading near contact, the
+  draws' is the long camera's at the hog line. fit_ice fits both (step 3, or `--maps-only`).
+- **The draws check.** check.mjs (step 7) writes `check.draws`, which the page quotes: held-out
+  untouched draws replayed the page's way, from the long camera's line at the hog line, with the
+  row's split, turn and rpm. On the 12-01 refit (draws dated 11-21 or later): 1771 scored of 1974
+  (196 with no hog crossing, 7 without split/curl/rpm), the plan's target 68 cm median and 170 cm
+  p90 from where the stone really stopped.
+
 ## The direct measurements
 
 `direct_track.py` measures each hit's velocities just after the touch from detection caches;
