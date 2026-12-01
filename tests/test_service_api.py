@@ -792,6 +792,10 @@ class TestCatalogueAndAdmin:
                       "Slowest teams per end", "Your shots, across games"):
             assert words in bundle, f"{words!r} is in no page"
 
+    def test_hits_try_serves_its_shell(self, world):
+        r = world["client"].get("/hits/try")
+        assert r.status_code == 200 and 'data-page="hitsim"' in r.text
+
     def test_the_signin_page_loads(self, world):
         """Where an emailed link lands. On its own, not in the loop above,
         whose bundle words stop at the first one missing."""

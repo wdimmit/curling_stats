@@ -1,0 +1,97 @@
+// The hit simulator page's pure logic: editing the set-up, when to say a throw isn't
+// checked against real hits, and how close the check says the simulation gets.
+//
+// Sheet frame as in hitsim.mjs: metres, origin at the tee, +y up-sheet toward the
+// thrower, +x the thrower's right facing down-sheet. Stones are {id, color, x, y}.
+import { LIMIT, R } from "./constants.mjs";
+import { onSheet } from "./house.mjs";
+import { TRUSTED_Y } from "./hitsim-throw.mjs";
+
+export { TRUSTED_Y };
+
+// Named weights beside the split slider. Approximate placeholders, for the user to refine.
+export const WEIGHT_MARKS = [
+  { name: "Peel", split: 8.5 }, { name: "Normal", split: 10.0 },
+  { name: "Control", split: 11.5 }, { name: "Tap", split: 13.5 },
+];
+
+// Where a stone may be put: the viewer's LIMIT, but out to a stone's width short of the
+// hog line (HOGGED_Y_M), so guards can be placed and hit.
+const PLACE = { ...LIMIT, yHi: 6.259 };
+const D = 2 * R.stone;
+const PASSES = 20;
+const MOVED_M = 0.01;
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// (x, y) clamped and nudged clear of every stone in `others`, each overlap pushed out to
+// touching along the line of centres; null if no clear spot turns up.
+function clearSpot(others, x, y) {
+  x = clamp(x, -PLACE.x, PLACE.x); y = clamp(y, PLACE.yLo, PLACE.yHi);
+  for (let pass = 0; pass < PASSES; pass++) {
+    let nudged = false;
+    for (const o of others) {
+      const dx = x - o.x, dy = y - o.y, d = Math.hypot(dx, dy);
+      if (d >= D - 1e-9) continue;
+      // Dropped dead on top: no line of centres, so out along the sheet's x axis.
+      const nx = d > 0 ? dx / d : 1, ny = d > 0 ? dy / d : 0;
+      x = clamp(o.x + nx * D, -PLACE.x, PLACE.x); y = clamp(o.y + ny * D, PLACE.yLo, PLACE.yHi);
+      nudged = true;
+    }
+    if (!nudged) return { x, y };
+  }
+  return null;
+}
+
+const nextId = stones =>
+  `s${1 + stones.reduce((m, s) => Math.max(m, +(/^s(\d+)$/.exec(s.id)?.[1] ?? 0)), 0)}`;
+
+// The set-up after one edit; `stones` is never mutated. action is one of
+// {add: true, color, x, y}, {move: true, id, x, y}, {remove: true, id} or {clear: true}.
+// A stone dropped off the sheet is removed (moved) or not added; one dropped over another
+// is nudged out to touching; if it can't be placed, nothing changes.
+export function editHouse(stones, action) {
+  if (action.clear) return [];
+  if (action.remove) return stones.filter(s => s.id !== action.id);
+  if (action.add) {
+    if (!onSheet(action)) return stones;
+    const p = clearSpot(stones, action.x, action.y);
+    return p ? [...stones, { id: nextId(stones), color: action.color, ...p }] : stones;
+  }
+  if (action.move) {
+    if (!onSheet(action)) return stones.filter(s => s.id !== action.id);
+    const p = clearSpot(stones.filter(s => s.id !== action.id), action.x, action.y);
+    return p ? stones.map(s => (s.id === action.id ? { ...s, ...p } : s)) : stones;
+  }
+  return stones;
+}
+
+// Whether a throw reaches past where hits have been checked against real ones: its
+// target, its contact, or any stone it moved more than 1 cm started or finished above
+// TRUSTED_Y. `plan` is planThrow's, `result` throwAndRun's (null before the throw: then
+// only the target and the contact), `before` the set-up.
+export function needsNote(plan, result, before) {
+  if (!plan || plan.invalid) return false;
+  const s = plan.shooter;
+  // planThrow's cut is the angle from the shooter's heading to the line of centres. The
+  // shooter's centre at contact and the target's; the point where they touch is between.
+  const a = Math.atan2(s.vy, s.vx) + plan.cut;
+  const ys = [s.y, s.y + 2 * R.stone * Math.sin(a)];
+  if (result) {
+    const end = new Map([...result.final, ...result.removed].map(e => [e.id, e]));
+    for (const b of [...before, s]) {
+      const e = end.get(b.id);
+      if (e && Math.hypot(e.x - b.x, e.y - b.y) > MOVED_M) ys.push(b.y, e.y);
+    }
+  }
+  return ys.some(y => y > TRUSTED_Y);
+}
+
+// The check's numbers as one plain sentence, or null with no check yet.
+export function accuracyNote(P) {
+  const c = P.check;
+  if (!c) return null;
+  const cm = m => Math.round(m * 100);
+  return `Checked on ${c.n.toLocaleString("en-US")} real hits: stones typically finish within `
+    + `${cm(c.median_m)} cm of where the real ones did (9 in 10 within ${cm(c.p90_m)} cm).`;
+}

@@ -538,3 +538,73 @@ def test_on_contact_hook_sees_both_stones_as_they_touch():
     assert b["vx"] == 0 and b["vy"] == 0                           # the target is at rest before the impulse
     assert ((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** 0.5 == pytest.approx(2 * out["R"], abs=1e-6)
     assert out["same"]
+
+
+# The page's pure logic (frontend/core/hitsim-ui.mjs): the set-up, the guard note and the
+# accuracy note.
+UI = ["hitsim.mjs", "hitsim-throw.mjs", "hitsim-ui.mjs"]
+
+
+def test_ui_constants():
+    out = run_js(UI, "out({TRUSTED_Y, WEIGHT_MARKS})")
+    assert out["TRUSTED_Y"] == 3.0
+    assert out["WEIGHT_MARKS"] == [{"name": "Peel", "split": 8.5}, {"name": "Normal", "split": 10.0},
+                                   {"name": "Control", "split": 11.5}, {"name": "Tap", "split": 13.5}]
+
+
+def test_edit_house_refuses_overlap():
+    """Review Focus 1: a stone dropped overlapping another is nudged out to touching along
+    their line of centres, whether added or moved there; the other stone stays put."""
+    out = run_js(UI, """
+      const a = editHouse([], {add: true, color: 'red', x: 0, y: 0});
+      const b = editHouse(a, {add: true, color: 'yellow', x: 0.1, y: 0});
+      const c = editHouse(b, {move: true, id: b[1].id, x: 0.06, y: 0.08});   // 0.1 m away on a slant
+      out({a, b, c});""")
+    a, b, c = out["a"], out["b"], out["c"]
+    assert len(a) == 1 and a[0]["color"] == "red" and (a[0]["x"], a[0]["y"]) == (0, 0)
+    assert len(b) == 2 and b[0] == a[0] and b[1]["color"] == "yellow" and b[1]["id"] != b[0]["id"]
+    assert b[1]["x"] == pytest.approx(0.284) and b[1]["y"] == pytest.approx(0)
+    assert c[0] == a[0] and c[1]["id"] == b[1]["id"]
+    assert c[1]["x"] == pytest.approx(0.6 * 0.284) and c[1]["y"] == pytest.approx(0.8 * 0.284)
+
+
+def test_edit_house_removes_dragged_off():
+    out = run_js(UI, """
+      const a = editHouse(editHouse([], {add: true, color: 'red', x: 0, y: 0}),
+                          {add: true, color: 'yellow', x: 1, y: 1});
+      out({a, off: editHouse(a, {move: true, id: a[0].id, x: 3.0, y: 0}),
+           gone: editHouse(a, {remove: true, id: a[1].id}), clear: editHouse(a, {clear: true}),
+           offAdd: editHouse(a, {add: true, color: 'red', x: 3.0, y: 0})});""")
+    a = out["a"]
+    assert out["off"] == [a[1]] and out["gone"] == [a[0]] and out["clear"] == []
+    assert out["offAdd"] == a                       # a tap off the sheet adds nothing
+
+
+def test_edit_house_clamps_up_to_the_hog_line():
+    """Guards go out to a stone's width short of the hog line (HOGGED_Y_M); across, LIMIT stands."""
+    out = run_js(UI + ["constants.mjs"], """
+      out({s: editHouse([], {add: true, color: 'red', x: 2.3, y: 6.35}), LIMIT});""")
+    s, lim = out["s"][0], out["LIMIT"]
+    assert s["y"] == pytest.approx(6.259) and s["x"] == pytest.approx(lim["x"])
+
+
+def test_needs_note_for_guards():
+    out = run_js(UI, """
+      const inp = {color: 'red', targetId: 'T', impactAngle: Math.PI / 2, split: 10, turn: 'in', rpm: 10};
+      const run = st => { const r = throwAndRun(inp, st, SEED); return needsNote(r.plan, r.result, st); };
+      const guard = [{id: 'T', color: 'yellow', x: 0, y: 4.0}];
+      // a full hit on the tee, with a guard up the sheet off to the side that nothing touches
+      const house = [{id: 'T', color: 'yellow', x: 0, y: 0}, {id: 'g', color: 'red', x: -1.8, y: 5.0}];
+      // the target below 3 m, the contact above it
+      const top = [{id: 'T', color: 'yellow', x: 0, y: 2.8}];
+      const bad = planThrow({...inp, split: 60}, house, SEED);
+      out([run(guard), run(house), run(top), needsNote(bad, null, house)]);""")
+    assert out == [True, False, True, False]
+
+
+def test_accuracy_note_copy():
+    out = run_js(UI, """
+      out([accuracyNote({check: {median_m: .14, p90_m: .41, n: 2341}}), accuracyNote({check: null}),
+           accuracyNote(SEED)]);""")
+    assert out == ["Checked on 2,341 real hits: stones typically finish within 14 cm of where the "
+                   "real ones did (9 in 10 within 41 cm).", None, None]

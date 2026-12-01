@@ -1043,6 +1043,12 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
     def ice_weekly_page():
         return page("iceweekly.html")
 
+    # Try a hit. Signed-in members only, like the ice reports, but with no data behind it:
+    # the engine and its fitted parameters are in the bundle, so the page gates itself.
+    @app.get("/hits/try", response_class=HTMLResponse)
+    def hit_sim_page():
+        return page("hitsim.html")
+
     # The shell for members' labelling; what it shows comes from /api/label.
     @app.get("/label", response_class=HTMLResponse)
     def label_page():

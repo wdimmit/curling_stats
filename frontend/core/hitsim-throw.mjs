@@ -57,7 +57,7 @@ export function headingAt(split, w, P) {
 // first, and the shooter's state at the first point.
 function backAlong(contact, P) {
   const pts = [[contact.x, contact.y]];
-  let s = { ...contact };
+  const s = { ...contact };
   let startState = { ...contact };
   if (contact.y >= HOG_Y) return { approach: pts, start: startState };
   for (let i = 0; i < 1000; i++) {

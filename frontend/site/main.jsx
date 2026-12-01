@@ -10,6 +10,7 @@
  */
 import { createRoot } from "react-dom/client";
 import { Games } from "./Games.jsx";
+import { HitSim } from "./HitSim.jsx";
 import { Join } from "./Join.jsx";
 import { Label } from "./Label.jsx";
 import { Mine } from "./Mine.jsx";
@@ -27,7 +28,7 @@ import { Users } from "./Users.jsx";
 
 const PAGES = { submit: Submit, games: Games, mine: Mine, join: Join, status: Status,
                 thinking: Thinking, ice: Ice, iceweekly: IceWeekly, shots: Shots, practice: Practice,
-                users: Users, playlists: Playlists, signin: SignIn, label: Label };
+                users: Users, playlists: Playlists, signin: SignIn, label: Label, hitsim: HitSim };
 
 const which = document.body.dataset.page;
 const Page = PAGES[which];
