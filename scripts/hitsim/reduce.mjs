@@ -11,8 +11,10 @@
 // that lie inside the trusted zone. `contact_t` is the time of the first track
 // sample within contact reach of a struck stone, null when the contact was
 // placed from the path or a break in the track (the row still serves fitting).
-// `before[].id` is the stone's index in the house before; `finish.struck[].to`
-// is where a moved stone finished, null if it left play.
+// `before[].id` is the stone's index in the house before; `finish.struck` is
+// every stone that moved -- those the house diff lists (moved, or removed with
+// `to` null) and any other that finished more than 5 cm from where it stood --
+// with `to` where it finished; `still` holds only the rest.
 //
 // A rock that cannot make a row is counted under exactly one reason, the first
 // that applies, in this order:
@@ -26,6 +28,8 @@
 //                   (hit), or under 10 (draw); or not heading down-sheet
 //   arrivals        the house shows a stone arriving besides the thrown one
 //   no-spin         no spin.rpm
+//   start-in-contact  the shooter's start is within 2 radii of a stone of the
+//                   house before (centre to centre): at or after the contact
 //   no-before       no house before the shot, or a struck stone not in it
 import fs from "fs";
 import path from "path";
@@ -40,6 +44,9 @@ const MIN_ICE_SAMPLES = 10;
 const MIN_VEL_SAMPLES = 3;
 const VEL_WINDOW_S = 0.5;
 const CONTACT_M = 2 * R.stone + 0.10;        // line.mjs's reach for "within contact"
+const START_CLEAR_M = 2 * R.stone;           // a start nearer than this to a stone is in contact
+const MOVED_M = 0.05;                        // a stone further than this from where it was has moved
+const CLAIM_M = 0.01;                        // an after-stone this near a diff `to` is that stone
 const MATCH_M = 0.10;                        // a struck stone's place against the house before
 export const FIT = ["2026-10-24", "2026-11-20"];          // Seattle dates, inclusive
 export const HOLDOUT_FROM = "2026-11-21";
@@ -87,6 +94,33 @@ function matchStruck(shot, before) {
   return items.map((it, k) => ({ id: got.get(k), to: it.to }));
 }
 
+/* The stones the house diff does not list that moved all the same: it counts a
+ * stone moved only past 0.30 m, and a stone the shooter touched or a struck
+ * stone drove can move less. Each remaining stone of the house before is
+ * matched, one to one and nearest first, to a stone of the house after of its
+ * colour (not the shooter's, nor one of the diff's moved stones); it moved if
+ * that is further than MOVED_M. A stone with no match is left as still. */
+function unlistedMoves(shot, before, listed) {
+  const listedIds = new Set(listed.map(h => h.id));
+  const claimed = listed.filter(h => h.to).map(h => h.to);
+  const after = (shot.stones ?? []).map((s, k) => ({ k, color: s.color, x: s.x, y: s.y }))
+    .filter(s => s.k !== shot.delivered_stone_index && num(s.x) && num(s.y)
+      && !claimed.some(c => Math.hypot(c.x - s.x, c.y - s.y) < CLAIM_M));
+  const pairs = [];
+  for (const b of before) {
+    if (listedIds.has(b.id)) continue;
+    for (const a of after) if (a.color === b.color) pairs.push({ id: b.id, k: a.k, a, dist: Math.hypot(a.x - b.x, a.y - b.y) });
+  }
+  pairs.sort((p, q) => p.dist - q.dist);
+  const ids = new Set(), ks = new Set(), moved = [];
+  for (const p of pairs) {
+    if (ids.has(p.id) || ks.has(p.k)) continue;
+    ids.add(p.id); ks.add(p.k);
+    if (p.dist > MOVED_M) moved.push({ id: p.id, to: { x: p.a.x, y: p.a.y } });
+  }
+  return moved;
+}
+
 /* One rock: {ice}, {hit} or {skip: reason}. */
 function reduceShot(doc, row, date, endNo, shot) {
   if (shot.missing) return { skip: "missing" };
@@ -130,8 +164,12 @@ function reduceShot(doc, row, date, endNo, shot) {
   if (!num(rpm)) return { skip: "no-spin" };
   const before = Array.isArray(shot.stones_before)
     ? shot.stones_before.filter(s => num(s?.x) && num(s?.y)).map((s, id) => ({ id, color: s.color, x: s.x, y: s.y })) : null;
-  const hit = before ? matchStruck(shot, before) : null;
-  if (!hit) return { skip: "no-before" };
+  // The shooter starts clear of every stone: a start already touching one is at
+  // or after the contact, and the engine would run the hit from the wrong place.
+  if (before?.some(b => Math.hypot(b.x - x, b.y - y) < START_CLEAR_M)) return { skip: "start-in-contact" };
+  const listed = before ? matchStruck(shot, before) : null;
+  if (!listed) return { skip: "no-before" };
+  const hit = [...listed, ...unlistedMoves(shot, before, listed)];
   const rest = restOf(shot);
   return {
     hit: {

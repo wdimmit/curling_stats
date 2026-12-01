@@ -154,7 +154,7 @@ def test_reduce_fixture_accounts_for_every_rock():
     non_missing = sum(1 for g in doc["games"] for e in g["ends"] for s in e["shots"] if not s.get("missing"))
     assert n - skips.get("missing", 0) == non_missing
     assert set(skips) <= {"old-schema", "no-contact", "beyond-trusted", "no-velocity", "arrivals",
-                          "no-spin", "no-before", "missing"}
+                          "no-spin", "no-before", "missing", "start-in-contact"}
     # recorded from the first correct run
     assert (len(out["ice"]), len(out["hits"]), skips) == PINNED
 
@@ -233,6 +233,83 @@ def test_track_ending_at_contact_still_reduces():   # Review Focus 5
             assert again[0]["start"][k] == pytest.approx(h["start"][k], abs=1e-9)
         cut += 1
     assert cut == len(hits)
+
+
+def _shot(doc, h):
+    return next(s for g in doc["games"] for e in g["ends"] if e["number"] == h["end"]
+                for s in e["shots"] if s["number"] == h["rock"])
+
+
+def _after(shot):
+    """The house after the shot, without the shooter."""
+    return [s for k, s in enumerate(shot["stones"]) if k != shot["delivered_stone_index"]]
+
+
+def _dist(a, b):
+    return ((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** .5
+
+
+@needs_node
+def test_a_still_stone_stayed_put():
+    """`still` is the stones that did not move: each has a stone of its colour within 5 cm after."""
+    doc = _doc("hitsim", SID)
+    n = 0
+    for h in _base()["hits"]:
+        after = _after(_shot(doc, h))
+        before = {b["id"]: b for b in h["before"]}
+        for i in h["still"]:
+            b = before[i]
+            assert any(a["color"] == b["color"] and _dist(a, b) <= 0.05 for a in after), (h["end"], h["rock"], i)
+            n += 1
+    assert n > 20
+
+
+@needs_node
+def test_a_stone_moved_under_the_diffs_threshold_is_struck_not_still():
+    doc = _doc("hitsim", SID)
+    pick = None
+    for h in _base()["hits"]:
+        for i in h["still"]:
+            b = next(x for x in h["before"] if x["id"] == i)
+            if all(_dist(x, b) > 0.8 for x in h["before"] if x["color"] == b["color"] and x["id"] != i):
+                pick = (h, i, b)
+                break
+        if pick:
+            break
+    assert pick, "no still stone to nudge"
+    h, i, b = pick
+    d = copy.deepcopy(doc)
+    twin = min((a for a in _after(_shot(d, h)) if a["color"] == b["color"]), key=lambda a: _dist(a, b))
+    twin["x"] += 0.2                                    # 0.2 m: past 5 cm, under the diff's 30 cm
+    again = next(x for x in reduce_game(d, ROW)["hits"] if (x["end"], x["rock"]) == (h["end"], h["rock"]))
+    assert i not in again["still"]
+    assert {"id": i, "to": {"x": twin["x"], "y": twin["y"]}} in again["finish"]["struck"]
+
+
+@needs_node
+def test_a_break_contact_row_has_the_stone_beside_the_contact_struck():
+    rows = [h for h in _base()["hits"] if h["contact_t"] is None]
+    assert rows
+    for h in rows:
+        near = min(h["before"], key=lambda b: _dist(b, h["start"]))
+        assert near["id"] in [s["id"] for s in h["finish"]["struck"]], (h["end"], h["rock"])
+
+
+@needs_node
+def test_a_start_touching_a_stone_is_skipped():
+    doc = _doc("hitsim", SID)
+    base = _base()
+    assert "start-in-contact" not in base["skips"]
+    h = next(h for h in base["hits"] if h["rock"] > 1)
+    d = copy.deepcopy(doc)
+    end = next(e for g in d["games"] for e in g["ends"] if e["number"] == h["end"])
+    prev = next(s for s in end["shots"] if s["number"] == h["rock"] - 1)
+    # a stone sitting 0.2 m from where the shooter starts, in the house it is thrown into
+    prev["stones"].append({"color": "red" if h["color"] == "yellow" else "yellow", "x": h["start"]["x"] + 0.2,
+                           "y": h["start"]["y"], "distance_to_tee": 1.0, "in_house": True, "confidence": 0.9})
+    out = reduce_game(d, ROW)
+    assert (h["end"], h["rock"]) not in [(x["end"], x["rock"]) for x in out["hits"]]
+    assert out["skips"].get("start-in-contact", 0) >= 1
 
 
 @needs_node
