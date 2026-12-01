@@ -112,3 +112,39 @@ def test_separating_stones_do_not_collide():
                              const r = collide(a,b,PARAMS);
                              out({r, same: JSON.stringify([a,b]) === before});""")
     assert out["r"] is None and out["same"] is True
+
+
+# An oblique hit with a known answer. b sits at the origin at rest; a comes
+# straight down-sheet (vy = -2) from b's -x side, offset R in x (a 30 degree
+# cut, sin cut = R / 2R). So n (a to b) = (0.5, -sqrt(3)/2), pointing at -60
+# degrees, and t = (-n.y, n.x) = (sqrt(3)/2, 0.5). The shooter's velocity along
+# t is -2 * 0.5 = -1, so the slide (w = 0) is negative: Jt < 0, and b is
+# dragged along -t, toward the shooter's path (-90 degrees).
+OBLIQUE = """const R = PARAMS.stone.R, c = Math.sqrt(3);
+  const hit = (wa) => { const a={x:-R,y:c*R,vx:0,vy:-2,w:wa}, b={x:0,y:0,vx:0,vy:0,w:0};
+                        const r = collide(a,b,PARAMS); return {a,b,r}; };"""
+
+
+def test_oblique_cut_drags_the_struck_stone_toward_the_shooters_path():
+    out = run_js(CONTACT, OBLIQUE + """
+      const {a,b,r} = hit(0);
+      out({r, bh: Math.atan2(b.vy, b.vx) * 180 / Math.PI, ah: Math.atan2(a.vy, a.vx) * 180 / Math.PI,
+           bvx: b.vx, avx: a.vx});""")
+    r = out["r"]
+    assert r["slipped"] is False
+    assert r["Jt"] < 0                       # slide s = v.t = -1; Jt = s / k, k = 6
+    assert r["Jt"] == pytest.approx(-1 / 6)
+    # b leaves between the line of centres (-60 deg) and the shooter's path (-90 deg),
+    # not outside it: the sideways push drags b toward the shooter's path.
+    assert -90 < out["bh"] < -60
+    # The shooter keeps v - (Jn n + Jt t), so its vx is -(Jn * 0.5 + Jt * sqrt(3)/2).
+    assert out["avx"] == pytest.approx(-(r["Jn"] * 0.5 + r["Jt"] * 0.8660254037844386))
+
+
+def test_spin_turning_with_the_slide_raises_jt_and_against_it_lowers_it():
+    out = run_js(CONTACT, OBLIQUE + """
+      out({ none: hit(0).r.Jt, withSlide: hit(-1).r.Jt, against: hit(1).r.Jt, R });""")
+    # s = -1 + R * w_a (b at rest, no spin): w_a < 0 adds to the negative slide.
+    assert out["withSlide"] < out["none"] < out["against"] < 0
+    assert out["withSlide"] == pytest.approx((-1 - out["R"]) / 6)
+    assert out["against"] == pytest.approx((-1 + out["R"]) / 6)
