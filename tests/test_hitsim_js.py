@@ -44,8 +44,13 @@ def test_live_params_have_the_right_shape():
     p = run_js(CONTACT, "out(PARAMS)")
     num = lambda d, keys: all(isinstance(d[k], (int, float)) and not isinstance(d[k], bool) for k in keys)
     assert isinstance(p["version"], str) and isinstance(p["fitted"], bool)
-    assert p["data"] is None or set(p["data"]) == {"from", "to", "games", "hits", "rocks"}
-    assert p["check"] is None or isinstance(p["check"], dict)
+    # Ruling R25: fit_ice writes weightRows, fit_contact games and hits (R17)
+    assert p["data"] is None or set(p["data"]) == {"from", "to", "games", "hits", "rocks", "weightRows"}
+    # Ruling R23: the check carries the in-play figures and the left-play counts
+    assert p["check"] is None or set(p["check"]) == {"median_m", "p90_m", "n", "date", "beatsBaselines", "inPlay", "leftPlay"}
+    if p["check"] is not None:
+        assert set(p["check"]["inPlay"]) == {"median_m", "p90_m", "n"}
+        assert set(p["check"]["leftPlay"]) == {"agree", "really", "sim"}
     assert set(p["stone"]) == {"R"} and num(p["stone"], ["R"])
     assert set(p["ice"]) == {"c0", "c1", "v1", "k1", "v2", "wSat", "spinDecay"} and num(p["ice"], p["ice"])
     assert set(p["contact"]) == {"eFull", "eThin", "kappa", "mu"} and num(p["contact"], p["contact"])
@@ -413,18 +418,20 @@ def test_faster_for_shorter_split_and_higher_up():
 def test_speed_formula_and_backward_run():
     out = run_js(THROW, """
       const w = SEED.throw.weight;
-      out({Y: SPEED_Y, a: speedAt(10, 0.4, SEED), f: w.c0 + w.c1 * 21.945 / 10 + w.c2 * 0.4,
+      out({Y: SPEED_Y, a: speedAt(10, 0.4, SEED),
            s: speedAt(10, SPEED_Y, SEED), fs: w.c0 + w.c1 * 21.945 / 10 + w.c2 * SPEED_Y,
-           e: speedAt(10, SPEED_Y + 1e-9, SEED), m: speedAt(10, 2.0, SEED),
+           e: speedAt(10, SPEED_Y + 1e-9, SEED), d: speedAt(10, SPEED_Y - 1e-9, SEED), m: speedAt(10, 2.0, SEED),
            b: speedAt(10, 3.0, SEED), c: speedAt(10, 6.401, SEED)});""")
     assert out["Y"] == 1.0
-    assert out["a"] == pytest.approx(out["f"])                      # linear up to SPEED_Y
-    assert out["s"] == pytest.approx(out["fs"]) and out["e"] == pytest.approx(out["s"], abs=1e-6)   # continuous at it
+    assert out["s"] == pytest.approx(out["fs"])                     # the map's speed at SPEED_Y
+    assert out["e"] == pytest.approx(out["s"], abs=1e-6) and out["d"] == pytest.approx(out["s"], abs=1e-6)   # continuous at it
+    assert out["a"] < out["s"]                                      # below it, the ice run forwards: slower
     assert out["m"] > out["s"] and out["b"] > out["m"] and out["c"] > out["b"]   # above it, the ice run backwards
     assert out["c"] - out["s"] < 1.0
 
 
-def test_speed_above_speed_y_depends_on_the_linear_map_only_through_the_speed_at_speed_y():
+def test_speed_depends_on_the_linear_map_only_through_the_speed_at_speed_y():
+    """Ruling R24: above and below SPEED_Y alike, the speed is the ice's run from the map's speed at SPEED_Y."""
     out = run_js(THROW, """
       const w = SEED.throw.weight;
       // a steeper y-slope, its intercept moved so the speed at SPEED_Y is the same
@@ -432,7 +439,46 @@ def test_speed_above_speed_y_depends_on_the_linear_map_only_through_the_speed_at
       out({a: speedAt(10, 3.0, SEED), b: speedAt(10, 3.0, other),
            lo: speedAt(10, 0.0, SEED), lo2: speedAt(10, 0.0, other)});""")
     assert out["a"] == pytest.approx(out["b"], abs=1e-9)             # the climb from SPEED_Y is the ice's alone
-    assert out["lo"] != pytest.approx(out["lo2"], abs=1e-3)         # while below it the slope does count
+    assert out["lo"] == pytest.approx(out["lo2"], abs=1e-9)          # and so is the slowing below it
+
+
+def test_speed_below_speed_y_is_the_engines_ice_run_forward():
+    """Ruling R24: below SPEED_Y the speed is the engine's own ice (iceStep, straight, no spin) run
+    forward from the map's speed at SPEED_Y, and 0 once that run has stopped short of y."""
+    out = run_js(THROW, """
+      // iceStep from y = SPEED_Y at v0 straight down-sheet: the speed at yTo, or 0 if it stops first
+      const fwd = (v0, yTo) => {
+        const s = {x: 0, y: SPEED_Y, vx: 0, vy: -v0, w: 0};
+        for (let i = 0; i < 1e6 && s.vy !== 0; i++) {
+          const py = s.y, pv = -s.vy;
+          iceStep(s, 0.0005, SEED.ice);
+          if (s.y <= yTo) return pv + (yTo - py) / (s.y - py) * (-s.vy - pv);
+        }
+        return 0;
+      };
+      const cells = [];
+      for (const split of [9, 12, 16, 20, 24, 26])
+        for (const y of [0.9, 0.5, 0, -0.8, -1.6])
+          cells.push({split, y, model: speedAt(split, y, SEED), ice: fwd(speedAt(split, SPEED_Y, SEED), y)});
+      out(cells);""")
+    for c in out:
+        assert c["model"] == pytest.approx(c["ice"], abs=1e-3), c
+    assert any(c["ice"] == 0 for c in out) and any(c["ice"] > 1.0 for c in out)   # both kinds are exercised
+
+
+def test_a_light_split_onto_a_deep_stone_is_too_light():
+    """Ruling R24: the seed ice stops a 25 s split short of a stone at the back of the house, so the
+    throw is too light, though the old linear map gave it speed there; the same split reaches a
+    stone near the top of the house."""
+    out = run_js(THROW, STRAIGHT + """
+      const inp = {color:'r', targetId:'T', impactAngle: Math.PI/2, split: 25, turn:'in', rpm: 0};
+      const w = P0.throw.weight;
+      out({deep: planThrow(inp, [{id:'T', color:'y', x:0, y:-1.6}], P0),
+           top: planThrow(inp, [{id:'T', color:'y', x:0, y:0.3}], P0).invalid ?? null,
+           linear: w.c0 + w.c1 * 21.945 / 25 + w.c2 * (-1.6 + 0.284)});""")
+    assert out["deep"] == {"invalid": "too-light"}
+    assert out["top"] is None
+    assert out["linear"] > 0.2                                     # the old map's speed at the contact
 
 
 def test_spin_and_heading_signs():
@@ -546,8 +592,9 @@ UI = ["hitsim.mjs", "hitsim-throw.mjs", "hitsim-ui.mjs"]
 
 
 def test_ui_constants():
-    out = run_js(UI, "out({TRUSTED_Y, WEIGHT_MARKS})")
-    assert out["TRUSTED_Y"] == 3.0
+    out = run_js(UI, "out({CHECKED_Y, GUARD_NOTE, WEIGHT_MARKS})")
+    assert out["CHECKED_Y"] == 1.0                    # Ruling R22: the check covers contacts below 1 m
+    assert out["GUARD_NOTE"] == "Hits this far up the house aren't checked against real ones yet."
     assert out["WEIGHT_MARKS"] == [{"name": "Peel", "split": 8.5}, {"name": "Normal", "split": 10.0},
                                    {"name": "Control", "split": 11.5}, {"name": "Tap", "split": 13.5}]
 
@@ -609,23 +656,70 @@ def test_edit_house_out_of_play_is_off_the_sheet():
     assert out["nudged"] == out["b"]
 
 
-def test_needs_note_for_guards():
+def test_needs_note_where_the_check_stops():
+    """Ruling R22: the note shows when the target or the contact is above CHECKED_Y (1 m), before
+    the throw and after it, and not for a hit below it."""
     out = run_js(UI, """
       const inp = {color: 'red', targetId: 'T', impactAngle: Math.PI / 2, split: 10, turn: 'in', rpm: 10};
       const run = st => { const r = throwAndRun(inp, st, SEED); return needsNote(r.plan, r.result, st); };
+      const plan = st => needsNote(planThrow(inp, st, SEED), null, st);
       const guard = [{id: 'T', color: 'yellow', x: 0, y: 4.0}];
+      // a target at the top of the 8-foot
+      const high = [{id: 'T', color: 'yellow', x: 0, y: 1.2}];
       // a full hit on the tee, with a guard up the sheet off to the side that nothing touches
       const house = [{id: 'T', color: 'yellow', x: 0, y: 0}, {id: 'g', color: 'red', x: -1.8, y: 5.0}];
-      // the target below 3 m, the contact above it
-      const top = [{id: 'T', color: 'yellow', x: 0, y: 2.8}];
+      // the target below 1 m, the contact (the shooter's centre, 2R up-sheet of it) above
+      const top = [{id: 'T', color: 'yellow', x: 0, y: 0.8}];
       const bad = planThrow({...inp, split: 60}, house, SEED);
-      out([run(guard), run(house), run(top), needsNote(bad, null, house)]);""")
-    assert out == [True, False, True, False]
+      out({run: [run(guard), run(high), run(house), run(top)], plan: [plan(guard), plan(high), plan(house), plan(top)],
+           bad: needsNote(bad, null, house)});""")
+    assert out["run"] == [True, True, False, True]
+    assert out["plan"] == [True, True, False, True]
+    assert out["bad"] is False
+
+
+def test_needs_note_for_a_moved_stone_above_1_m():
+    """The after-the-throw branch: target and contact below 1 m, but a stone that moved more than
+    1 cm started or finished above it (the thrown stone too, from its contact point)."""
+    out = run_js(UI, """
+      const inp = {color: 'red', targetId: 'T', impactAngle: Math.PI / 2, split: 10, turn: 'in', rpm: 10};
+      const st = [{id: 'T', color: 'yellow', x: 0, y: 0}, {id: 'g', color: 'red', x: 0.6, y: 1.5},
+                  {id: 'h', color: 'red', x: -0.6, y: 0.5}];
+      const plan = planThrow(inp, st, SEED);
+      const S = plan.shooter;
+      // a result: every stone where `to` puts it ({x, y}, or {out: true, ...} for one that left play)
+      const result = to => {
+        const all = [...st, {id: 'shooter', color: 'red', x: S.x, y: S.y - 0.4}, {id: 'T', color: 'yellow', x: 0, y: -1.2}]
+          .reduce((m, s) => m.set(s.id, s), new Map());
+        for (const [id, p] of Object.entries(to)) all.set(id, {...all.get(id), ...p});
+        const v = [...all.values()];
+        return {final: v.filter(s => !s.out).map(({out, ...s}) => s), removed: v.filter(s => s.out).map(({out, ...s}) => ({...s, t: 1}))};
+      };
+      const note = to => needsNote(plan, result(to), st);
+      out({contact: S.y, quiet: note({}),
+           gStarted: note({g: {x: 0.6, y: 1.4}}), gLeft: note({g: {x: 2.3, y: 1.5, out: true}}),
+           hEnded: note({h: {x: -0.6, y: 1.2}}), shooterEnded: note({shooter: {x: S.x, y: 1.1}}),
+           gNudged: note({g: {x: 0.605, y: 1.5}})});""")
+    assert out["contact"] < 1.0
+    assert out["quiet"] is False                       # g sits above 1 m but nothing moved it
+    assert out["gStarted"] and out["gLeft"] and out["hEnded"] and out["shooterEnded"]
+    assert out["gNudged"] is False                     # under 1 cm is not a move
+
+
+IN_PLAY = "{median_m: 0.184, p90_m: 0.705, n: 767}"
 
 
 def test_accuracy_note_copy():
-    out = run_js(UI, """
-      out([accuracyNote({check: {median_m: .14, p90_m: .41, n: 2341}}), accuracyNote({check: null}),
-           accuracyNote(SEED)]);""")
-    assert out == ["Checked on 2,341 real hits: stones typically finish within 14 cm of where the "
-                   "real ones did (9 in 10 within 41 cm).", None, None]
+    """Ruling R23: the note is about stones that really stayed in play; with no check, it says so."""
+    out = run_js(UI, f"""
+      const c = {{median_m: .098, p90_m: .686, n: 468, date: "2026-12-01", beatsBaselines: true,
+                 inPlay: {IN_PLAY}, leftPlay: {{agree: 50, really: 70, sim: 60}}}};
+      out([accuracyNote({{check: c}}), accuracyNote({{check: {{...c, n: 2341}}}}), accuracyNote({{check: null}}),
+           accuracyNote(SEED), accuracyNote({{check: {{...c, beatsBaselines: false}}}})]);""")
+    assert out[0] == ("Checked on 468 real hits near the tee: a stone that stays in play typically finishes "
+                      "within 18 cm of where the real one did (9 in 10 within 71 cm).")
+    assert out[1].startswith("Checked on 2,341 real hits near the tee: ")
+    assert out[2] == out[3] == "Not yet checked against real hits."
+    assert out[4] == ("Checked on 468 real hits near the tee (no better than a textbook collision yet): a stone "
+                      "that stays in play typically finishes within 18 cm of where the real one did "
+                      "(9 in 10 within 71 cm).")

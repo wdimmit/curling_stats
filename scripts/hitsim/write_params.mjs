@@ -9,8 +9,8 @@ export const PARAMS_FILE = fileURLToPath(new URL("../../frontend/core/hitsim-par
 
 // What each top-level key's line says after it, kept from the seed file.
 const NOTES = {
-  data: "{from, to, games, hits, rocks} once fitted",
-  check: "{median_m, p90_m, n, date, beatsBaselines}",
+  data: "{from, to, games, hits, rocks, weightRows} once fitted",
+  check: "{median_m, p90_m, n, date, beatsBaselines, inPlay, leftPlay}, or null until check.mjs runs",
 };
 
 const isPlain = v => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -40,7 +40,16 @@ export function render(header, P) {
   return `${header}export const PARAMS = {\n${lines.join("\n")}\n};\n`;
 }
 
-// Deep-merge `patch` into the PARAMS exported by `file` and rewrite it.
+// The dotted paths of the numbers in v that are NaN or infinite (JSON would write them as null).
+function notFinite(v, at = "") {
+  if (typeof v === "number") return Number.isFinite(v) ? [] : [at];
+  if (isPlain(v)) return Object.keys(v).flatMap(k => notFinite(v[k], at ? `${at}.${k}` : k));
+  if (Array.isArray(v)) return v.flatMap((x, i) => notFinite(x, `${at}[${i}]`));
+  return [];
+}
+
+// Deep-merge `patch` into the PARAMS exported by `file` and rewrite it. Throws, writing
+// nothing, if the result holds a NaN or an infinite number.
 export async function writeParams(patch, file = PARAMS_FILE) {
   const text = fs.readFileSync(file, "utf8");
   const at = text.indexOf("export const PARAMS");
@@ -48,6 +57,8 @@ export async function writeParams(patch, file = PARAMS_FILE) {
   // A query string makes node load the file afresh, not the cached module.
   const { PARAMS } = await import(`${pathToFileURL(file).href}?w=${process.hrtime.bigint()}`);
   const merged = deepMerge(PARAMS, patch);
+  const bad = notFinite(merged);
+  if (bad.length) throw new Error(`writeParams: not a finite number: ${bad.join(", ")}; ${file} left as it was`);
   fs.writeFileSync(file, render(text.slice(0, at), merged));
   return merged;
 }

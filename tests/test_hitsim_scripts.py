@@ -553,6 +553,64 @@ def test_write_params_round_trips(seed_file):
     assert seed.read_text().startswith(header)            # the header comment survives
 
 
+@needs_node
+@pytest.mark.parametrize("bad", ["NaN", "Infinity", "-Infinity"])
+def test_write_params_refuses_a_value_that_is_not_finite(seed_file, bad):
+    """Ruling R25: NaN would be written as null; it throws instead, and the file is left alone."""
+    before = seed_file.read_text()
+    r = run_mjs(f"""import {{ writeParams }} from {(SCRIPTS / 'write_params.mjs').as_uri()!r};
+        let err = null;
+        try {{ await writeParams({{ throw: {{ weight: {{ c1: {bad} }} }} }}, {str(seed_file)!r}); }} catch (e) {{ err = e.message; }}
+        out(err);""")
+    assert r is not None and "throw.weight.c1" in r
+    assert seed_file.read_text() == before
+
+
+@needs_node
+def test_fit_ice_patches_keep_the_contact_fits_counts():
+    """Ruling R25: fit_ice clears the check and writes weightRows, never data.hits (R17's count);
+    --maps-only leaves the ice and the window alone."""
+    r = run_mjs(f"""import {{ fitPatch }} from {FIT_ICE!r};
+        const weight = {{ c0: -1, c1: 1.5, c2: 0, n: 2400 }}, heading = {{ h0: -10, h1: 1.2, n: 2300 }};
+        out({{ maps: fitPatch({{ date: "2026-12-01", weight, heading }}),
+              full: fitPatch({{ date: "2026-12-01", weight, heading, ice: {{ c0: 0.1 }},
+                               window: {{ from: "2026-10-24", to: "2026-11-20", games: 285, rocks: 4759 }} }}) }});""")
+    m, f = r["maps"], r["full"]
+    assert m == {"version": "2026-12-01", "fitted": True, "data": {"weightRows": 2400}, "check": None,
+                 "throw": {"weight": {"c0": -1, "c1": 1.5, "c2": 0}, "heading": {"h0": -10, "h1": 1.2}}}
+    assert f["ice"] == {"c0": 0.1} and f["check"] is None
+    assert f["data"] == {"from": "2026-10-24", "to": "2026-11-20", "games": 285, "rocks": 4759, "weightRows": 2400}
+
+
+@needs_node
+def test_fit_weight_carries_each_start_to_speed_y(seed_file):
+    """Ruling R24: the weight map is the speed at SPEED_Y against 21.945/split (c2 held at 0); each
+    hit's measured start, wherever it sits under SPEED_Y, is carried back through the ice to it."""
+    r = run_mjs(f"""import {{ PARAMS }} from {seed_file.as_uri()!r};
+        import {{ fitWeight }} from {FIT_ICE!r};
+        import {{ speedAt }} from {(ROOT / 'frontend/core/hitsim-throw.mjs').as_uri()!r};
+        const truth = {{ ...PARAMS, throw: {{ ...PARAMS.throw, weight: {{ c0: -1.2, c1: 1.4, c2: 0 }} }} }};
+        const hits = [];
+        for (let i = 0; i < 60; i++) {{
+          const split = 9 + (i % 12) * 0.5, y = 0.9 - (i % 7) * 0.3;          // starts from 0.9 down to -0.9
+          const v = speedAt(split, y, truth);
+          hits.push({{ sid: "g" + (i % 6), split, start: {{ x: 0, y, vx: v * Math.sin(0.02), vy: -v * Math.cos(0.02) }} }});
+        }}
+        out(fitWeight(hits, PARAMS.ice));""", timeout=120)
+    assert r["c0"] == pytest.approx(-1.2, abs=0.01) and r["c1"] == pytest.approx(1.4, abs=0.01)
+    assert r["c2"] == 0 and r["n"] == 60
+
+
+@needs_node
+def test_maps_only_report_replaces_the_throw_maps_section():
+    r = run_mjs(f"""import {{ spliceMaps }} from {FIT_ICE!r};
+        let err = null;
+        try {{ spliceMaps("# Ice\\n\\nno maps here\\n", "## Throw maps\\n\\nnew\\n"); }} catch (e) {{ err = e.message; }}
+        out({{ s: spliceMaps("# Ice\\n\\nice part\\n\\n## Throw maps\\n\\nold\\n\\n## Cross-checks\\n\\nold too\\n", "## Throw maps\\n\\nnew\\n"), err }});""")
+    assert r["s"] == "# Ice\n\nice part\n\n## Throw maps\n\nnew\n"
+    assert r["err"] and "## Throw maps" in r["err"]
+
+
 def _synthetic_ice_rows(truth, params_url):
     """Rows as ice.jsonl has them, simulated from known ice values plus 1 cm of noise."""
     return run_mjs(f"""import {{ PARAMS }} from {params_url!r};
@@ -724,9 +782,82 @@ def test_contact_fit_recovers_known_values():
     assert r["loss"] < 0.01
 
 
+@needs_node
+def test_contact_fit_patch_clears_the_check():
+    """Ruling R25: a refit's params carry no check until check.mjs is run again."""
+    r = run_mjs(f"""import {{ contactPatch }} from {FIT_CONTACT!r};
+        out(contactPatch({{ date: "2026-12-01", games: 280, hits: 2413, contact: {{ eFull: 0.85, eThin: 0.85, kappa: 0.7, mu: 1 }} }}));""")
+    assert r == {"version": "2026-12-01", "fitted": True, "data": {"games": 280, "hits": 2413},
+                 "contact": {"eFull": 0.85, "eThin": 0.85, "kappa": 0.7, "mu": 1}, "throw": {"spinFactor": 1},
+                 "check": None}
+
+
 # ---- Task 8: check.mjs -----------------------------------------------------------------
 
 CHECK = (SCRIPTS / "check.mjs").as_uri()
+
+
+@needs_node
+def test_check_refuses_a_from_inside_the_fit_window():
+    """Ruling R25: the hold-out must start after the fits' window (PARAMS.data.to)."""
+    r = run_mjs(f"""import {{ holdoutFrom }} from {CHECK!r};
+        const data = {{ from: "2026-10-24", to: "2026-11-20", games: 280, hits: 2413, rocks: 4759, weightRows: 2422 }};
+        const err = f => {{ try {{ holdoutFrom(f, data); return null; }} catch (e) {{ return e.message; }} }};
+        out({{ on: err("2026-11-20"), before: err("2026-11-01"), after: err("2026-11-21"), unfitted: holdoutFrom("2026-11-01", null) }});""")
+    assert r["on"] and "2026-11-20" in r["on"] and r["before"]
+    assert r["after"] is None and r["unfitted"] == "2026-11-01"
+
+
+@needs_node
+def test_in_play_and_left_play_figures():
+    """Ruling R23: inPlay pools the finish distance of every stone (shooter or struck) that really
+    stayed in play; leftPlay counts struck stones: both left, really left, left in the simulation."""
+    r = run_mjs(f"""import {{ inPlaySummary, leftPlayCounts }} from {CHECK!r};
+        const rows = [
+          {{ finish: {{ shooter: {{ x: 0, y: 0 }}, struck: [{{ id: 0, to: {{ x: 1, y: 1 }} }}, {{ id: 1, to: null }}] }} }},
+          {{ finish: {{ shooter: null, struck: [{{ id: 0, to: null }}, {{ id: 1, to: {{ x: 0, y: -1 }} }}] }} }},
+        ];
+        const results = [
+          // shooter 0.1 off; stone 0 0.3 off; stone 1 really left and the simulation took it out (0, left out)
+          {{ final: [{{ id: "shooter", x: 0, y: 0.1 }}, {{ id: 0, x: 1, y: 1.3 }}], removed: [{{ id: 1, x: 3, y: 0, t: 1 }}] }},
+          // shooter really left, the simulation too (left out); stone 0 really left but stayed; stone 1 0.2 m off
+          {{ final: [{{ id: 0, x: 0, y: -1.7 }}, {{ id: 1, x: 0, y: -1.2 }}], removed: [{{ id: "shooter", x: 3, y: 0, t: 1 }}] }},
+        ];
+        out({{ inPlay: inPlaySummary(rows, results), left: leftPlayCounts(rows, results) }});""")
+    assert r["inPlay"]["n"] == 3                      # 0.1, 0.3, 0.2
+    assert r["inPlay"]["median_m"] == pytest.approx(0.2) and r["inPlay"]["p90_m"] == pytest.approx(0.28)
+    assert r["left"] == {"agree": 1, "really": 2, "sim": 1}
+
+
+@needs_node
+def test_replay_with_cut_reports_where_the_shooter_touched():
+    """The y-range of the check's contacts (R22) is read from the shooter's centre at its first contact."""
+    r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ replayWithCut }} from {CHECK!r};
+        const row = {{ color: "red", before: [{{ id: 0, color: "yellow", x: 0, y: 0 }}], curl: "right", rpm: 0,
+                      start: {{ x: 0, y: 0.8, vx: 0, vy: -1.5 }} }};
+        const miss = {{ ...row, start: {{ ...row.start, x: 1 }} }};
+        const a = replayWithCut(row, SEED), b = replayWithCut(miss, SEED);
+        out({{ cut: a.cut, at: a.at, missCut: b.cut, missAt: b.at }});""")
+    assert r["cut"] == pytest.approx(0, abs=1e-9)
+    assert r["at"]["x"] == pytest.approx(0, abs=1e-9) and r["at"]["y"] == pytest.approx(0.284, abs=1e-6)
+    assert r["missCut"] is None and r["missAt"] is None
+
+
+@needs_node
+def test_planner_start_uses_the_pages_maps():
+    """Ruling R24's check line: the row's start position, with the speed and heading the page's maps give."""
+    r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ plannerStart }} from {CHECK!r};
+        import {{ speedAt, headingAt, spinAt }} from {(ROOT / 'frontend/core/hitsim-throw.mjs').as_uri()!r};
+        const row = {{ split: 10, curl: "right", rpm: 12, start: {{ x: 0.1, y: 0.5, vx: 0.03, vy: -1.4, t: 7 }} }};
+        const s = plannerStart(row, SEED);
+        const v = speedAt(10, 0.5, SEED), h = headingAt(10, spinAt("in", 12, SEED), SEED);
+        out({{ s, v, h, none: plannerStart({{ ...row, split: null }}, SEED) }});""")
+    s = r["s"]
+    assert s["x"] == 0.1 and s["y"] == 0.5
+    assert s["vx"] == pytest.approx(r["v"] * math.sin(r["h"])) and s["vy"] == pytest.approx(-r["v"] * math.cos(r["h"]))
+    assert r["h"] > 0 and r["none"] is None
 
 
 @needs_node

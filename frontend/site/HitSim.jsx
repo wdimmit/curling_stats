@@ -18,11 +18,10 @@ import { useAuthUser } from "./useAuth.js";
 import { PHONE_QUERY } from "../core/constants.mjs";
 import { PARAMS } from "../core/hitsim.mjs";
 import { planThrow, throwAndRun } from "../core/hitsim-throw.mjs";
-import { WEIGHT_MARKS, accuracyNote, editHouse, needsNote } from "../core/hitsim-ui.mjs";
+import { GUARD_NOTE, WEIGHT_MARKS, accuracyNote, editHouse, needsNote } from "../core/hitsim-ui.mjs";
 
 const SPLIT = { min: 8, max: 15 };
 const FULL = Math.PI / 2;           // the up-sheet side of the target: a full hit
-const GUARD_NOTE = "Hits this far up aren't checked against real ones yet.";
 
 const row = { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" };
 
@@ -166,7 +165,7 @@ function Simulator() {
         <label htmlFor="hs-rpm">Spin: {rpm} rpm</label>
         <input id="hs-rpm" type="range" min={0} max={20} step={1} value={rpm}
                onChange={e => setRpm(+e.target.value)} style={{ padding: 0 }} />
-        {accuracy ? <p className="muted" style={{ fontSize: 13 }}>{accuracy}</p> : null}
+        <p className="muted" style={{ fontSize: 13 }}>{accuracy}</p>
         <p className="muted" style={{ fontSize: 13 }}>One outcome per throw: where the stones most
         likely finish on our ice, swept the way people normally sweep.</p>
       </div>

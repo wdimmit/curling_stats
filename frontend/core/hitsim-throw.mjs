@@ -15,29 +15,37 @@ const HOG_TO_HOG = 21.945;         // m, the distance the split is timed over
 const APPROACH_STEP = 0.1;         // m between approach points
 const SUBSTEPS = 10;               // backward ice steps per approach point
 const BEHIND_COS = 0.05;           // contact normal vs. the incoming velocity
-const TOO_LIGHT = 0.05;            // m/s at contact
+const TOO_LIGHT = 0.05;            // m/s at contact: slower, and the stone stops before (or as) it gets there
+const ALONG_STEP = 0.01;           // m, speedAfter's step
 
 // How much of the target the shooter's line covers: 1 for a full hit, 0 for a graze.
 export function rockCovered(cutRad) {
   return 1 - Math.abs(Math.sin(cutRad));
 }
 
-// Speed (m/s) at sheet y for a hog-to-hog split. Linear in 1/split and y inside
-// the speed zone (y <= SPEED_Y); above it, the ice's slowing run backwards from y = SPEED_Y.
+// Speed (m/s) after `dist` metres of path through the ice from speed v: forwards (dist > 0) the
+// stone slows, and is 0 once it has stopped; backwards (dist < 0) it speeds up. The ice's slowing
+// law integrated in v^2, which stays smooth down to rest: d(v^2)/ds = -2 a(v). A negative v is 0.
+export function speedAfter(v, dist, ice) {
+  let e = Math.max(v, 0) ** 2;
+  const n = Math.max(1, Math.ceil(Math.abs(dist) / ALONG_STEP));
+  const h = dist / n;
+  const f = u => -2 * alongDecel(Math.sqrt(Math.max(u, 0)), ice);
+  for (let i = 0; i < n && dist !== 0; i++) {
+    const k1 = f(e), k2 = f(e + 0.5 * h * k1), k3 = f(e + 0.5 * h * k2), k4 = f(e + h * k3);
+    e += (h / 6) * (k1 + 2 * k2 + 2 * k3 + k4);
+    if (e <= 0) return 0;
+  }
+  return Math.sqrt(e);
+}
+
+// Speed (m/s) at sheet y for a hog-to-hog split: the weight map gives the speed at y = SPEED_Y,
+// linear in 1/split (the fitted c2 is 0; a map with a y-slope is read at SPEED_Y), and the ice
+// carries it from there: forwards below SPEED_Y (0 if the stone stops first), backwards above it.
 export function speedAt(split, y, P) {
   const w = P.throw.weight;
-  const trusted = Math.min(y, SPEED_Y);
-  let v = w.c0 + w.c1 * (HOG_TO_HOG / split) + w.c2 * trusted;
-  if (y <= SPEED_Y) return v;
-  // Backwards in distance s along the path, a stone speeds up: dv/ds = a(v) / v.
-  const n = Math.max(1, Math.ceil((y - SPEED_Y) / 0.01));
-  const ds = (y - SPEED_Y) / n;
-  const rate = u => alongDecel(u, P.ice) / u;
-  for (let i = 0; i < n; i++) {
-    const k1 = rate(v);
-    v += ds * rate(v + 0.5 * ds * k1);
-  }
-  return v;
+  const v = w.c0 + w.c1 * (HOG_TO_HOG / split) + w.c2 * SPEED_Y;
+  return speedAfter(v, SPEED_Y - y, P.ice);
 }
 
 // Spin (rad/s) for a turn and rpm: an in-turn is clockwise from above, w > 0.
@@ -99,7 +107,8 @@ function firstBlocker(approach, stones, targetId, R) {
 
 // input: {color, targetId, impactAngle, split, turn, rpm}; impactAngle is atan2 from the
 // target's centre to the contact point. Returns {invalid: "behind" | "too-light"} or
-// {shooter, cut, rockCovered, approach, start, blockedBy}.
+// {shooter, cut, rockCovered, approach, start, blockedBy}. "too-light": the ice stops the
+// stone before the contact point (speedAt there is under TOO_LIGHT).
 export function planThrow(input, stones, P) {
   const R = P.stone.R;
   const target = stones.find(s => s.id === input.targetId);

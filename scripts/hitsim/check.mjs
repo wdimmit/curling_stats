@@ -5,6 +5,7 @@
 //   node scripts/hitsim/check.mjs <dir> --from 2026-11-21 [--no-write]
 //
 // <dir> holds hits.jsonl (scripts/hitsim/reduce.mjs); the report goes to <dir>/check.md.
+// --from must be after the fits' window (PARAMS.data.to): it refuses otherwise (R25).
 //
 // Rows: hit rows dated --from or later (open-ended), replayable (R16), with start.y <= SPEED_Y.
 // Three replays of each, all on the fitted ice and throw maps with spinFactor 1; only
@@ -12,14 +13,16 @@
 // Headline (summarise): the median and p90 of every stone's finish distance pooled -- each
 // replayed shooter and each struck stone -- from replay.mjs's finishErrors. The fit beats a
 // baseline when both its pooled median and p90 are lower than that baseline's.
+// The page quotes inPlay instead (R23): the same distances over only the stones that really
+// stayed in play, since a stone that left play really and in the simulation scores 0.
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { PARAMS } from "../../frontend/core/hitsim-params.mjs";
-import { rockCovered, SPEED_Y } from "../../frontend/core/hitsim-throw.mjs";
+import { rockCovered, speedAt, headingAt, spinAt, SPEED_Y } from "../../frontend/core/hitsim-throw.mjs";
 import { readJsonl, inWindow, quantile } from "./lib.mjs";
 import { writeParams } from "./write_params.mjs";
-import { replayHit, replayable, finishErrors, SHOOTER_ID } from "./replay.mjs";
+import { replayHit, replayable, finishErrors, turnOf, SHOOTER_ID } from "./replay.mjs";
 
 export const HIT_LAB = { eFull: 0.90, eThin: 0.78, kappa: 0.5, mu: 0.3 };
 export const PERFECT = { eFull: 1, eThin: 1, kappa: 0.5, mu: 0 };
@@ -28,6 +31,15 @@ export const THIN_BELOW = 0.5;            // rockCovered under this is a thin hi
 const OPEN_END = "9999-12-31";
 
 // ---- pure pieces ----------------------------------------------------------------------------
+
+// `from` if the hold-out starts after the fits' window (`data`, PARAMS.data), else an error:
+// rows on or before data.to were fitted on.
+export function holdoutFrom(from, data) {
+  if (data?.to && from <= data.to) {
+    throw new Error(`--from ${from} is inside the fits' window (${data.from} .. ${data.to}): the check needs hits the fits never saw`);
+  }
+  return from;
+}
 
 // The pooled finish distances (m) of the replayed rows: each shooter's, then each struck stone's.
 export function pooledErrors(rows, results) {
@@ -43,6 +55,42 @@ export function pooledErrors(rows, results) {
 export function summarise(rows, results) {
   const d = pooledErrors(rows, results);
   return { median_m: quantile(d, 0.5), p90_m: quantile(d, 0.9), n: rows.length };
+}
+
+// {median_m, p90_m, n}: the finish distances of the stones that really stayed in play -- each
+// shooter and struck stone whose real finish is on the sheet -- pooled; n is those stones.
+export function inPlaySummary(rows, results) {
+  const d = [];
+  rows.forEach((row, i) => {
+    const e = finishErrors(row, results[i]);
+    if (row.finish.shooter !== null) d.push(e.shooter);
+    row.finish.struck.forEach((s, k) => { if (s.to !== null) d.push(e.struck[k]); });
+  });
+  return { median_m: quantile(d, 0.5), p90_m: quantile(d, 0.9), n: d.length };
+}
+
+// {agree, really, sim}: struck stones that left play both really and in the simulation, that
+// really left play, and that the simulation took out of play.
+export function leftPlayCounts(rows, results) {
+  const c = { agree: 0, really: 0, sim: 0 };
+  rows.forEach((row, i) => {
+    for (const s of row.finish.struck) {
+      const real = s.to === null, sim = results[i].removed.some(r => r.id === s.id);
+      if (real && sim) c.agree++;
+      if (real) c.really++;
+      if (sim) c.sim++;
+    }
+  });
+  return c;
+}
+
+// The row's start as the page would throw it (R24's check line): the measured start position,
+// with the speed and heading of the page's maps, speedAt and headingAt. null without a split.
+export function plannerStart(row, P) {
+  if (!(Number.isFinite(row.split) && row.split > 0)) return null;
+  const v = speedAt(row.split, row.start.y, P);
+  const h = headingAt(row.split, spinAt(turnOf(row.curl), row.rpm, P), P);
+  return { ...row.start, vx: v * Math.sin(h), vy: -v * Math.cos(h) };
 }
 
 export const BUCKETS = ["single takeout", "one moved, stayed", "two or more moved", "touching", "thin", "full", "no shooter contact"];
@@ -75,20 +123,22 @@ export function bucketsOf(row, cut) {
   return out;
 }
 
-// Replay `row` under P, also returning the cut at the shooter's first contact (null if it has
-// none). The path to that contact does not depend on the contact values, so the cut is the same
-// whichever P.contact is used; it is read from the fitted run.
+// Replay `row` under P, also returning the cut at the shooter's first contact and where the
+// shooter's centre was then ({x, y}; both null if it has none). The path to that contact does
+// not depend on the contact values, so both are the same whichever P.contact is used; they are
+// read from the fitted run.
 export function replayWithCut(row, P) {
-  let cut = null;
+  let cut = null, at = null;
   const onContact = ({ a, b }) => {
     if (cut !== null) return;
     const [s, o] = a.id === SHOOTER_ID ? [a, b] : b.id === SHOOTER_ID ? [b, a] : [null, null];
     if (!s) return;
     const nx = o.x - s.x, ny = o.y - s.y, n = Math.hypot(nx, ny);
     cut = Math.atan2(Math.abs(s.vx * ny - s.vy * nx) / n, (s.vx * nx + s.vy * ny) / n);
+    at = { x: s.x, y: s.y };
   };
   const res = replayHit(row, P, { onContact });
-  return { res, cut };
+  return { res, cut, at };
 }
 
 // ---- the report -----------------------------------------------------------------------------
@@ -136,17 +186,37 @@ function beats(fit, base) {
 
 const beatLine = (name, c) => `- ${name}: ${c.both ? "**beaten**" : "**not beaten**"} (median ${c.median ? "lower" : "not lower"} by ${cm(Math.abs(c.dMedian))}${c.median ? "" : " (the fit is higher)"}; p90 ${c.p90 ? "lower" : "not lower"} by ${cm(Math.abs(c.dP90))}${c.p90 ? "" : " (the fit is higher)"}).`;
 
+// "y min ..., p10 ..., median ..., p90 ..., max ... m; above 1 m: k" for a list of y values.
+function yRange(ys) {
+  const q = p => fmt(quantile(ys, p));
+  return `y min ${fmt(Math.min(...ys))}, p10 ${q(0.1)}, median ${q(0.5)}, p90 ${q(0.9)}, max ${fmt(Math.max(...ys))} m; above ${SPEED_Y} m: ${ys.filter(y => y > SPEED_Y).length}`;
+}
+
 function report(c) {
-  const { from, counts, rows, runs, buckets, pooled } = c;
+  const { from, counts, rows, runs, buckets, pooled, window: w } = c;
   const L = ["# Check on unseen hits", ""];
   const fitted = runs[0];
   const fp = pooled[fitted.name], hp = pooled["Hit Lab"], pp = pooled["perfect collision"];
-  L.push(`Run ${c.date} by scripts/hitsim/check.mjs on the hits dated ${from} or later: games the fits never used (the ice and contact fits used 2026-10-24 .. 2026-11-20).`,
+  const ip = c.inPlay, lp = c.leftPlay;
+  const fits = w ? `the ice and contact fits used ${w.from} .. ${w.to}` : "no fit window is recorded in hitsim-params.mjs";
+  L.push(`Run ${c.date} by scripts/hitsim/check.mjs on the hits dated ${from} or later: games the fits never used (${fits}).`,
     "", "## Headline", "",
     `- **${rows.length} hit rows replayed**, ${fp.length} stones pooled (${rows.length} shooters plus ${fp.length - rows.length} struck stones).`,
     `- Pooled finish distance, median / p90: **fitted ${cm(quantile(fp, 0.5))} / ${cm(quantile(fp, 0.9))}**, Hit Lab ${cm(quantile(hp, 0.5))} / ${cm(quantile(hp, 0.9))}, perfect collision ${cm(quantile(pp, 0.5))} / ${cm(quantile(pp, 0.9))}.`,
     `- The fit beats a baseline when its pooled median and its pooled p90 are both lower. **Beats both: ${c.beatsBaselines ? "yes" : "no"}.**`,
-    beatLine("Hit Lab", c.vsHitLab), beatLine("Perfect collision", c.vsPerfect), "");
+    beatLine("Hit Lab", c.vsHitLab), beatLine("Perfect collision", c.vsPerfect),
+    `- **What the page quotes (R23): stones that really stayed in play**, ${ip.fitted.n} of the ${fp.length} (the rest really left play, and score 0 in the pooled figure when the simulation took them out too). Finish distance, median / p90: **fitted ${cm(ip.fitted.median_m)} / ${cm(ip.fitted.p90_m)}**, Hit Lab ${cm(ip["Hit Lab"].median_m)} / ${cm(ip["Hit Lab"].p90_m)}, perfect collision ${cm(ip["perfect collision"].median_m)} / ${cm(ip["perfect collision"].p90_m)}.`,
+    `- Struck stones that left play (fitted): really ${lp.really}, in the simulation ${lp.sim}, both ${lp.agree}.`,
+    "");
+
+  L.push("## Where the check reaches (R22)", "",
+    `Every replayed row starts in the speed zone (start.y <= ${SPEED_Y} m), so the hits it checks make contact near the tee. The page's "not yet checked" note shows when a throw's target, its contact, or a stone it moved is above ${SPEED_Y} m.`, "",
+    `- The shooter's centre at its first contact in the fitted replay, ${c.contactYs.length} rows${counts.noContact ? ` (${counts.noContact} have no shooter contact)` : ""}: ${yRange(c.contactYs)}.`,
+    `- The first-struck stone before the throw (the struck stone nearest the shooter's start), ${c.firstYs.length} rows: ${yRange(c.firstYs)}.`, "");
+
+  const pm = c.planner;
+  L.push("## The page's maps (R24)", "",
+    `- Replayed from the same start position with the speed and heading the page's maps give (speedAt, headingAt) instead of the measured ones, ${pm.n} rows with a split${pm.stopped ? ` (${pm.stopped} of them the maps call too light, and the shooter stays put)` : ""}: pooled ${cm(pm.maps.median_m)} / ${cm(pm.maps.p90_m)} against ${cm(pm.measured.median_m)} / ${cm(pm.measured.p90_m)} from the measured start; in play ${cm(pm.mapsIn.median_m)} / ${cm(pm.mapsIn.p90_m)} against ${cm(pm.measuredIn.median_m)} / ${cm(pm.measuredIn.p90_m)}. speedAt over the measured start speed: median ${fmt(pm.speed.median * 100)}%, median absolute ${fmt(pm.speed.abs50 * 100)}%, p90 absolute ${fmt(pm.speed.abs90 * 100)}%; headingAt minus the measured heading: median absolute ${fmt(pm.heading.abs50)} deg, p90 absolute ${fmt(pm.heading.abs90)} deg.`, "");
 
   L.push("## Rows", "",
     `- Hit rows dated ${from} or later: ${counts.holdout}.`,
@@ -201,6 +271,7 @@ function main(argv) {
 
 async function run(dir, { from, write }) {
   const log = m => console.error(`[${new Date().toISOString().slice(11, 19)}] ${m}`);
+  holdoutFrom(from, PARAMS.data);
   const holdout = readJsonl(path.join(dir, "hits.jsonl")).filter(r => inWindow(r, from, OPEN_END));
   const sensed = r => r.curl === "left" || r.curl === "right";
   const replayables = holdout.filter(replayable);
@@ -229,14 +300,40 @@ async function run(dir, { from, write }) {
   const vsHitLab = beats(pooled.fitted, pooled["Hit Lab"]), vsPerfect = beats(pooled.fitted, pooled["perfect collision"]);
   const beatsBaselines = vsHitLab.both && vsPerfect.both;
   const head = summarise(rows, runs[0].results);
-  log(`fitted: median ${cm(head.median_m)}, p90 ${cm(head.p90_m)} over ${head.n} rows; beats both baselines: ${beatsBaselines}`);
+  const inPlay = Object.fromEntries(runs.map(r => [r.name, inPlaySummary(rows, r.results)]));
+  const leftPlay = leftPlayCounts(rows, runs[0].results);
+  log(`fitted: median ${cm(head.median_m)}, p90 ${cm(head.p90_m)} over ${head.n} rows; beats both baselines: ${beatsBaselines}; in play ${cm(inPlay.fitted.median_m)} / ${cm(inPlay.fitted.p90_m)} over ${inPlay.fitted.n} stones`);
+
+  // R22: where the checked hits sit.
+  const contactYs = fittedRuns.filter(r => r.at).map(r => r.at.y);
+  counts.noContact = rows.length - contactYs.length;
+  const firstYs = rows.map(firstStruck).filter(Boolean).map(b => b.y);
+  // R24: the same rows thrown with the page's maps from the same start.
+  const planned = rows.map(r => ({ row: r, start: plannerStart(r, fittedP) })).filter(p => p.start);
+  const pRows = planned.map(p => p.row);
+  const pRes = planned.map(p => replayHit({ ...p.row, start: p.start }, fittedP));
+  const mRes = pRows.map(r => fittedRuns[rows.indexOf(r)].res);
+  const speedRel = planned.map(p => Math.hypot(p.start.vx, p.start.vy) / Math.hypot(p.row.start.vx, p.row.start.vy) - 1);
+  const headDiff = planned.map(p => (Math.atan2(p.start.vx, -p.start.vy) - Math.atan2(p.row.start.vx, -p.row.start.vy)) * 180 / Math.PI);
+  const abs = a => a.map(Math.abs);
+  const planner = {
+    n: planned.length, stopped: planned.filter(p => p.start.vx === 0 && p.start.vy === 0).length,
+    maps: summarise(pRows, pRes), measured: summarise(pRows, mRes),
+    mapsIn: inPlaySummary(pRows, pRes), measuredIn: inPlaySummary(pRows, mRes),
+    speed: { median: quantile(speedRel, 0.5), abs50: quantile(abs(speedRel), 0.5), abs90: quantile(abs(speedRel), 0.9) },
+    heading: { abs50: quantile(abs(headDiff), 0.5), abs90: quantile(abs(headDiff), 0.9) },
+  };
+  log(`the page's maps from the same start: pooled ${cm(planner.maps.median_m)} / ${cm(planner.maps.p90_m)} against ${cm(planner.measured.median_m)} / ${cm(planner.measured.p90_m)} over ${planner.n} rows`);
 
   const date = seattleToday();
   if (write) {
-    await writeParams({ check: { median_m: sig6(head.median_m), p90_m: sig6(head.p90_m), n: head.n, date, beatsBaselines } });
+    const ipf = inPlay.fitted;
+    await writeParams({ check: { median_m: sig6(head.median_m), p90_m: sig6(head.p90_m), n: head.n, date, beatsBaselines,
+      inPlay: { median_m: sig6(ipf.median_m), p90_m: sig6(ipf.p90_m), n: ipf.n }, leftPlay } });
   }
   const out = path.join(dir, "check.md");
-  fs.writeFileSync(out, report({ from, date, counts, rows, runs, buckets, pooled, vsHitLab, vsPerfect, beatsBaselines }));
+  fs.writeFileSync(out, report({ from, date, counts, rows, runs, buckets, pooled, vsHitLab, vsPerfect, beatsBaselines,
+    inPlay, leftPlay, contactYs, firstYs, planner, window: PARAMS.data }));
   log(`wrote ${out}`);
 }
 

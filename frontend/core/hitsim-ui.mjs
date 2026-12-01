@@ -6,9 +6,14 @@
 import { LIMIT, R } from "./constants.mjs";
 import { onSheet } from "./house.mjs";
 import { outOfPlay } from "./hitsim.mjs";
-import { TRUSTED_Y } from "./hitsim-throw.mjs";
+import { SPEED_Y } from "./hitsim-throw.mjs";
 
-export { TRUSTED_Y };
+// Where the check on real hits stops (Ruling R22): its hits all make contact below the speed
+// zone's edge, since a hit's measured start needs track speeds there (scripts/hitsim/check.md
+// gives the y-range it covered).
+export const CHECKED_Y = SPEED_Y;
+export const GUARD_NOTE = "Hits this far up the house aren't checked against real ones yet.";
+const NOT_CHECKED = "Not yet checked against real hits.";
 
 // Named weights beside the split slider. Approximate placeholders, for the user to refine.
 export const WEIGHT_MARKS = [
@@ -73,7 +78,7 @@ export function editHouse(stones, action) {
 
 // Whether a throw reaches past where hits have been checked against real ones: its
 // target, its contact, or any stone it moved more than 1 cm started or finished above
-// TRUSTED_Y. `plan` is planThrow's, `result` throwAndRun's (null before the throw: then
+// CHECKED_Y. `plan` is planThrow's, `result` throwAndRun's (null before the throw: then
 // only the target and the contact), `before` the set-up.
 export function needsNote(plan, result, before) {
   if (!plan || plan.invalid) return false;
@@ -89,14 +94,18 @@ export function needsNote(plan, result, before) {
       if (e && Math.hypot(e.x - b.x, e.y - b.y) > MOVED_M) ys.push(b.y, e.y);
     }
   }
-  return ys.some(y => y > TRUSTED_Y);
+  return ys.some(y => y > CHECKED_Y);
 }
 
-// The check's numbers as one plain sentence, or null with no check yet.
+// The check's numbers as one plain sentence (Ruling R23): how far from the real finish a stone
+// that really stayed in play ends up. Stones that left play, really and in the simulation, score
+// 0 in the check's pooled headline, which would flatter this sentence.
 export function accuracyNote(P) {
   const c = P.check;
-  if (!c) return null;
+  if (!c?.inPlay) return NOT_CHECKED;
   const cm = m => Math.round(m * 100);
-  return `Checked on ${c.n.toLocaleString("en-US")} real hits: stones typically finish within `
-    + `${cm(c.median_m)} cm of where the real ones did (9 in 10 within ${cm(c.p90_m)} cm).`;
+  const caveat = c.beatsBaselines ? "" : " (no better than a textbook collision yet)";
+  return `Checked on ${c.n.toLocaleString("en-US")} real hits near the tee${caveat}: a stone that stays `
+    + `in play typically finishes within ${cm(c.inPlay.median_m)} cm of where the real one did `
+    + `(9 in 10 within ${cm(c.inPlay.p90_m)} cm).`;
 }

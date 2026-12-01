@@ -17,6 +17,7 @@
 //   optimum, at most 80 iterations each.
 //   If one loss evaluation over the rows takes over 10 s the fit and bootstrap run on a seeded
 //   subsample of whole games holding about 3,000 hits (R5); the report says so.
+//   It writes check: null (R25): run check.mjs next, then rebuild the site (scripts/hitsim/README.md).
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -81,6 +82,13 @@ export function fitContact(rows, P, opts = {}) {
   const p = paramsOf(r.x, P);
   return { contact: { eFull: p.contact.eFull, eThin: p.contact.eThin, kappa: p.contact.kappa, mu: p.contact.mu },
     loss: r.loss, evals: r.evals };
+}
+
+// What the fit hands writeParams: the contact, spinFactor held (R15), the games and hit rows it
+// used (R17; from, to and rocks stay as fit_ice wrote them), and no check: the old one was of
+// other values, so the page says "not yet checked" until check.mjs runs (R25).
+export function contactPatch({ date, games, hits, contact }) {
+  return { version: date, fitted: true, data: { games, hits }, contact, throw: { spinFactor: SEED_SPIN }, check: null };
 }
 
 // ---- the report ---------------------------------------------------------------------------
@@ -166,12 +174,8 @@ async function run(dir, { from, to, reps, seed, write, report: reportPath }) {
   const seedEval = evaluate(rows, base), fitEval = evaluate(rows, P);
   const games = new Set(rows.map(r => r.sid)).size;
   if (write) {
-    await writeParams({
-      version: seattleToday(), fitted: true,
-      data: { games, hits: rows.length },       // what this fit used; from, to and rocks stay as fit_ice wrote them
-      contact: Object.fromEntries(KEYS.map(k => [k, sig6(P.contact[k])])),
-      throw: { spinFactor: SEED_SPIN },
-    });
+    await writeParams(contactPatch({ date: seattleToday(), games, hits: rows.length,
+      contact: Object.fromEntries(KEYS.map(k => [k, sig6(P.contact[k])])) }));
   }
   const out = reportPath ?? path.join(dir, "contact-fit.md");
   fs.writeFileSync(out, report({ from, to, reps, hitsAll, skipped, rows, subsample, evalS, full, boot, base, P, seedEval, fitEval, games }));
