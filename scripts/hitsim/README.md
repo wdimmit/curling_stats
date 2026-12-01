@@ -89,20 +89,37 @@ address (design: `docs/superpowers/specs/2026-12-01-try-this-shot-design.md`).
 
 - **Where it lives.** `frontend/core/tryshot.mjs` builds and reads the hand-over (`shotToTry`,
   `encodeTry`, `decodeTry`, `tryFromUrl`); it is pure and goes into the game viewer's bundle, so it
-  must not import `hitsim*.mjs`. The menu item is in `frontend/viewer/App.jsx`. The page reads it in
-  `frontend/site/HitSim.jsx` and `setupFromTry` (`hitsim-ui.mjs`) turns it into the page's set-up,
-  with the house put in through `editHouse`.
-- **The format.** `#shot=` and the base64url (no padding) of UTF-8 JSON, `{v: 1, from: {url, label},
-  house, shot, after, notes}`. `house` and `after` are rows `["r"|"y", x, y]` in the sheet frame
-  (metres, tee origin, +y up-sheet, +x the thrower's right): `house` is `stones_before`, `after` the
-  rock's result. `shot` is `{color, split, turn, rpm}` (null where not recorded: the page uses
-  Normal, in-turn, 10 rpm) plus `kind: "hit"` with `target` (an index into `house`) and `impact`, or
-  `kind: "draw"` with `lineX` (x at the far hog line, from the line's hog crossing) or else
-  `through` (the first track point at y <= 3 m). `notes` are what the sender couldn't say, shown as
-  they are. `decodeTry` takes only `v: 1` with a `house` array and a `shot` object. Unknown fields
-  are ignored, and anything it can't read (a bad or other-version payload, a bad row) opens the
-  page empty, as `/hits/try` does without a hash; a row of `house` it can't read, or a stone the page
-  won't set up, is left out with a note. Change the shape, and `v`, together.
+  must not import `hitsim*.mjs`. The menu item is in `frontend/viewer/App.jsx`, offered for a rock
+  that was seen and not hogged. The page reads the hash in `frontend/site/HitSim.jsx` (again when a
+  new `#shot=` is pasted into an open tab) and `setupFromTry` (`hitsim-ui.mjs`) turns it into the
+  page's set-up, with the house put in through `editHouse`.
+- **The format.** `#shot=` and the base64url (no padding) of UTF-8 JSON, `{v: 1, from, house, shot,
+  after, notes}`. `from` is `{url, label}`, or null when there is no way back (see below). `house`
+  and `after` are rows `["r"|"y", x, y]` in the sheet frame (metres, tee origin, +y up-sheet, +x the
+  thrower's right): `house` is `stones_before`, `after` the rock's result. `shot` is `{color, split,
+  turn, rpm}`, each null where not recorded, plus `played` ("in-turn" / "out-turn": the turn as the
+  game page names it, from the thrower's hack; absent when it can't say), plus `kind: "hit"` with
+  `target` (an index into `house`) and `impact`, or `kind: "draw"` with `lineX` (x at the far hog
+  line, from the line's hog crossing) or else `through` (the first track point at y <= 3 m). `turn`
+  is always a right-hander's (in-turn curls right): a left-hander's rock has `played` the other way,
+  and the page opens it on the right-hander's turn that curls the same way, with a note.
+  `notes` are what the sender couldn't say, one per field: "Turn not recorded: in-turn.", "Spin rate
+  not recorded: 10 rpm.", "Split not recorded: Hack weight." (a draw) or "...: Normal weight." (a
+  hit), "The house before this rock isn't known.", "The stone this rock hit isn't in the house before
+  it: ...", "Line not recorded." (`tryshot.mjs` exports them). With no split a draw opens at Hack
+  (12.5 s) and a hit at Normal (9.5 s), the user's call of 12-01; the page adds the split note for
+  the mode it opens in, so a hit whose target is left out (a draw) gets the Hack one.
+  `decodeTry` takes only `v: 1` with a `house` array and a `shot` object; unknown fields are ignored,
+  and a payload it can't read (bad, or another version) opens the page empty, as `/hits/try` does
+  without a hash. Change the shape, and `v`, together.
+- **What the page accepts.** The link can be written by anyone, so `setupFromTry` bounds it: a split
+  outside 5-25 s is taken as not recorded (the default for the mode, and its note), rpm is clamped to
+  0-30 and `lineX` to +-2.4 m, a `through` point with |x| > 2.4 m is taken as no line ("Line not
+  recorded."), and only the first 16 rows of `house` and of `after` are used. A row of `house` it
+  can't read, a stone outside the area that can be set up, or one `editHouse` would move more than
+  15 cm (a frozen pair read too close is nudged to touching) is left out with a note, and the rest
+  of the house is set up; a hit on a stone left out becomes a draw. Only the notes above are shown,
+  each once (any other text is dropped), and the back link's label is cut to 80 characters.
 - **The back link.** `from.url` is where "Back to the game" goes. On `/c/` (the edit address) the
   link would carry edit access to whoever it is sent, so `tryFromUrl` returns the chart's view-only
   `share_url` path with the rock's hash (null if the chart has none); `/g/` and `/s/` go back to

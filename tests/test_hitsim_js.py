@@ -976,19 +976,57 @@ def test_try_state_for_the_first_rock():
     assert not any("house" in n for n in out["st"]["notes"])
 
 
+RPM_NOTE = "Spin rate not recorded: 10 rpm."
+TURN_NOTE = "Turn not recorded: in-turn."
+HACK_NOTE = "Split not recorded: Hack weight."
+NORMAL_NOTE = "Split not recorded: Normal weight."
+HOUSE_NOTE = "The house before this rock isn't known."
+
+
 def test_try_state_notes():
+    """One note per field not recorded (final review I2: a rock with a turn but no rpm kept its
+    turn beside a note that said neither was recorded). No split: a draw opens at Hack weight, a
+    hit at Normal (the user, 12/01), and the note says which."""
     out = run_js(TRY, TRY_PRELUDE + """
       const { s } = drawRock();
       const bare = { ...s, spin: undefined, long_split_s: null };
+      const h = hitRock().s;
       out({ a: shotToTry(bare, { houseKnown: true }), b: shotToTry(bare, { houseKnown: false }),
             c: shotToTry({ ...s, missing: true }, {}),
-            d: shotToTry({ ...s, spin: { rpm: null } }, { houseKnown: true }) });""")
-    both = ["Spin not recorded: in-turn, 10 rpm.", "Split not recorded: Normal weight."]
-    assert out["a"]["notes"] == both
+            d: shotToTry({ ...s, spin: { rpm: null } }, { houseKnown: true }),
+            e: shotToTry({ ...s, line: { ...s.line, curl: null } }, { houseKnown: true }),
+            hit: shotToTry({ ...h, long_split_s: null }, { houseKnown: true }),
+            gone: shotToTry({ ...h, long_split_s: null, stones_before: [] }, { houseKnown: true }),
+            known: [...TRY_NOTES] });""")
+    assert out["a"]["notes"] == [RPM_NOTE, HACK_NOTE]
     assert out["a"]["shot"]["rpm"] is None and out["a"]["shot"]["split"] is None
-    assert out["b"]["notes"] == both + ["The house before this rock isn't known."]
+    assert out["a"]["shot"]["turn"] in ("in", "out")         # the turn it has is kept, and not noted
+    assert out["b"]["notes"] == [RPM_NOTE, HOUSE_NOTE, HACK_NOTE]
     assert out["c"] is None
-    assert out["d"]["notes"] == ["Spin not recorded: in-turn, 10 rpm."]
+    assert out["d"]["notes"] == [RPM_NOTE]
+    assert out["e"]["notes"] == [TURN_NOTE] and out["e"]["shot"]["turn"] is None
+    assert "played" not in out["e"]["shot"]
+    assert out["hit"]["shot"]["kind"] == "hit" and out["hit"]["notes"] == [NORMAL_NOTE]
+    assert out["gone"]["shot"]["kind"] == "draw" and HACK_NOTE in out["gone"]["notes"]
+    assert NORMAL_NOTE not in out["gone"]["notes"]
+    assert sorted(out["known"]) == sorted([
+        RPM_NOTE, TURN_NOTE, HACK_NOTE, NORMAL_NOTE, HOUSE_NOTE, "Line not recorded.",
+        "The stone this rock hit isn't in the house before it: shown as a draw along its line.",
+        "Thrown left-handed: set as a right-hander's in-turn, which curls the same way.",
+        "Thrown left-handed: set as a right-hander's out-turn, which curls the same way."])
+
+
+def test_try_state_names_the_turn_as_the_game_page_does():
+    """Final review M6: `played` is line.mjs turnName, from the thrower's hack; `turn` stays the
+    curl's, as a right-hander would throw it."""
+    out = run_js(TRY, TRY_PRELUDE + """
+      const { s } = drawRock();
+      const flip = { left: 'right', right: 'left' };
+      out({ curl: turnOf(s), right: shotToTry(s, {}).shot,
+            left: shotToTry({ ...s, hack: { ...s.hack, side: flip[hackOf(s)] } }, {}).shot });""")
+    rh = {"right": "in", "left": "out"}[out["curl"]]
+    assert out["right"]["turn"] == rh and out["right"]["played"] == f"{rh}-turn"
+    assert out["left"]["turn"] == rh and out["left"]["played"] == f"{ {'in': 'out', 'out': 'in'}[rh]}-turn"
 
 
 def test_try_state_for_a_hit_whose_target_is_not_in_the_house():
@@ -1025,7 +1063,7 @@ TRY_HIT = {"v": 1, "from": {"url": "/g/s_1/#e=3&s=6", "label": "End 4 · Rock 7 
            "shot": {"color": "red", "split": 12.54, "turn": "in", "rpm": 11.4,
                     "kind": "hit", "target": 1, "impact": 1.274},
            "after": [["y", -1.1, -1.5], ["r", -0.5, 0.6], ["y", 0.9, 2.5]],
-           "notes": ["Spin not recorded: in-turn, 10 rpm."]}
+           "notes": ["The house before this rock isn't known."]}
 
 
 def setup(state):
@@ -1061,6 +1099,12 @@ def test_setup_from_try_drops_what_cannot_be_set_up():
                       "shot": {**TRY_HIT["shot"], "target": 1}})
     assert len(touching["stones"]) == 2 and LEFT_OUT not in touching["notes"]
     assert touching["mode"] == "hit" and touching["targetId"] == touching["stones"][1]["id"]
+    # final review M1: a frozen pair read 12 cm too close (2R is 0.284 m) stays, the later stone
+    # nudged out to touching; 15 cm is the limit, so the pair above (18 cm) still loses one
+    frozen = setup({**st, "house": [["y", 0.0, 0.0], ["r", 0.164, 0.0]],
+                    "shot": {**TRY_HIT["shot"], "target": 1}})
+    assert LEFT_OUT not in frozen["notes"] and frozen["mode"] == "hit"
+    assert [(t["x"], t["y"]) for t in frozen["stones"]] == [(0.0, 0.0), (pytest.approx(0.284), 0.0)]
 
 
 def test_setup_from_try_resolves_a_through_point():
@@ -1080,12 +1124,87 @@ def test_setup_from_try_resolves_a_through_point():
 
 
 def test_setup_from_try_fills_in_what_was_not_recorded():
+    """No split: a draw opens at Hack (12.5 s), a hit at Normal (9.5 s), the user's call of 12/01,
+    and the page's own split note says which; one it was handed (here a stale Normal on a draw) is
+    dropped. A hit whose target is left out opens as a draw, so at Hack."""
     st = {"v": 1, "house": [], "shot": {"color": "yellow", "split": None, "turn": None, "rpm": None, "kind": "draw"},
-          "after": [], "notes": ["Spin not recorded: in-turn, 10 rpm.", "Split not recorded: Normal weight."]}
+          "after": [], "notes": [TURN_NOTE, RPM_NOTE, NORMAL_NOTE]}
     s = setup(st)
-    assert (s["color"], s["split"], s["turn"], s["rpm"]) == ("yellow", 9.5, "in", 10)
+    assert (s["color"], s["split"], s["turn"], s["rpm"]) == ("yellow", 12.5, "in", 10)
     assert s["mode"] == "draw" and s["lineX"] == 0 and s["from"] is None and s["stones"] == []
-    assert s["notes"] == st["notes"] and s["ghosts"] == []
+    assert s["notes"] == [TURN_NOTE, RPM_NOTE, HACK_NOTE] and s["ghosts"] == []
+    hit = setup({**TRY_HIT, "shot": {**TRY_HIT["shot"], "split": None}, "notes": []})
+    assert hit["mode"] == "hit" and hit["split"] == 9.5 and hit["notes"] == [NORMAL_NOTE]
+    assert hit["asPlayed"] == "The shot as played: red, in-turn 11 rpm."
+    gone = setup({**TRY_HIT, "house": [["y", 0.3, 7.0]], "shot": {**TRY_HIT["shot"], "split": None, "target": 0},
+                  "notes": [NORMAL_NOTE]})
+    assert gone["mode"] == "draw" and gone["split"] == 12.5
+    assert HACK_NOTE in gone["notes"] and NORMAL_NOTE not in gone["notes"]
+
+
+def test_setup_from_try_bounds_a_crafted_link():
+    """Final review I1: the link can be crafted, and a split of 0 or near it put the weight map's
+    rest at -inf or billions of metres, which froze the page in planDraw, planThrow or (through a
+    `through` point) setupFromTry itself. Each case is set up and planned well inside a second."""
+    draw = {**TRY_HIT, "shot": {"color": "red", "split": 14, "turn": "in", "rpm": 10, "kind": "draw", "lineX": 0.2},
+            "notes": []}
+    hit = {**TRY_HIT, "notes": []}
+    cases = {f"hit-{v}": {**hit, "shot": {**hit["shot"], "split": v}} for v in (0, 0.001, -5, 1e9)}
+    cases.update({f"draw-{v}": {**draw, "shot": {**draw["shot"], "split": v}} for v in (0, 0.001, -5, 1e9)})
+    cases.update({
+        "through-split-0": {**draw, "shot": {**draw["shot"], "split": 0, "lineX": None, "through": [0.5, 3.0]}},
+        "rpm": {**draw, "shot": {**draw["shot"], "rpm": 1e6}},
+        "lineX": {**draw, "shot": {**draw["shot"], "lineX": 1e6}},
+        "lineX-neg": {**draw, "shot": {**draw["shot"], "lineX": -1e6}},
+        "through-off": {**draw, "shot": {**draw["shot"], "lineX": None, "through": [1e6, 3.0]},
+                        "notes": ["Line not recorded."]},
+    })
+    # 20,000 rows (built in node: too long for a command line), 30 cm apart and 14 to a row, so
+    # the first 16 all fit
+    out = run_js(SETUP, f"""const cases = {json.dumps(cases)};
+      const rows = Array.from({{ length: 20000 }}, (_, i) =>
+        [i % 2 ? 'r' : 'y', Math.round((-2 + (i % 14) * 0.3) * 100) / 100, Math.round((-1.5 + Math.floor(i / 14) * 0.3) * 100) / 100]);
+      cases.rows = {{ ...cases['hit-0'], shot: {json.dumps(hit["shot"])}, house: rows, after: rows }};
+      const res = {{}};
+      for (const [k, st] of Object.entries(cases)) {{
+        const t0 = performance.now();
+        const s = setupFromTry(st, SEED);
+        const plan = s.mode === 'draw'
+          ? planDraw({{ color: s.color, lineX: s.lineX, split: s.split, turn: s.turn, rpm: s.rpm }}, SEED)
+          : planThrow({{ color: s.color, targetId: s.targetId, impactAngle: s.impactAngle, split: s.split,
+                        turn: s.turn, rpm: s.rpm }}, s.stones, SEED);
+        res[k] = {{ ms: performance.now() - t0, s, invalid: plan.invalid ?? null }};
+      }}
+      out(res);""")
+    for k, r in out.items():
+        assert r["ms"] < 1000, (k, r["ms"])
+    for v in ("0", "0.001", "-5", "1000000000.0"):
+        h, d = out[f"hit-{v}"]["s"], out[f"draw-{v}"]["s"]
+        assert h["mode"] == "hit" and h["split"] == 9.5 and h["notes"] == [NORMAL_NOTE], v
+        assert d["mode"] == "draw" and d["split"] == 12.5 and d["notes"] == [HACK_NOTE], v
+        assert h["asPlayed"] == "The shot as played: red, in-turn 11 rpm.", v
+    t = out["through-split-0"]["s"]
+    assert t["split"] == 12.5 and abs(t["lineX"]) <= 2.4 and t["lineX"] != 0.5 and t["notes"] == [HACK_NOTE]
+    assert out["rpm"]["s"]["rpm"] == 30 and out["rpm"]["s"]["asPlayed"].endswith("in-turn 30 rpm.")
+    assert out["lineX"]["s"]["lineX"] == 2.4 and out["lineX-neg"]["s"]["lineX"] == -2.4
+    off = out["through-off"]["s"]
+    assert off["lineX"] == 0 and off["notes"] == ["Line not recorded."]
+    many = out["rows"]["s"]
+    assert len(many["stones"]) == 16 and len(many["ghosts"]) == 16 and many["notes"] == [LEFT_OUT]
+    assert many["mode"] == "hit"
+
+
+def test_speed_after_is_bounded():
+    """Final review I1, belt and braces: a distance that isn't finite is 0, and an absurd one
+    still finishes."""
+    out = run_js(THROW, """const t0 = performance.now();
+      const far = speedAfter(0, -2.6e9, SEED.ice);
+      out({ ms: performance.now() - t0, far: typeof far,
+            bad: [speedAfter(NaN, 1, SEED.ice), speedAfter(1, NaN, SEED.ice), speedAfter(Infinity, 1, SEED.ice),
+                  speedAfter(1, -Infinity, SEED.ice)],
+            zero: speedAt(0, 6.4, SEED) });""")
+    assert out["ms"] < 1000 and out["far"] == "number"
+    assert out["bad"] == [0, 0, 0, 0] and out["zero"] == 0
 
 
 def test_setup_from_try_back_link_stays_on_the_site():
@@ -1098,6 +1217,36 @@ def test_setup_from_try_back_link_stays_on_the_site():
     assert out[0] == {"url": "/g/s_1/#e=3&s=6", "label": "x"}
     assert out[1] == {"url": "https://curling.example/s/abc/#e=1&s=2", "label": "x"}
     assert out[2:] == [None] * 7
+
+
+def test_setup_from_try_shows_only_its_own_words():
+    """Final review M3: the notes and the label come from a link anyone can write. Only tryshot.mjs's
+    notes are shown (each once), and the label is cut to 80 characters (whole ones)."""
+    label = "é" * 79 + "\U0001F600" + "x" * 50
+    s = setup({**TRY_HIT, "from": {"url": "/g/s_1/", "label": label},
+               "notes": ["Call 555-0100 to claim your prize", "Line not recorded.", "Line not recorded.", 7,
+                         HOUSE_NOTE, "Spin not recorded: in-turn, 10 rpm."]})
+    assert s["notes"] == ["Line not recorded.", HOUSE_NOTE]
+    assert s["from"]["label"] == "é" * 79 + "\U0001F600"
+
+
+def test_setup_from_try_for_a_left_hander():
+    """Final review M6: the as-played line names the turn as the game page does (from the hack);
+    the page's turn stays the curl's, and a left-hander's rock says so in a note."""
+    out = run_js(TRY + SETUP, TRY_PRELUDE + """
+      const { s } = drawRock();
+      const flip = { left: 'right', right: 'left' };
+      const rh = shotToTry(s, {}), lh = shotToTry({ ...s, hack: { ...s.hack, side: flip[hackOf(s)] } }, {});
+      const bare = { ...rh, shot: { ...rh.shot, played: undefined } };
+      out({ rh: setupFromTry(rh, SEED), lh: setupFromTry(lh, SEED), bare: setupFromTry(bare, SEED),
+            rhShot: rh.shot, lhShot: lh.shot });""")
+    turn = out["rhShot"]["turn"]
+    other = {"in": "out", "out": "in"}[turn]
+    assert out["rh"]["asPlayed"] == out["bare"]["asPlayed"] and f" {turn}-turn " in out["rh"]["asPlayed"]
+    assert not any(n.startswith("Thrown left-handed") for n in out["rh"]["notes"])
+    assert out["lhShot"]["played"] == f"{other}-turn" and f" {other}-turn " in out["lh"]["asPlayed"]
+    assert out["lh"]["turn"] == out["rh"]["turn"] == turn
+    assert f"Thrown left-handed: set as a right-hander's {turn}-turn, which curls the same way." in out["lh"]["notes"]
 
 
 def test_as_played_line():

@@ -6962,6 +6962,17 @@ class TestTheWideMoreMenu:
         # Nothing to offer, no ⋯.
         assert "{wide && !more ? null : (" in app
 
+    def test_try_this_shot_is_offered_for_a_rock_that_reached_the_house(self):
+        """Final review M2: a rock never seen has no house to hand over, and a hogged one never
+        got there. (The gate is plain code in the header; a source pin, as for the rest here.)"""
+        app = (self.ROOT / "frontend/viewer/App.jsx").read_text()
+        assert ('const tryable = config.hosted && !!rock && !rock.missing && rock.shot_type !== "hogged";'
+                in app)
+        assert "hidden={!tryable}" in app
+        # M7: the page's name, not the old one
+        assert 'title="Open Try a shot on this rock\'s house, with this shot queued"' in app
+        assert "hit simulator on this rock" not in app
+
     def test_it_closes_like_the_phone_s(self):
         app = (self.ROOT / "frontend/viewer/App.jsx").read_text()
         assert '|| ev.target.closest("#more") || ev.target.closest("#playback")) return;' in app

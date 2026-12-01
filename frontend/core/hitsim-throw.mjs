@@ -17,6 +17,10 @@ const SUBSTEPS = 10;               // backward ice steps per approach point
 const BEHIND_COS = 0.05;           // contact normal vs. the incoming velocity
 const TOO_LIGHT = 0.05;            // m/s at contact: slower, and the stone stops before (or as) it gets there
 const ALONG_STEP = 0.01;           // m, speedAfter's step
+// speedAfter's most steps (1 km of path at ALONG_STEP). Real paths are tens of metres; this
+// only stops an absurd distance (a split near 0 puts the weight map's rest billions of metres
+// away) from freezing the page.
+const ALONG_MAX_STEPS = 100000;
 
 // How much of the target the shooter's line covers: 1 for a full hit, 0 for a graze.
 export function rockCovered(cutRad) {
@@ -25,10 +29,12 @@ export function rockCovered(cutRad) {
 
 // Speed (m/s) after `dist` metres of path through the ice from speed v: forwards (dist > 0) the
 // stone slows, and is 0 once it has stopped; backwards (dist < 0) it speeds up. The ice's slowing
-// law integrated in v^2, which stays smooth down to rest: d(v^2)/ds = -2 a(v). A negative v is 0.
+// law integrated in v^2, which stays smooth down to rest: d(v^2)/ds = -2 a(v). A negative v is 0,
+// and so is the answer for a v or dist that isn't finite.
 export function speedAfter(v, dist, ice) {
+  if (!Number.isFinite(v) || !Number.isFinite(dist)) return 0;
   let e = Math.max(v, 0) ** 2;
-  const n = Math.max(1, Math.ceil(Math.abs(dist) / ALONG_STEP));
+  const n = Math.min(ALONG_MAX_STEPS, Math.max(1, Math.ceil(Math.abs(dist) / ALONG_STEP)));
   const h = dist / n;
   const f = u => -2 * alongDecel(Math.sqrt(Math.max(u, 0)), ice);
   for (let i = 0; i < n && dist !== 0; i++) {

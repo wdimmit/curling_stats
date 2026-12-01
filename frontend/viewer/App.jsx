@@ -866,11 +866,11 @@ function Header({ doc, config, ui, status, queue, view, shot, dispatch, goTo, de
   );
   // The rock on screen on the hit simulator, in a new tab: the house it was thrown
   // into, the rock queued, what really happened shown faintly. A rock never seen
-  // has no house to hand over.
+  // has no house to hand over, and a hogged one never reached it.
   const rock = view.ends[ui.ei]?.shots[ui.si];
-  const tryable = config.hosted && !!rock && !rock.missing;
+  const tryable = config.hosted && !!rock && !rock.missing && rock.shot_type !== "hogged";
   const tryBtn = (
-    <button id="tryBtn" title="Open the hit simulator on this rock's house, with this shot queued"
+    <button id="tryBtn" title="Open Try a shot on this rock's house, with this shot queued"
             hidden={!tryable}
             onClick={() => {
               const prev = ui.si > 0 ? view.ends[ui.ei].shots[ui.si - 1] : null;

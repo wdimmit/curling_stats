@@ -181,7 +181,8 @@ the queued shot in its own state; editing the set-up doesn't rewrite the address
 ### Edge cases
 
 - **No spin recorded** (old games, schema < 9, or no rpm): in-turn, 10 rpm, and a note.
-- **No split:** Normal, and a note.
+- **No split:** a draw opens at Hack weight (12.5 s) and a hit at Normal (9.5 s), with a note that
+  says which (user decision, 12/01). A hit that opens as a draw (its target left out) gets Hack.
 - **House not known** (`state_known === false`, a joined-late first end): open with what there is
   and a note.
 - **A stone outside the placeable area:** dropped, with a note (the set-up's existing limits).

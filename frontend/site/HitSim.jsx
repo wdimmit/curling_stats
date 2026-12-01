@@ -10,13 +10,14 @@
  * Opened from a game (`#shot=…`, core/tryshot.mjs) it starts on that rock's house with the
  * shot queued, the real house after it as faded stones, a link back to the game, the shot as
  * played and any notes. A missing or malformed hash opens it empty. The address is never
- * rewritten: the queued shot lives in the page's state.
+ * rewritten: the queued shot lives in the page's state. Another `#shot=` link pasted into the
+ * open tab sets it up afresh.
  *
  * With accounts on it is for people signed in, like the ice reports.
  *
  * Laid out by the site's PHONE_QUERY, as the viewer is: on a phone everything stacks under
  * the sheet; elsewhere the controls sit beside it. */
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { signIn } from "./auth.js";
 import { HitSimSheet } from "./HitSimSheet.jsx";
 import { signInTrouble } from "./signinState.mjs";
@@ -269,13 +270,22 @@ export function HitSim() {
   const { user, ready, accounts } = useAuthUser();
   const signedOut = ready && accounts && !user;
   const [err, setErr] = useState("");
-  // Read once: the page keeps the queued shot in its own state from here on.
-  const [opened] = useState(() => decodeTry(location.hash));
+  // The hand-over the page was opened with, and `n`, bumped for each one pasted in after: the
+  // simulator is keyed on it, so a new `#shot=` sets the page up afresh, as a load of that link
+  // would. A hash without `shot=` leaves the page as it is.
+  const [opened, setOpened] = useState(() => ({ n: 0, state: decodeTry(location.hash) }));
+  useEffect(() => {
+    const onHash = () => {
+      if (location.hash.includes("shot=")) setOpened(o => ({ n: o.n + 1, state: decodeTry(location.hash) }));
+    };
+    addEventListener("hashchange", onHash);
+    return () => removeEventListener("hashchange", onHash);
+  }, []);
   return (
     <>
       <Header links={[["/", "All games"], ["/hits/try", "Try a shot", true]]} />
       <main>
-        {opened ? null : (
+        {opened.state ? null : (
           <p className="muted" style={{ marginTop: 0 }}>Set up stones in the house, then throw a hit
           (pick a stone and where to strike it) or a draw (pick where it stops), choose the weight and
           the turn, and see where everything finishes.</p>
@@ -288,7 +298,7 @@ export function HitSim() {
               Sign in</button>
             {err ? <p className="muted">{err}</p> : null}
           </Card>
-        ) : !ready ? <p className="muted">Loading…</p> : <Simulator opened={opened} />}
+        ) : !ready ? <p className="muted">Loading…</p> : <Simulator key={opened.n} opened={opened.state} />}
       </main>
     </>
   );

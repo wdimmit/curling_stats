@@ -9,6 +9,7 @@ import { onSheet } from "./house.mjs";
 import { outOfPlay } from "./hitsim.mjs";
 import { lineXFrom } from "./hitsim-draw.mjs";
 import { SPEED_Y } from "./hitsim-throw.mjs";
+import { LINE_NOTE, SPLIT_NOTES, TRY_NOTES, leftHandedNote } from "./tryshot.mjs";
 
 // Where the check on real hits stops (Ruling R22): its hits all make contact below the speed
 // zone's edge, since a hit's measured start needs track speeds there (scripts/hitsim/check.md
@@ -120,11 +121,28 @@ export function accuracyNote(P) {
 export const LEFT_OUT_NOTE = "A stone outside the area that can be set up was left out.";
 const TARGET_LEFT_OUT_NOTE = "The stone this rock hit was left out: shown as a draw.";
 const FULL = Math.PI / 2;        // the page's default impact point: a full hit
-const NORMAL = WEIGHT_MARKS.find(m => m.name === "Normal").split;
+// The weight a hand-over with no split opens at (the user, 12/01): a draw at Hack, a hit at Normal.
+const NO_SPLIT = {
+  draw: WEIGHT_MARKS.find(m => m.name === "Hack").split,
+  hit: WEIGHT_MARKS.find(m => m.name === "Normal").split,
+};
 // A played stone editHouse would move further than this to set it up is left out rather than
-// shown somewhere it wasn't. Under it, frozen stones measured a few cm inside 2R stay, nudged
-// to touching.
-const NUDGE_OK_M = 0.05;
+// shown somewhere it wasn't. Under it, frozen stones read up to 15 cm inside 2R stay, the later
+// one nudged out to touching: of the stones a 5 cm limit left out on real rocks, 235 of 291 were
+// one of a frozen pair read a few cm too close.
+const NUDGE_OK_M = 0.15;
+// What a hand-over may ask for, since it is a link anyone can be sent: the engine's step counts
+// grow with the distances the weight map gives, and a split near 0 puts its rest billions of
+// metres away, which froze the page. A split outside SPLITS is taken as not recorded; rpm and
+// lineX are clamped; a `through` point off the sheet (|x| > LINE_X) is taken as no line; of
+// `house` and `after`, rows past MAX_ROWS are dropped.
+const SPLITS = [5, 25];
+const RPMS = [0, 30];
+const LINE_X = 2.4;
+const MAX_ROWS = 16;
+const LABEL_MAX = 80;            // characters of the back link's label
+const SPLIT_NOTE_SET = new Set(Object.values(SPLIT_NOTES));
+const PLAYED = new Set(["in-turn", "out-turn"]);
 
 const num = v => typeof v === "number" && Number.isFinite(v);
 const colourOf = c => ({ r: "red", y: "yellow" })[c] ?? null;
@@ -144,14 +162,19 @@ function backLink(from, origin) {
       ok = (u.protocol === "https:" || u.protocol === "http:") && u.origin === origin;
     } catch { ok = false; }
   }
-  return ok ? { url, label: typeof from.label === "string" ? from.label : "" } : null;
+  if (!ok) return null;
+  // Capped by code point, so a long label is never cut through a character.
+  return { url, label: typeof from.label === "string" ? [...from.label].slice(0, LABEL_MAX).join("") : "" };
 }
 
-// "The shot as played: red, 12.5 s, in-turn 11 rpm.", leaving out what wasn't recorded.
+// "The shot as played: red, 12.5 s, in-turn 11 rpm.", leaving out what wasn't recorded. The turn
+// is the game page's name for it (`played`, from the thrower's hack) when there is one, else the
+// right-hander's.
 export function asPlayedLine(shot) {
   const parts = [shot?.color === "yellow" ? "yellow" : "red"];
   if (num(shot?.split)) parts.push(`${shot.split.toFixed(1)} s`);
-  const turn = shot?.turn === "in" || shot?.turn === "out" ? `${shot.turn}-turn` : null;
+  const turn = PLAYED.has(shot?.played) ? shot.played
+    : shot?.turn === "in" || shot?.turn === "out" ? `${shot.turn}-turn` : null;
   const rpm = num(shot?.rpm) ? `${Math.round(shot.rpm)} rpm` : null;
   if (turn || rpm) parts.push([turn, rpm].filter(Boolean).join(" "));
   return `The shot as played: ${parts.join(", ")}.`;
@@ -161,15 +184,22 @@ export function asPlayedLine(shot) {
 // (one it refuses, or would move more than NUDGE_OK_M, is left out, with LEFT_OUT_NOTE once), the
 // shot (a hit on a stone left out becomes a draw on the shot's line), and what is shown beside
 // it: the real "after" house as ghosts, the back link (kept only on this site, see backLink;
-// `origin` is the page's), the as-played line and the notes. Unrecorded split, turn and rpm are
-// the page's defaults: Normal, in-turn, 10 rpm.
+// `origin` is the page's), the as-played line and the notes. Unrecorded turn and rpm are the
+// page's defaults, in-turn and 10 rpm; an unrecorded split is NO_SPLIT for the mode the page
+// opens in, with the note for it. The link can be crafted, so what it asks for is bounded
+// (SPLITS, RPMS, LINE_X, MAX_ROWS) and only the notes tryshot.mjs writes are shown.
 export function setupFromTry(state, P, origin = null) {
   const shot = state?.shot ?? {};
-  const notes = (Array.isArray(state?.notes) ? state.notes : []).filter(n => typeof n === "string");
+  const notes = [];
+  const note = n => { if (!notes.includes(n)) notes.push(n); };
+  // A split note is the page's to add, for the mode it opens in (below).
+  (Array.isArray(state?.notes) ? state.notes : []).filter(n => TRY_NOTES.has(n) && !SPLIT_NOTE_SET.has(n))
+    .forEach(note);
   let stones = [];
   const idAt = new Map();          // index in state.house -> the id of the stone set up from it
-  let leftOut = false;
-  (Array.isArray(state?.house) ? state.house : []).forEach((row, i) => {
+  const house = Array.isArray(state?.house) ? state.house : [];
+  let leftOut = house.length > MAX_ROWS;
+  house.slice(0, MAX_ROWS).forEach((row, i) => {
     const s = rowStone(row);
     if (!s) { leftOut = true; return; }
     const next = editHouse(stones, { add: true, ...s });
@@ -178,19 +208,7 @@ export function setupFromTry(state, P, origin = null) {
     stones = next;
     idAt.set(i, added.id);
   });
-  if (leftOut) notes.push(LEFT_OUT_NOTE);
-
-  const color = shot.color === "yellow" ? "yellow" : "red";
-  const split = num(shot.split) ? shot.split : NORMAL;
-  const turn = shot.turn === "out" ? "out" : "in";
-  const rpm = num(shot.rpm) ? shot.rpm : 10;
-
-  let lineX = 0;
-  if (num(shot.lineX)) lineX = shot.lineX;
-  else if (Array.isArray(shot.through) && num(shot.through[0]) && num(shot.through[1])) {
-    const [x, y] = shot.through;
-    lineX = lineXFrom({ x, y }, split, turn, rpm, P) ?? x;
-  }
+  if (leftOut) note(LEFT_OUT_NOTE);
 
   let mode = "draw", targetId = null, impactAngle = FULL;
   if (shot.kind === "hit") {
@@ -198,14 +216,36 @@ export function setupFromTry(state, P, origin = null) {
       mode = "hit";
       targetId = idAt.get(shot.target);
       if (num(shot.impact)) impactAngle = shot.impact;
-    } else if (Number.isInteger(shot.target) && shot.target >= 0 && shot.target < (state.house?.length ?? 0)) {
-      notes.push(TARGET_LEFT_OUT_NOTE);
+    } else if (Number.isInteger(shot.target) && shot.target >= 0 && shot.target < house.length) {
+      note(TARGET_LEFT_OUT_NOTE);
     }
   }
 
-  const ghosts = (Array.isArray(state?.after) ? state.after : []).map(rowStone).filter(Boolean);
+  const color = shot.color === "yellow" ? "yellow" : "red";
+  const splitOk = num(shot.split) && shot.split >= SPLITS[0] && shot.split <= SPLITS[1];
+  if (!splitOk) note(SPLIT_NOTES[mode]);
+  const split = splitOk ? shot.split : NO_SPLIT[mode];
+  const turn = shot.turn === "out" ? "out" : "in";
+  const rpm = num(shot.rpm) ? clamp(shot.rpm, RPMS[0], RPMS[1]) : 10;
+  // A left-hander's rock: the game page names its turn from the hack and the buttons here are a
+  // right-hander's, so it is set as the right-hander's turn that curls the same way.
+  const rightHanded = shot.turn === "in" || shot.turn === "out" ? `${shot.turn}-turn` : null;
+  if (PLAYED.has(shot.played) && rightHanded && shot.played !== rightHanded) note(leftHandedNote(turn));
+
+  let lineX = 0;
+  if (num(shot.lineX)) lineX = shot.lineX;
+  else if (Array.isArray(shot.through) && num(shot.through[0]) && num(shot.through[1])) {
+    const [x, y] = shot.through;
+    if (Math.abs(x) > LINE_X) note(LINE_NOTE);
+    else lineX = lineXFrom({ x, y }, split, turn, rpm, P) ?? x;
+  }
+  lineX = clamp(lineX, -LINE_X, LINE_X);
+
+  const ghosts = (Array.isArray(state?.after) ? state.after : []).slice(0, MAX_ROWS).map(rowStone).filter(Boolean);
+  // As played, saying only what the page took as recorded.
+  const asPlayed = asPlayedLine({ ...shot, split: splitOk ? split : null, rpm: num(shot.rpm) ? rpm : null });
   return {
     stones, color, split, turn, rpm, mode, targetId, impactAngle, lineX, ghosts,
-    from: backLink(state?.from, origin), asPlayed: asPlayedLine(shot), notes,
+    from: backLink(state?.from, origin), asPlayed, notes,
   };
 }

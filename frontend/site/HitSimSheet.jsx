@@ -10,16 +10,20 @@
  * target picks where the thrown stone strikes it. For a draw: a tap anywhere on the ice (a stone
  * included) puts the target there, a drag that starts on the target marker moves it, and a stone
  * dragged still moves; a swipe that starts on bare ice is ignored, as for a hit, so scrolling
- * past the sheet never moves a queued draw. Given a result, it plays the frames in real time and
- * takes no gestures.
+ * past the sheet never moves a queued draw. A tap is a press that moves less than TAP_PX on the
+ * screen. Given a result, it plays the frames in real time and takes no gestures.
  *
  * `ghosts`, the real house after a played rock, are drawn over everything as faded stones. */
 import { useEffect, useRef, useState } from "react";
-import { DRAG_MIN_M, PAINT, R } from "../core/constants.mjs";
+import { PAINT, R } from "../core/constants.mjs";
 
 const VIEWBOX = "-2.6 -2.6 5.2 9.2";
 const VIEW = { x: 2.6, top: -2.6 };   // the viewBox's half width and its top edge (the back end)
-const SLOP = 0.12;                    // m past a stone's edge that still picks it on a tap
+const SLOP = 0.12;                    // m past a stone's edge that still picks it (or the draw marker)
+// A press that moves less than this (CSS px) between down and up is a tap; from it on, a drag or
+// a swipe. In screen px, not metres: a finger's drift is the same on any screen, and the
+// viewer's DRAG_MIN_M (3 cm) is 2-3 px of this sheet on a phone, which a tap drifts past.
+const TAP_PX = 10;
 const AROUND = 2 * R.stone + 0.15;    // a tap this near the target's centre picks the impact point
 
 function sheetPoint(evt, svg) {
@@ -206,25 +210,29 @@ export function HitSimSheet({ stones, mode = "hit", targetId, impactAngle, plan,
     // browser's own drag and cancel ours.
     if (ev.pointerType === "mouse") ev.preventDefault();
     const p = sheetPoint(ev, svgRef.current);
-    // In draw mode the target marker, drawn over the stones, is picked before them, and only a
-    // drag that starts on it moves it. Anything else is a tap or a swipe, settled on the way up.
-    if (drawAt && Math.hypot(p.x - drawAt.x, p.y - drawAt.y) <= R.stone) {
+    // In draw mode the target marker, drawn over the stones, is picked before them (as near as a
+    // stone is), and only a drag that starts on it moves it. Anything else is a tap or a swipe,
+    // settled on the way up.
+    if (drawAt && Math.hypot(p.x - drawAt.x, p.y - drawAt.y) <= R.stone + SLOP) {
       gesture.current = { aim: true };
       svgRef.current.setPointerCapture(ev.pointerId);
       return;
     }
     const s = nearest(stones, p, R.stone + SLOP);
-    gesture.current = { id: s ? s.id : null, start: p, moved: false };
+    gesture.current = { id: s ? s.id : null, at: { x: ev.clientX, y: ev.clientY }, moved: false };
     if (s) svgRef.current.setPointerCapture(ev.pointerId);
   };
+
+  // How far (CSS px) the pointer is from where it went down.
+  const travel = (g, ev) => Math.hypot(ev.clientX - g.at.x, ev.clientY - g.at.y);
 
   const onPointerMove = ev => {
     const g = gesture.current;
     if (g?.aim) { aimAt(sheetPoint(ev, svgRef.current)); return; }
     if (!g || g.id === null) return;
-    const p = sheetPoint(ev, svgRef.current);
-    if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) < DRAG_MIN_M) return;
+    if (!g.moved && travel(g, ev) < TAP_PX) return;
     g.moved = true;
+    const p = sheetPoint(ev, svgRef.current);
     setDrag({ id: g.id, x: p.x, y: p.y });
   };
 
@@ -239,7 +247,7 @@ export function HitSimSheet({ stones, mode = "hit", targetId, impactAngle, plan,
       onEdit({ move: true, id: g.id, x: p.x, y: p.y });
       return;
     }
-    if (Math.hypot(p.x - g.start.x, p.y - g.start.y) >= DRAG_MIN_M) return;   // a swipe
+    if (travel(g, ev) >= TAP_PX) return;                    // a swipe
     if (draw) { aimDone(p); return; }                 // a tap, on the ice or a stone: draw to it
     if (g.id !== null && g.id !== targetId) { onTarget(g.id); return; }
     if (target && Math.hypot(p.x - target.x, p.y - target.y) <= AROUND) {
