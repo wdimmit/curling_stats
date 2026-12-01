@@ -221,3 +221,124 @@ def test_curl_is_a_quarter_turn_from_the_heading_for_any_heading():
     assert out["90"]["pos"]["x"] < -0.05                    # +y heading curls toward -x
     # the straight-line distance is heading-independent
     assert out["45"]["pos"]["along"] == pytest.approx(out["0"]["pos"]["along"], abs=1e-6)
+
+
+# ---- Task 3: the engine (simulate) -------------------------------------------------------
+
+ENGINE = ["hitsim.mjs"]
+
+
+def test_three_stone_chain():
+    # A (0,1.0) vy=-2 onto B (0,0) onto C (0,-0.5): A-B then B-C. At 2 m/s the struck stone
+    # would slide ~20 m, so C leaves through the back line; a slow shot (0.65 m/s) leaves C
+    # at rest in play, past y=-0.8.
+    out = run_js(ENGINE, """
+      const mk = vy => [{id:'A',color:'r',x:0,y:1.0,vy}, {id:'B',color:'y',x:0,y:0}, {id:'C',color:'y',x:0,y:-0.5}];
+      out({fast: simulate(mk(-2), PARAMS), slow: simulate(mk(-0.65), PARAMS)});""")
+    for k in ("fast", "slow"):
+        pairs = [[c["a"], c["b"]] for c in out[k]["contacts"]]
+        assert pairs[0] == ["A", "B"] and ["B", "C"] in pairs, k
+        ts = [c["t"] for c in out[k]["contacts"]]
+        assert ts == sorted(ts)
+    assert [r["id"] for r in out["fast"]["removed"]] == ["C"]
+    assert out["fast"]["removed"][0]["y"] < -1.971
+    cs = {s["id"]: s for s in out["slow"]["final"]}
+    assert out["slow"]["removed"] == [] and cs["C"]["y"] < -0.8
+
+
+def test_frozen_pair_hit_together_gains_no_energy():
+    out = run_js(ENGINE, """
+      const R = PARAMS.stone.R;
+      const mk = () => [{id:'A',color:'r',x:0,y:1.0,vy:-2}, {id:'B',color:'y',x:0,y:0},
+                        {id:'C',color:'y',x:0,y:-2*R}];
+      const r = simulate(mk(), PARAMS);
+      const first = r.contacts[0].t;
+      // stop 30 ms after first contact (the chain has settled) and read the stones' speeds
+      // from the two last frames, one step (0.002 s) apart
+      const r2 = simulate(mk(), PARAMS, {tMax: first + 0.03, frameEvery: 0.002});
+      let maxOverlap = 0;
+      for (const f of r.frames) for (let i = 0; i < f.stones.length; i++) for (let j = i + 1; j < f.stones.length; j++) {
+        const a = f.stones[i], b = f.stones[j];
+        maxOverlap = Math.max(maxOverlap, 2 * R - Math.hypot(a.x - b.x, a.y - b.y));
+      }
+      const last = r2.frames.at(-1), prev = r2.frames.at(-2);
+      let ke1 = 0;
+      for (const s of last.stones) {
+        const p = prev.stones.find(q => q.id === s.id);
+        ke1 += 0.5 * (((s.x - p.x) ** 2 + (s.y - p.y) ** 2) / 0.002 ** 2);
+      }
+      out({ke0: 2, ke1, maxOverlap, n: r.contacts.length});""")
+    assert out["n"] >= 2
+    assert out["ke1"] <= out["ke0"] * 1.001
+    assert out["maxOverlap"] < 0.001
+
+
+def test_leaving_play():
+    out = run_js(ENGINE, """
+      const side = simulate([{id:'S',color:'r',x:2.0,y:0,vx:1}], PARAMS);
+      const back = simulate([{id:'B',color:'r',x:0,y:-1.5,vy:-1}], PARAMS);
+      // a stone stopping at y=-1.95: bisect the launch speed from y=-1 to the edge of leaving
+      let lo = 0.1, hi = 2;
+      for (let k = 0; k < 60; k++) {
+        const mid = (lo + hi) / 2;
+        const r = simulate([{id:'Z',color:'r',x:0,y:-1.0,vy:-mid}], PARAMS);
+        if (r.removed.length || r.final[0].y < -1.95) hi = mid; else lo = mid;
+      }
+      const stay = simulate([{id:'Z',color:'r',x:0,y:-1.0,vy:-lo}], PARAMS);
+      out({side, back, stay});""")
+    assert [r["id"] for r in out["side"]["removed"]] == ["S"] and out["side"]["final"] == []
+    assert out["side"]["removed"][0]["x"] > 2.233
+    assert [r["id"] for r in out["back"]["removed"]] == ["B"] and out["back"]["final"] == []
+    assert out["back"]["removed"][0]["y"] < -1.971
+    z = out["stay"]["final"][0]
+    assert out["stay"]["removed"] == [] and z["y"] == pytest.approx(-1.95, abs=1e-3) and z["id"] == "Z"
+    assert set(z) == {"id", "color", "x", "y"}
+
+
+def test_out_of_play_and_dist_to_out():
+    out = run_js(ENGINE, """out({
+      a: outOfPlay({x: 2.234, y: 0}), b: outOfPlay({x: -2.234, y: 0}), c: outOfPlay({x: 2.233, y: -1.971}),
+      d: outOfPlay({x: 0, y: -1.972}), e: outOfPlay({x: 0, y: 5}),
+      d0: distToOut({x: 0, y: 0}), d1: distToOut({x: 2.0, y: 0}), d2: distToOut({x: 0, y: -1.9}),
+      d3: distToOut({x: 3, y: 0}), d4: distToOut({x: 0, y: -3})});""")
+    assert [out[k] for k in "abcde"] == [True, True, False, True, False]
+    assert out["d0"] == pytest.approx(1.971) and out["d1"] == pytest.approx(0.233)
+    assert out["d2"] == pytest.approx(0.071) and out["d3"] == 0 and out["d4"] == 0
+
+
+def test_halving_the_step_changes_little():
+    out = run_js(ENGINE, """
+      const mk = () => [{id:'A',color:'r',x:0.05,y:1.5,vx:0.02,vy:-2.2,w:1.2}, {id:'B',color:'y',x:0,y:0},
+                        {id:'C',color:'y',x:0.5,y:-0.4}];
+      const a = simulate(mk(), PARAMS, {dt: 0.002}), b = simulate(mk(), PARAMS, {dt: 0.001});
+      out({a: a.final.concat(a.removed), b: b.final.concat(b.removed), na: a.contacts.length, nb: b.contacts.length});""")
+    assert out["na"] == out["nb"] >= 1
+    A = {s["id"]: s for s in out["a"]}
+    B = {s["id"]: s for s in out["b"]}
+    assert set(A) == set(B)
+    for k in A:
+        assert abs(A[k]["x"] - B[k]["x"]) < 0.01 and abs(A[k]["y"] - B[k]["y"]) < 0.01, k
+
+
+def test_overlapping_start_is_separated_without_motion():
+    out = run_js(ENGINE, """
+      out(simulate([{id:'A',color:'r',x:0,y:0}, {id:'B',color:'y',x:0.2,y:0}], PARAMS));""")
+    f = {s["id"]: s for s in out["final"]}
+    assert ((f["A"]["x"] - f["B"]["x"]) ** 2 + (f["A"]["y"] - f["B"]["y"]) ** 2) ** 0.5 >= 0.284 - 1e-9
+    assert f["A"]["x"] == pytest.approx(-0.042) and f["B"]["x"] == pytest.approx(0.242)   # equal and opposite
+    assert out["contacts"] == [] and out["removed"] == []
+
+
+def test_inputs_not_mutated_and_deterministic():
+    out = run_js(ENGINE, """
+      const mk = () => [{id:'A',color:'r',x:0.03,y:1.5,vx:0.01,vy:-2.1,w:-0.8}, {id:'B',color:'y',x:0,y:0},
+                        {id:'C',color:'y',x:0.2,y:-0.3}, {id:'D',color:'y',x:-0.3,y:-0.5}];
+      const inp = mk(), before = JSON.stringify(inp);
+      const r1 = JSON.stringify(simulate(inp, PARAMS)), r2 = JSON.stringify(simulate(inp, PARAMS));
+      out({same: r1 === r2, untouched: JSON.stringify(inp) === before, n: JSON.parse(r1).contacts.length});""")
+    assert out["same"] and out["untouched"] and out["n"] >= 1
+
+
+def test_engine_reexports_the_parts():
+    out = run_js(ENGINE, "out([typeof collide, typeof eFor, typeof iceStep, V_STOP, PARAMS.stone.R, typeof simulate])")
+    assert out == ["function", "function", "function", 0.005, 0.142, "function"]

@@ -1,0 +1,137 @@
+// The hit simulator's engine: stones on the ice, one fixed step at a time.
+// Pure JS, no DOM; the page and the offline fitting scripts both call simulate().
+//
+// Sheet frame: metres, origin at the tee, +y up-sheet toward the thrower, +x the
+// thrower's right facing down-sheet (see hitsim-params.mjs). Spin w > 0 is
+// clockwise seen from above.
+import { collide } from "./hitsim-contact.mjs";
+import { iceStep } from "./hitsim-ice.mjs";
+
+export * from "./hitsim-contact.mjs";
+export * from "./hitsim-ice.mjs";
+export * from "./hitsim-params.mjs";
+
+// Out of play, as centre positions: touching a side line (|x| > 2.233), or
+// completely across the back line (y < -1.971).
+const X_OUT = 2.233;
+const Y_OUT = -1.971;
+
+export function outOfPlay({ x, y }) {
+  return Math.abs(x) > X_OUT || y < Y_OUT;
+}
+
+// How far a stone's centre can still move, straight, before leaving play.
+export function distToOut({ x, y }) {
+  return Math.max(0, Math.min(X_OUT - Math.abs(x), y + 1.971));
+}
+
+const MAX_PASSES = 20;
+
+// Simulate `stones` ([{id, color, x, y, vx = 0, vy = 0, w = 0}], never mutated)
+// until nothing moves or tMax. Returns
+//   frames:   [{t, stones: [{id, x, y}]}], every frameEvery plus the first and last
+//   final:    the in-play stones at the end, [{id, color, x, y}] (at rest unless tMax came first)
+//   removed:  [{id, color, x, y, t}] stones that left play, in order
+//   contacts: [{t, a, b, Jn, Jt}] one per collide() call, in time order (a, b are ids)
+//   t:        the time the run ended
+//
+// Each step: iceStep every moving stone; remove out-of-play stones; resolve
+// contacts by up to 20 pairwise passes; push still-overlapping pairs apart.
+// collide() is called where the overlap is found (at most ~dt * speed, about
+// 1 cm at dt = 0.002 and 5 m/s), not backed up to exact touching.
+export function simulate(stones, P, opts = {}) {
+  const { dt = 0.002, frameEvery = 1 / 30, tMax = 40 } = opts;
+  const D = 2 * P.stone.R;
+  let live = stones.map(s => ({
+    id: s.id, color: s.color, x: s.x, y: s.y, vx: s.vx ?? 0, vy: s.vy ?? 0, w: s.w ?? 0,
+  }));
+  const removed = [], contacts = [], frames = [];
+  let t = 0;
+
+  const moving = s => s.vx !== 0 || s.vy !== 0;
+  const anyMoving = () => live.some(moving);
+
+  // Out-of-play stones leave in input order within a step.
+  function sweepOut() {
+    if (!live.some(outOfPlay)) return;
+    for (const s of live) {
+      if (outOfPlay(s)) removed.push({ id: s.id, color: s.color, x: s.x, y: s.y, t });
+    }
+    live = live.filter(s => !outOfPlay(s));
+  }
+
+  function resolveContacts() {
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+      let hit = false;
+      for (let i = 0; i < live.length; i++) {
+        for (let j = i + 1; j < live.length; j++) {
+          const a = live[i], b = live[j];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          if (dx * dx + dy * dy >= D * D) continue;
+          const r = collide(a, b, P);
+          if (r) {
+            contacts.push({ t, a: a.id, b: b.id, Jn: r.Jn, Jt: r.Jt });
+            hit = true;
+          }
+        }
+      }
+      if (!hit) break;
+    }
+  }
+
+  // Equal and opposite along the line of centres, velocities untouched. Repeated
+  // because pushing one pair apart can overlap a neighbour (a row of stones).
+  function separate() {
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+      let moved = false;
+      for (let i = 0; i < live.length; i++) {
+        for (let j = i + 1; j < live.length; j++) {
+          const a = live[i], b = live[j];
+          const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
+          if (d2 >= D * D) continue;
+          const d = Math.sqrt(d2);
+          // Exactly coincident centres have no normal; split along the sheet's x axis.
+          const nx = d > 0 ? dx / d : 1, ny = d > 0 ? dy / d : 0;
+          const h = 0.5 * (D - d);
+          a.x -= h * nx; a.y -= h * ny;
+          b.x += h * nx; b.y += h * ny;
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+  }
+
+  function frame() {
+    frames.push({ t, stones: live.map(s => ({ id: s.id, x: s.x, y: s.y })) });
+  }
+
+  // Stones given overlapping (or out of play) are put right before the clock starts.
+  sweepOut();
+  separate();
+  frame();
+  let nFrame = 1, lastFrameT = 0, n = 0;
+  while (anyMoving() && t < tMax - 1e-9) {
+    n++;
+    t = n * dt;
+    for (const s of live) if (moving(s)) iceStep(s, dt, P.ice);
+    sweepOut();
+    resolveContacts();
+    separate();
+    if (t >= nFrame * frameEvery - 1e-9) {
+      frame();
+      lastFrameT = t;
+      nFrame = Math.floor(t / frameEvery + 1e-9) + 1;
+    }
+  }
+  sweepOut();                  // a final push can in principle leave a stone over a line
+  if (t > lastFrameT) frame();
+
+  return {
+    frames,
+    final: live.map(s => ({ id: s.id, color: s.color, x: s.x, y: s.y })),
+    removed,
+    contacts,
+    t,
+  };
+}
