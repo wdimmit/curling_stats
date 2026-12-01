@@ -5,13 +5,17 @@
  * (core/hitsim-throw.mjs and core/hitsim.mjs) with the fitted PARAMS. The set-up and the
  * notes are core/hitsim-ui.mjs; the drawing and the gestures are HitSimSheet.jsx.
  *
- * With accounts on it is for people signed in, like the ice reports. */
-import { useMemo, useState } from "react";
+ * With accounts on it is for people signed in, like the ice reports.
+ *
+ * Laid out by the site's PHONE_QUERY, as the viewer is: on a phone everything stacks under
+ * the sheet; elsewhere the controls sit beside it. */
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { signIn } from "./auth.js";
 import { HitSimSheet } from "./HitSimSheet.jsx";
 import { signInTrouble } from "./signinState.mjs";
 import { Card, Header } from "./ui.jsx";
 import { useAuthUser } from "./useAuth.js";
+import { PHONE_QUERY } from "../core/constants.mjs";
 import { PARAMS } from "../core/hitsim.mjs";
 import { planThrow, throwAndRun } from "../core/hitsim-throw.mjs";
 import { WEIGHT_MARKS, accuracyNote, editHouse, needsNote } from "../core/hitsim-ui.mjs";
@@ -21,6 +25,14 @@ const FULL = Math.PI / 2;           // the up-sheet side of the target: a full h
 const GUARD_NOTE = "Hits this far up aren't checked against real ones yet.";
 
 const row = { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" };
+
+const phoneMq = () => matchMedia(PHONE_QUERY);
+function subscribePhone(cb) {
+  const m = phoneMq();
+  m.addEventListener("change", cb);
+  return () => m.removeEventListener("change", cb);
+}
+const isPhone = () => phoneMq().matches;
 
 function Toggle({ options, value, onChange }) {
   return (
@@ -77,6 +89,7 @@ function Prompt({ stones, target, plan }) {
 }
 
 function Simulator() {
+  const phone = useSyncExternalStore(subscribePhone, isPhone, () => false);
   const [stones, setStones] = useState([]);
   const [color, setColor] = useState("red");
   const [targetId, setTargetId] = useState(null);
@@ -111,8 +124,8 @@ function Simulator() {
 
   const ready = plan && !plan.invalid;
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 18, alignItems: "flex-start" }}>
-      <div style={{ flex: "1 1 320px", maxWidth: 440 }}>
+    <div style={phone ? undefined : { display: "flex", gap: 24, alignItems: "flex-start" }}>
+      <div style={phone ? undefined : { flex: "0 1 440px", minWidth: 0 }}>
         <div style={row}>
           {run ? (
             <>
@@ -131,17 +144,20 @@ function Simulator() {
           <span style={{ flex: 1 }} />
           <button type="button" onClick={clear}>Clear</button>
         </div>
-        <p style={{ margin: "10px 0", minHeight: "3em" }}>
+        {/* Tall enough for the longest prompt and the guard note (4 lines on a phone, 3 beside
+            the controls), so the sheet doesn't jump when the note comes and goes. */}
+        <p style={{ margin: "10px 0", minHeight: phone ? "6em" : "4.5em" }}>
           {run ? (run.result.removed.length
             ? `Left play: ${run.result.removed.map(nameOf).join(", ")}.` : "Nothing left play.")
             : <Prompt stones={stones} target={target} plan={plan} />}
+          {note ? <> <span role="note" style={{ color: "var(--warn)", fontWeight: 600 }}>{GUARD_NOTE}</span></>
+            : null}
         </p>
         <HitSimSheet stones={run ? run.before : stones} targetId={targetId} impactAngle={impactAngle}
                      plan={shown} result={run ? run.result : null} playId={playId} color={color}
                      onEdit={edit} onTarget={pick} onImpact={setImpactAngle} />
-        {note ? <p className="warn" style={{ margin: "8px 0 0" }}>{GUARD_NOTE}</p> : null}
       </div>
-      <div style={{ flex: "1 1 280px" }}>
+      <div style={phone ? { marginTop: 8 } : { flex: "1 1 260px", minWidth: 220 }}>
         <label>Colour, for stones you place and the one you throw</label>
         <Toggle options={[["red", "Red"], ["yellow", "Yellow"]]} value={color} onChange={setColor} />
         <Weight split={split} onChange={setSplit} />
