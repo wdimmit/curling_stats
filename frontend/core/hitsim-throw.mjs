@@ -39,13 +39,33 @@ export function speedAfter(v, dist, ice) {
   return Math.sqrt(e);
 }
 
-// Speed (m/s) at sheet y for a hog-to-hog split: the weight map gives the speed at y = SPEED_Y,
-// linear in 1/split (the fitted c2 is 0; a map with a y-slope is read at SPEED_Y), and the ice
-// carries it from there: forwards below SPEED_Y (0 if the stone stops first), backwards above it.
+// The weight map: the sheet y at which an untouched stone thrown at this hog-to-hog split comes
+// to rest, A - B (D/T - C T)^2. On a sheet that slows a stone steadily its speed at the far hog
+// is about D/T - C T, and the distance it runs on from there goes as that speed squared. Fitted
+// on every delivery whatever it did (scripts/hitsim/fit_weight.mjs), as curlers name weights by
+// where a stone would stop.
+export function restY(split, P) {
+  const { A, B, C } = P.throw.weight;
+  return A - B * Math.max(0, HOG_TO_HOG / split - C * split) ** 2;
+}
+
+// Speed (m/s) at sheet y for a hog-to-hog split: the ice run backwards from the map's rest up to
+// y, so the ice brings the stone from y to rest exactly there; 0 at or past the rest (it stops
+// first).
 export function speedAt(split, y, P) {
-  const w = P.throw.weight;
-  const v = w.c0 + w.c1 * (HOG_TO_HOG / split) + w.c2 * SPEED_Y;
-  return speedAfter(v, SPEED_Y - y, P.ice);
+  const r = restY(split, P);
+  return y <= r ? 0 : speedAfter(0, r - y, P.ice);
+}
+
+// How far (m of path) the ice takes a stone at speed v to rest: d(v^2)/ds = -2 a(v), integrated in
+// v^2 (Simpson, `n` intervals).
+export function stopDistance(v, ice, n = 200) {
+  if (!(v > 0)) return 0;
+  const g = e => 1 / (2 * alongDecel(Math.sqrt(e), ice));
+  const h = v * v / n;
+  let s = g(0) + g(v * v);
+  for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * g(i * h);
+  return (h / 3) * s;
 }
 
 // Spin (rad/s) for a turn and rpm: an in-turn is clockwise from above, w > 0.

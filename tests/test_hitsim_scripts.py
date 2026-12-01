@@ -168,6 +168,30 @@ def test_reduce_fixture_accounts_for_every_rock():
 
 
 @needs_node
+def test_throw_rows_are_every_delivery_with_a_split():
+    """throws: one row per non-missing rock with a split, whatever it did -- a rest for a stone that
+    stopped untouched, else a speed where it came into the speed zone -- each rest row's rest the
+    rock's own, each hit row's speed its hit row's start speed."""
+    doc = _doc("hitsim", SID)
+    out = _base()
+    with_split = sum(1 for g in doc["games"] for e in g["ends"] for s in e["shots"]
+                     if not s.get("missing") and isinstance(s.get("long_split_s"), (int, float)) and s["long_split_s"] > 0)
+    t = out["throws"]
+    assert 0 < len(t) <= with_split
+    assert all(("rest" in r) != ("at" in r) for r in t)
+    assert all(r["split"] > 0 and r["sid"] == SID for r in t)
+    assert any("rest" in r for r in t) and any("at" in r for r in t)
+    assert all(r["at"]["y"] <= SPEED_Y and r["at"]["v"] > 0 for r in t if "at" in r)
+    hits = {(h["end"], h["rock"]): h for h in out["hits"]}
+    for r in t:
+        h = hits.get((r["end"], r["rock"]))
+        if h is not None and "at" in r:
+            assert r["at"]["v"] == pytest.approx(math.hypot(h["start"]["vx"], h["start"]["vy"]))
+            assert r["at"]["y"] == pytest.approx(h["start"]["y"])
+    assert sum(1 for r in t if "rest" in r) >= len(out["ice"])        # every untouched draw that rested, and more
+
+
+@needs_node
 def test_ice_rows_are_untouched_draws_inside_the_trusted_zone():
     out = _base()
     assert out["ice"]
@@ -567,38 +591,59 @@ def test_write_params_refuses_a_value_that_is_not_finite(seed_file, bad):
 
 
 @needs_node
-def test_fit_ice_patches_keep_the_contact_fits_counts():
-    """Ruling R25: fit_ice clears the check and writes weightRows, never data.hits (R17's count);
-    --maps-only leaves the ice and the window alone."""
+def test_fit_ice_patches_carry_the_heading_and_no_weight():
+    """Ruling R25: fit_ice clears the check; it writes the heading map, never the weight map
+    (fit_weight.mjs's) nor data.hits (R17's count); --maps-only leaves the ice and the window alone."""
     r = run_mjs(f"""import {{ fitPatch }} from {FIT_ICE!r};
-        const weight = {{ c0: -1, c1: 1.5, c2: 0, n: 2400 }}, heading = {{ h0: -10, h1: 1.2, n: 2300 }};
-        out({{ maps: fitPatch({{ date: "2026-12-01", weight, heading }}),
-              full: fitPatch({{ date: "2026-12-01", weight, heading, ice: {{ c0: 0.1 }},
+        const heading = {{ h0: -10, h1: 1.2, n: 2300 }};
+        out({{ maps: fitPatch({{ date: "2026-12-01", heading }}),
+              full: fitPatch({{ date: "2026-12-01", heading, ice: {{ c0: 0.1 }},
                                window: {{ from: "2026-10-24", to: "2026-11-20", games: 285, rocks: 4759 }} }}) }});""")
     m, f = r["maps"], r["full"]
-    assert m == {"version": "2026-12-01", "fitted": True, "data": {"weightRows": 2400}, "check": None,
-                 "throw": {"weight": {"c0": -1, "c1": 1.5, "c2": 0}, "heading": {"h0": -10, "h1": 1.2}}}
-    assert f["ice"] == {"c0": 0.1} and f["check"] is None
-    assert f["data"] == {"from": "2026-10-24", "to": "2026-11-20", "games": 285, "rocks": 4759, "weightRows": 2400}
+    assert m == {"version": "2026-12-01", "fitted": True, "check": None, "throw": {"heading": {"h0": -10, "h1": 1.2}}}
+    assert f["ice"] == {"c0": 0.1} and f["check"] is None and "weight" not in f["throw"]
+    assert f["data"] == {"from": "2026-10-24", "to": "2026-11-20", "games": 285, "rocks": 4759}
+
+
+FIT_WEIGHT = (SCRIPTS / "fit_weight.mjs").as_uri()
 
 
 @needs_node
-def test_fit_weight_carries_each_start_to_speed_y(seed_file):
-    """Ruling R24: the weight map is the speed at SPEED_Y against 21.945/split (c2 held at 0); each
-    hit's measured start, wherever it sits under SPEED_Y, is carried back through the ice to it."""
-    r = run_mjs(f"""import {{ PARAMS }} from {seed_file.as_uri()!r};
-        import {{ fitWeight }} from {FIT_ICE!r};
-        import {{ speedAt }} from {(ROOT / 'frontend/core/hitsim-throw.mjs').as_uri()!r};
-        const truth = {{ ...PARAMS, throw: {{ ...PARAMS.throw, weight: {{ c0: -1.2, c1: 1.4, c2: 0 }} }} }};
-        const hits = [];
-        for (let i = 0; i < 60; i++) {{
-          const split = 9 + (i % 12) * 0.5, y = 0.9 - (i % 7) * 0.3;          // starts from 0.9 down to -0.9
-          const v = speedAt(split, y, truth);
-          hits.push({{ sid: "g" + (i % 6), split, start: {{ x: 0, y, vx: v * Math.sin(0.02), vy: -v * Math.cos(0.02) }} }});
+def test_weight_fit_recovers_a_known_rest_map():
+    """Deliveries from a known map -- stones that stopped (their rest) and stones measured where
+    they came into the speed zone (run on to rest on the ice) -- with a third of them 0.8 m either
+    side of the map: the least-absolute-deviations fit finds the map's median through them."""
+    r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ restY, speedAt }} from {(ROOT / 'frontend/core/hitsim-throw.mjs').as_uri()!r};
+        import {{ rowsFor, fitWeight }} from {FIT_WEIGHT!r};
+        const truth = {{ ...SEED, throw: {{ ...SEED.throw, weight: {{ A: 5.8, B: 5.48, C: 0.042 }} }} }};
+        const throws = [];
+        for (let i = 0; i < 900; i++) {{
+          const split = 8 + (i % 80) * 0.1, off = [0, 0.8, -0.8][i % 3];
+          const r = restY(split, truth) + off;
+          if (r > 0.9 || i % 2) throws.push({{ sid: "g" + (i % 9), split, rest: {{ x: 0, y: r }} }});
+          else {{
+            const y = 0.8, v = speedAt(split, y, {{ ...truth, throw: {{ ...truth.throw, weight: {{ A: 5.8 + off, B: 5.48, C: 0.042 }} }} }});
+            throws.push({{ sid: "g" + (i % 9), split, at: {{ y, v }} }});
+          }}
         }}
-        out(fitWeight(hits, PARAMS.ice));""", timeout=120)
-    assert r["c0"] == pytest.approx(-1.2, abs=0.01) and r["c1"] == pytest.approx(1.4, abs=0.01)
-    assert r["c2"] == 0 and r["n"] == 60
+        const rows = rowsFor(throws, SEED.ice);
+        out({{ fit: fitWeight(rows), n: rows.length }});""", timeout=300)
+    f = r["fit"]
+    assert r["n"] == 900
+    assert f["A"] == pytest.approx(5.8, abs=0.05) and f["B"] == pytest.approx(5.48, abs=0.05)
+    assert f["C"] == pytest.approx(0.042, abs=0.002)
+
+
+@needs_node
+def test_a_replace_marker_drops_the_old_keys(seed_file):
+    """The weight map changed form: writeParams with REPLACE leaves only the new keys."""
+    r = run_mjs(f"""import {{ writeParams, REPLACE }} from {(SCRIPTS / 'write_params.mjs').as_uri()!r};
+        await writeParams({{ throw: {{ weight: {{ [REPLACE]: true, A: 5.8, B: 5.48, C: 0.042 }} }} }}, {str(seed_file)!r});
+        const {{ PARAMS }} = await import({seed_file.as_uri()!r} + "?x=1");
+        out(PARAMS.throw);""")
+    assert r["weight"] == {"A": 5.8, "B": 5.48, "C": 0.042}
+    assert r["heading"] == {"h0": 1.5, "h1": 0} and r["spinFactor"] == 1.0
 
 
 @needs_node

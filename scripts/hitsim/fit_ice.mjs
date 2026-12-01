@@ -6,10 +6,10 @@
 // <dir> holds ice.jsonl and hits.jsonl (scripts/hitsim/reduce.mjs); the report goes to
 // <dir>/ice-fit.md. Sheet frame: metres, +y up-sheet, stones travel -y.
 //
-// --maps-only refits the throw maps alone, on PARAMS.ice as fitted (the ice is neither refitted
+// --maps-only refits the heading map alone, on PARAMS.ice as fitted (the ice is neither refitted
 // nor rewritten), and replaces only the report's "## Throw maps" section.
-// It writes data.weightRows (never data.hits: that is the contact fit's count, R17) and check:
-// null (R25): run fit_contact.mjs and check.mjs next, then rebuild the site (scripts/hitsim/README.md).
+// It writes check: null (R25): run the later steps and check.mjs next, then rebuild the site
+// (scripts/hitsim/README.md). The weight map is fit_weight.mjs's.
 //
 // Track speeds read low above y = SPEED_Y (1.0 m: 7-20% by y = 2.5, see ice-fit.md), so speeds
 // are used only there; positions keep the reduced tracks' y <= 3.0.
@@ -21,19 +21,15 @@
 //       real rest); the rows' losses are averaged. Parameters are fitted as logs. v1 and v2 are
 //       held at the seed (0.05, 0.15): the data does not pin them. The report gives the loss
 //       with all five free beside it.
-//   throw.weight   the speed at y = SPEED_Y, least squares on [1, 21.945/split] (c2 held at 0,
-//       R24), over the hits that start at y <= SPEED_Y: each one's measured start speed carried
-//       back through the fitted ice to SPEED_Y by speedAt's own law (speedAfter over the y
-//       distance), so that speedAt, which runs the ice forwards from there, gives it back.
 //   throw.heading  least squares of such a hit's heading off -y, signed toward its curl, on split.
-//   Bootstrap: whole games (sids) resampled; 200 reps for the two linear fits (the ice held at its
+//   Bootstrap: whole games (sids) resampled; 200 reps for the heading fit (the ice held at its
 //       fit), --reps (30) warm-started Nelder-Mead runs of at most 80 iterations for the ice.
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { PARAMS } from "../../frontend/core/hitsim-params.mjs";
 import { iceStep } from "../../frontend/core/hitsim-ice.mjs";
-import { spinAt, speedAt, speedAfter, headingAt, HOG_Y, SPEED_Y } from "../../frontend/core/hitsim-throw.mjs";
+import { spinAt, speedAt, headingAt, HOG_Y, SPEED_Y } from "../../frontend/core/hitsim-throw.mjs";
 import { readJsonl, inWindow, nelderMead, huber, bootstrapGames, prng, quantile, median } from "./lib.mjs";
 import { writeParams } from "./write_params.mjs";
 
@@ -45,7 +41,7 @@ const ICE_KEYS = ["c0", "c1", "v1", "k1", "v2"];
 // The ice the fit starts from and compares with, and the two speed scales it holds (the data
 // does not pin them; the free fit's loss is within 0.5% of the held one).
 const SEED_ICE = { c0: 0.075, c1: 0.012, v1: 0.05, k1: 0.004, v2: 0.15, wSat: 0.5, spinDecay: 0 };
-const SEED_THROW = { weight: { c0: -0.45, c1: 1, c2: 0.04 }, heading: { h0: 1.5, h1: 0 } };
+const SEED_THROW = { heading: { h0: 1.5, h1: 0 } };
 const HOLD = { v1: SEED_ICE.v1, v2: SEED_ICE.v2 };
 const FREE_KEYS = ICE_KEYS.filter(k => !(k in HOLD));
 const HOG_TO_HOG = 21.945;
@@ -206,24 +202,6 @@ export function lstsq(X, y) {
 
 const hasSplit = h => Number.isFinite(h.split) && h.split > 0;
 
-// The weight map's rows: each hit with a split, its measured start speed carried back through
-// `ice` from start.y to y = SPEED_Y (speedAt's law, so speedAt(split, start.y) gives it back):
-// [{sid, split, y, v, at}] with v the measured speed and at the carried one.
-export function weightRows(hits, ice) {
-  return hits.filter(hasSplit).map(h => {
-    const v = Math.hypot(h.start.vx, h.start.vy);
-    return { sid: h.sid, split: h.split, y: h.start.y, v, at: speedAfter(v, h.start.y - SPEED_Y, ice) };
-  });
-}
-
-// throw.weight on weightRows: speed at SPEED_Y ~ c0 + c1 * 21.945/split, c2 held at 0 (R24).
-export function fitWeightRows(rows) {
-  const [c0, c1] = lstsq(rows.map(r => [1, HOG_TO_HOG / r.split]), rows.map(r => r.at));
-  return { c0, c1, c2: 0, n: rows.length };
-}
-
-export const fitWeight = (hits, ice) => fitWeightRows(weightRows(hits, ice));
-
 // The angle (deg) of a hit's start velocity off -y, positive toward its curl.
 export function headingDeg(h) {
   const off = Math.atan2(h.start.vx, -h.start.vy) * 180 / Math.PI;
@@ -302,18 +280,12 @@ function seattleToday() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
 }
 
-// What fit_ice hands writeParams: the throw maps, the weight fit's row count (data.weightRows:
-// data.hits is the contact fit's, R17) and no check (R25: the old check was of other values, so
-// the page says "not yet checked" until check.mjs runs). A full fit also gives `ice` and the
-// window ({from, to, games, rocks}); --maps-only leaves both as they are.
-export function fitPatch({ date, weight, heading, ice = null, window = null }) {
-  const patch = {
-    version: date, fitted: true,
-    data: { ...(ice ? window : {}), weightRows: weight.n },
-    throw: { weight: { c0: weight.c0, c1: weight.c1, c2: weight.c2 }, heading: { h0: heading.h0, h1: heading.h1 } },
-    check: null,
-  };
-  if (ice) patch.ice = ice;
+// What fit_ice hands writeParams: the heading map and no check (R25: the old check was of other
+// values, so the page says "not yet checked" until check.mjs runs). A full fit also gives `ice`
+// and the window ({from, to, games, rocks}); --maps-only leaves both as they are.
+export function fitPatch({ date, heading, ice = null, window = null }) {
+  const patch = { version: date, fitted: true, throw: { heading: { h0: heading.h0, h1: heading.h1 } }, check: null };
+  if (ice) { patch.ice = ice; patch.data = window; }
   return patch;
 }
 
@@ -396,23 +368,17 @@ function fitTheIce(dir, { from, to, reps, seed, start, log }) {
     seedErr: { rest: rest(base.ice) }, fitErr: { rest: rest(ice) } };
 }
 
-// The throw maps on `ice` (R24 for the weight), their bootstraps (the ice held) and the cross-checks.
+// The heading map on `ice`, its bootstrap (the ice held) and the cross-checks (on the weight map
+// the params file holds).
 function fitMaps(hitsAll, ice, seed) {
   const hits = hitsAll.filter(h => h.start && Number.isFinite(h.start.vy));
   const fitHits = hits.filter(h => h.start.y <= SPEED_Y);
-  const wRows = weightRows(fitHits, ice);
-  const weight = fitWeightRows(wRows), heading = fitHeading(fitHits);
+  const heading = fitHeading(fitHits);
   const BOOT = 200;
-  const wBoot = bootstrapGames(wRows, s => fitWeightRows(s), BOOT, seed);
   const hBoot = bootstrapGames(fitHits, s => fitHeading(s), BOOT, seed + 1);
-  const maps = {
-    weight: { c0: sig6(weight.c0), c1: sig6(weight.c1), c2: 0 },
-    heading: { h0: sig6(heading.h0), h1: sig6(heading.h1) },
-  };
+  const maps = { heading: { h0: sig6(heading.h0), h1: sig6(heading.h1) } };
   const P = { ...PARAMS, ice, throw: { ...PARAMS.throw, ...maps } };
-  // The planner's speed at each row's measured start, over the measured speed.
-  const resid = wRows.map(r => speedAt(r.split, r.y, P) / r.v - 1);
-  return { hits: hitsAll.length, fitHits, wRows, weight, heading, wBoot, hBoot, maps, P, resid,
+  return { hits: hitsAll.length, fitHits, heading, hBoot, maps, P,
     gap: hogGap(fitHits, P), hdg: headingCheck(fitHits, P) };
 }
 
@@ -423,16 +389,15 @@ async function run(dir, { from, to, reps, seed, write, start, report: reportPath
   const iceRun = mapsOnly ? null : fitTheIce(dir, { from, to, reps, seed, start, log });
   const ice = iceRun ? iceRun.ice : PARAMS.ice;
   if (mapsOnly) log(`maps only, on the ice as fitted: ${JSON.stringify(ice)}`);
-  const prev = PARAMS.throw.weight;
   const maps = fitMaps(hitsAll, ice, seed);
-  log(`${hitsAll.length} hit rows; weight ${JSON.stringify(maps.weight)}; heading ${JSON.stringify(maps.heading)}`);
+  log(`${hitsAll.length} hit rows; heading ${JSON.stringify(maps.heading)}`);
 
   const games = iceRun ? new Set([...iceRun.iceAll.map(r => r.sid), ...hitsAll.map(r => r.sid)]).size : null;
   if (write) {
-    await writeParams(fitPatch({ date, weight: { ...maps.maps.weight, n: maps.weight.n }, heading: maps.maps.heading,
+    await writeParams(fitPatch({ date, heading: maps.maps.heading,
       ...(iceRun ? { ice: iceRun.fittedIce, window: { from, to, games, rocks: iceRun.usable } } : {}) }));
   }
-  const mapsText = mapsReport({ from, to, date, mapsOnly, prev, ...maps });
+  const mapsText = mapsReport({ from, to, date, mapsOnly, ...maps });
   const out = reportPath ?? path.join(dir, "ice-fit.md");
   const text = iceRun
     ? iceReport({ from, to, date, start, games, ...iceRun }) + mapsText
@@ -497,22 +462,17 @@ function iceReport(c) {
 // The report's "## Throw maps" section, to the end: what --maps-only rewrites.
 function mapsReport(c) {
   const fit = gapLines(c.gap, c.hdg);
-  const pct = v => `${fmt(v * 100, 3)}%`;
-  const carried = c.wRows.map(r => SPEED_Y - r.y);
   const L = [MAPS_HEAD, ""];
   L.push(c.mapsOnly
-    ? `Refitted ${c.date} by scripts/hitsim/fit_ice.mjs --maps-only on the hit rows of ${c.from} .. ${c.to}, with the ice as frontend/core/hitsim-params.mjs holds it (not refitted: c0 ${fmt(c.P.ice.c0, 5)}, c1 ${fmt(c.P.ice.c1, 5)}, k1 ${fmt(c.P.ice.k1, 5)}). The weight map it replaces: c0 ${c.prev.c0}, c1 ${c.prev.c1}, c2 ${c.prev.c2}.`
+    ? `Refitted ${c.date} by scripts/hitsim/fit_ice.mjs --maps-only on the hit rows of ${c.from} .. ${c.to}, with the ice as frontend/core/hitsim-params.mjs holds it (not refitted: c0 ${fmt(c.P.ice.c0, 5)}, c1 ${fmt(c.P.ice.c1, 5)}, k1 ${fmt(c.P.ice.k1, 5)}).`
     : `Fitted ${c.date} on the hit rows of ${c.from} .. ${c.to}, with the ice above.`, "");
   L.push(
-    `- throw.weight is the speed at y = ${SPEED_Y} m, c0 + c1 * 21.945/split, with c2 held at 0 (R24). Each hit's start speed, measured at y <= ${SPEED_Y} m, is carried back through the fitted ice to y = ${SPEED_Y} m by speedAt's own law (the along-path slowing over the y distance), and the line is fitted to those speeds. speedAt runs the same ice forwards from the map's speed below ${SPEED_Y} m and backwards above it, so a throw the ice stops before its contact point is too light.`,
+    `- throw.weight is fit_weight.mjs's (weight-fit.md): where an untouched stone stops, fitted on every delivery. The cross-checks below read it as the params file holds it.`,
     `- throw.heading: least squares of each hit's start heading off -y (degrees, toward its curl) on split.`,
-    `- Hit rows in the window: ${c.hits}; used by the weight fit: ${c.weight.n} (start.y <= ${SPEED_Y} m, with a split); by the heading fit: ${c.heading.n} (and a sense of curl). Distance carried up to ${SPEED_Y} m: median ${fmt(median(carried), 3)} m, p90 ${fmt(quantile(carried, 0.9), 3)} m.`,
-    `- The planner's speed at each weight-fit row's measured start, speedAt(split, start.y) over the measured speed: median ${pct(median(c.resid))}, median absolute ${pct(median(c.resid.map(Math.abs)))}, p90 absolute ${pct(quantile(c.resid.map(Math.abs), 0.9))}.`);
+    `- Hit rows in the window: ${c.hits}; used by the heading fit: ${c.heading.n} (start.y <= ${SPEED_Y} m, with a split and a sense of curl).`);
   if (Math.abs(fit.hdgMed) >= 1) L.push(`- **Heading cross-check is off by ${fmt(fit.hdgMed, 3)} degrees (median), more than the 1 degree the plan expected.**`);
-  L.push("", `Ranges are 95% from a game bootstrap of ${c.wBoot.length} reps, with the ice held at its fitted values.`, "",
+  L.push("", `Ranges are 95% from a game bootstrap of ${c.hBoot.length} reps, with the ice held at its fitted values.`, "",
     "| value | seed | fitted | 95% range |", "|---|---|---|---|");
-  for (const k of ["c0", "c1"]) L.push(`| throw.weight.${k} | ${SEED_THROW.weight[k]} | ${fmt(c.weight[k], 5)} | ${range(c.wBoot.map(w => w[k]), 4)} |`);
-  L.push(`| throw.weight.c2 | ${SEED_THROW.weight.c2} | 0 | held (R24) |`);
   L.push(`| throw.heading.h0 (deg) | ${SEED_THROW.heading.h0} | ${fmt(c.heading.h0, 4)} | ${range(c.hBoot.map(h => h.h0), 3)} |`);
   L.push(`| throw.heading.h1 (deg/s) | ${SEED_THROW.heading.h1} | ${fmt(c.heading.h1, 4)} | ${range(c.hBoot.map(h => h.h1), 3)} |`);
 

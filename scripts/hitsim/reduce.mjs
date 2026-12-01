@@ -3,7 +3,8 @@
 //   node scripts/hitsim/reduce.mjs <catalogue.json> <tl dir> <out dir>
 //
 // writes ice.jsonl (one row per untouched draw or guard), hits.jsonl (one per
-// hit) and excluded.json (counts by reason, overall and by period).
+// hit), throws.jsonl (one per delivery with a split, whatever it did: throwRow) and
+// excluded.json (counts by reason, overall and by period; throws are not counted there).
 // Sheet frame: metres, origin at the tee, +y up-sheet toward the thrower.
 //
 // A hit row's `start` is fitted over the pre-contact track samples that lie in the
@@ -50,6 +51,7 @@ export const MIN_SCHEMA = 9;
 const MIN_ICE_SAMPLES = 10;
 const MIN_VEL_SAMPLES = 3;
 const VEL_WINDOW_S = 0.5;
+const THROW_WINDOW_S = 0.6;                  // a through's speed: its first samples in the speed zone
 const CONTACT_M = 2 * R.stone + 0.10;        // line.mjs's reach for "within contact"
 const START_CLEAR_M = 2 * R.stone;           // a start nearer than this to a stone is in contact
 const MOVED_M = 0.05;                        // a stone further than this from where it was has moved
@@ -131,27 +133,10 @@ function unlistedMoves(shot, before, listed) {
   return { moved, unmatched };
 }
 
-/* One rock: {ice}, {hit} or {skip: reason}. */
-function reduceShot(doc, row, date, endNo, shot) {
-  if (shot.missing) return { skip: "missing" };
-  const struck = struckStones(shot);
-  const delta = shot.house_delta ?? {};
-  const inPlay = Number.isInteger(shot.delivered_stone_index);
-  const arrivals = (delta.added?.length ?? 0) - (inPlay ? 1 : 0) !== 0;
-  const rpm = shot.spin?.rpm;
-  const track = Array.isArray(shot.track) ? shot.track.filter(p => p.length >= 3 && num(p[0]) && num(p[1]) && num(p[2])) : [];
-  const common = { sid: row.source_id, date, sheet: row.sheet ?? doc.source?.sheet ?? null };
-
-  if (!struck.length) {
-    const rest = restOf(shot);
-    if (!rest) return { skip: "missing" };
-    const zone = track.filter(p => p[2] <= TRUSTED_Y);
-    if (zone.length < MIN_ICE_SAMPLES) return { skip: "no-velocity" };
-    if (arrivals) return { skip: "arrivals" };
-    if (!num(rpm)) return { skip: "no-spin" };
-    return { ice: { ...common, track: zone, rest, split: shot.long_split_s ?? null, rpm, curl: turnOf(shot) } };
-  }
-
+/* A struck shot's start (see the header): the least-squares line over its pre-contact samples in
+ * the speed zone, with the indices of the last sample before contact (i) and of the first within
+ * reach of a struck stone (ci, -1 for none); or {skip: reason}. */
+function preContact(shot, track, struck) {
   const ce = curlEnd(shot);
   if (!ce?.hit || !num(ce.x) || !num(ce.y)) return { skip: "no-contact" };
   if (ce.y > TRUSTED_Y || struck.some(p => p.y > TRUSTED_Y)) return { skip: "beyond-trusted" };
@@ -170,6 +155,60 @@ function reduceShot(doc, row, date, endNo, shot) {
   const window = track.slice(0, i + 1).filter(p => p[0] >= t - VEL_WINDOW_S - 1e-9 && p[2] <= SPEED_Y);
   const v = window.length >= MIN_VEL_SAMPLES ? velocity(window) : null;
   if (!v || !(v.vy < 0)) return { skip: "no-velocity" };
+  return { v, i, ci };
+}
+
+const trackOf = shot => (Array.isArray(shot.track)
+  ? shot.track.filter(p => p.length >= 3 && num(p[0]) && num(p[1]) && num(p[2])) : []);
+
+/* One delivery for the weight map (fit_weight.mjs), whatever it did: a stone that struck nothing
+ * and came to rest in play gives `rest` {x, y}; any other its speed where it came into the speed
+ * zone, `at` {y, v} -- a hit's start (preContact), or, for a stone that struck nothing and left
+ * play, the line over its first THROW_WINDOW_S of samples at y <= SPEED_Y. Null without a split,
+ * or when neither can be read. */
+export function throwRow(shot, common, endNo) {
+  const split = shot.long_split_s;
+  if (shot.missing || !num(split) || split <= 0) return null;
+  const base = { ...common, end: endNo, rock: shot.number, split };
+  const track = trackOf(shot);
+  const struck = struckStones(shot);
+  if (struck.length) {
+    const pc = preContact(shot, track, struck);
+    return pc.skip ? null : { ...base, at: { y: pc.v.y, v: Math.hypot(pc.v.vx, pc.v.vy) } };
+  }
+  const rest = restOf(shot);
+  if (rest) return num(rest.x) && num(rest.y) ? { ...base, rest: { x: rest.x, y: rest.y } } : null;
+  const zone = track.filter(p => p[2] <= SPEED_Y);
+  if (!zone.length) return null;
+  const pts = zone.filter(p => p[0] <= zone[0][0] + THROW_WINDOW_S + 1e-9);
+  const v = pts.length >= MIN_VEL_SAMPLES ? velocity(pts) : null;
+  return v && v.vy < 0 ? { ...base, at: { y: v.y, v: Math.hypot(v.vx, v.vy) } } : null;
+}
+
+/* One rock: {ice}, {hit} or {skip: reason}. */
+function reduceShot(doc, row, date, endNo, shot) {
+  if (shot.missing) return { skip: "missing" };
+  const struck = struckStones(shot);
+  const delta = shot.house_delta ?? {};
+  const inPlay = Number.isInteger(shot.delivered_stone_index);
+  const arrivals = (delta.added?.length ?? 0) - (inPlay ? 1 : 0) !== 0;
+  const rpm = shot.spin?.rpm;
+  const track = trackOf(shot);
+  const common = { sid: row.source_id, date, sheet: row.sheet ?? doc.source?.sheet ?? null };
+
+  if (!struck.length) {
+    const rest = restOf(shot);
+    if (!rest) return { skip: "missing" };
+    const zone = track.filter(p => p[2] <= TRUSTED_Y);
+    if (zone.length < MIN_ICE_SAMPLES) return { skip: "no-velocity" };
+    if (arrivals) return { skip: "arrivals" };
+    if (!num(rpm)) return { skip: "no-spin" };
+    return { ice: { ...common, track: zone, rest, split: shot.long_split_s ?? null, rpm, curl: turnOf(shot) } };
+  }
+
+  const pc = preContact(shot, track, struck);
+  if (pc.skip) return { skip: pc.skip };
+  const { v, i, ci } = pc;
   const { x, y } = v;
   if (arrivals) return { skip: "arrivals" };
   if (!num(rpm)) return { skip: "no-spin" };
@@ -201,7 +240,7 @@ function reduceShot(doc, row, date, endNo, shot) {
 /* Every rock of the game this catalogue row names, as ice rows, hit rows and a
  * count of the rocks skipped for each reason. */
 export function reduceGame(doc, row) {
-  const out = { ice: [], hits: [], skips: {} };
+  const out = { ice: [], hits: [], throws: [], skips: {} };
   const skip = r => { out.skips[r] = (out.skips[r] ?? 0) + 1; };
   const games = doc.games ?? [];
   let gi = games.findIndex(g => g.index === row.game_index);
@@ -213,6 +252,8 @@ export function reduceGame(doc, row) {
   for (const { end, shots } of view.ends) {
     for (const shot of shots) {
       if (old) { skip("old-schema"); continue; }
+      const t = throwRow(shot, { sid: row.source_id, date, sheet: row.sheet ?? doc.source?.sheet ?? null }, end.number);
+      if (t) out.throws.push(t);
       const r = reduceShot(doc, row, date, end.number, shot);
       if (r.ice) out.ice.push(r.ice);
       else if (r.hit) out.hits.push(r.hit);
@@ -228,7 +269,8 @@ export function reduceAll(catalogue, tlDir, outDir) {
   fs.mkdirSync(outDir, { recursive: true });
   const iceFd = fs.openSync(path.join(outDir, "ice.jsonl"), "w");
   const hitFd = fs.openSync(path.join(outDir, "hits.jsonl"), "w");
-  const summary = { games: {}, reasons: {}, rows: { ice: 0, hits: 0 }, periods: {} };
+  const throwFd = fs.openSync(path.join(outDir, "throws.jsonl"), "w");
+  const summary = { games: {}, reasons: {}, rows: { ice: 0, hits: 0, throws: 0 }, periods: {} };
   const period = p => (summary.periods[p] ??= { games: 0, ice: 0, hits: 0, reasons: {} });
   for (const row of catalogue) {
     const p = period(periodOf(seattleDate(row.played_at)));
@@ -242,11 +284,12 @@ export function reduceAll(catalogue, tlDir, outDir) {
     p.games++;
     for (const x of r.ice) fs.writeSync(iceFd, JSON.stringify(x) + "\n");
     for (const x of r.hits) fs.writeSync(hitFd, JSON.stringify(x) + "\n");
-    summary.rows.ice += r.ice.length; summary.rows.hits += r.hits.length;
+    for (const x of r.throws) fs.writeSync(throwFd, JSON.stringify(x) + "\n");
+    summary.rows.ice += r.ice.length; summary.rows.hits += r.hits.length; summary.rows.throws += r.throws.length;
     p.ice += r.ice.length; p.hits += r.hits.length;
     for (const [k, n] of Object.entries(r.skips)) { add(summary.reasons, k, n); add(p.reasons, k, n); }
   }
-  fs.closeSync(iceFd); fs.closeSync(hitFd);
+  fs.closeSync(iceFd); fs.closeSync(hitFd); fs.closeSync(throwFd);
   fs.writeFileSync(path.join(outDir, "excluded.json"), JSON.stringify(summary, null, 2) + "\n");
   return summary;
 }

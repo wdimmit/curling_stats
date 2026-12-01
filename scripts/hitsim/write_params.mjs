@@ -15,8 +15,13 @@ const NOTES = {
 
 const isPlain = v => v !== null && typeof v === "object" && !Array.isArray(v);
 
+// A patch object marked with this replaces the object it lands on instead of merging into it:
+// `{ [REPLACE]: true, A: 1 }` leaves only A (a map that changed its form drops its old keys).
+export const REPLACE = Symbol("replace");
+
 // patch laid over base: plain objects merge key by key, anything else replaces.
 export function deepMerge(base, patch) {
+  if (isPlain(patch) && patch[REPLACE]) return { ...patch };
   if (!isPlain(base) || !isPlain(patch)) return patch;
   const out = { ...base };
   for (const k of Object.keys(patch)) out[k] = k in base ? deepMerge(base[k], patch[k]) : patch[k];

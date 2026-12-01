@@ -58,7 +58,7 @@ def test_live_params_have_the_right_shape():
     assert set(p["contact"]) == {"eFull", "eThin", "kappa", "mu"} and num(p["contact"], p["contact"])
     t = p["throw"]
     assert set(t) == {"spinFactor", "weight", "heading"} and isinstance(t["spinFactor"], (int, float))
-    assert set(t["weight"]) == {"c0", "c1", "c2"} and num(t["weight"], t["weight"])
+    assert set(t["weight"]) == {"A", "B", "C"} and num(t["weight"], t["weight"])
     assert set(t["heading"]) == {"h0", "h1"} and num(t["heading"], t["heading"])
 
 
@@ -504,70 +504,65 @@ def test_faster_for_shorter_split_and_higher_up():
     assert out[0] > out[1] and out[2] > out[3]
 
 
-def test_speed_formula_and_backward_run():
+def test_rest_y_is_the_weight_maps_formula():
+    """restY = A - B (D/T - C T)^2, D = 21.945; a split so light the far-hog term goes negative
+    rests at A."""
     out = run_js(THROW, """
       const w = SEED.throw.weight;
-      out({Y: SPEED_Y, a: speedAt(10, 0.4, SEED),
-           s: speedAt(10, SPEED_Y, SEED), fs: w.c0 + w.c1 * 21.945 / 10 + w.c2 * SPEED_Y,
-           e: speedAt(10, SPEED_Y + 1e-9, SEED), d: speedAt(10, SPEED_Y - 1e-9, SEED), m: speedAt(10, 2.0, SEED),
-           b: speedAt(10, 3.0, SEED), c: speedAt(10, 6.401, SEED)});""")
-    assert out["Y"] == 1.0
-    assert out["s"] == pytest.approx(out["fs"])                     # the map's speed at SPEED_Y
-    assert out["e"] == pytest.approx(out["s"], abs=1e-6) and out["d"] == pytest.approx(out["s"], abs=1e-6)   # continuous at it
-    assert out["a"] < out["s"]                                      # below it, the ice run forwards: slower
-    assert out["m"] > out["s"] and out["b"] > out["m"] and out["c"] > out["b"]   # above it, the ice run backwards
-    assert out["c"] - out["s"] < 1.0
+      out({r: restY(10, SEED), f: w.A - w.B * (21.945 / 10 - w.C * 10) ** 2, light: restY(60, SEED), A: w.A,
+           order: [restY(8, SEED), restY(11, SEED), restY(14, SEED)]});""")
+    assert out["r"] == pytest.approx(out["f"])
+    assert out["light"] == out["A"]
+    assert out["order"][0] < out["order"][1] < out["order"][2]          # lighter stops higher up
 
 
-def test_speed_depends_on_the_linear_map_only_through_the_speed_at_speed_y():
-    """Ruling R24: above and below SPEED_Y alike, the speed is the ice's run from the map's speed at SPEED_Y."""
+def test_speed_is_the_ice_run_back_from_the_rest():
+    """speedAt is 0 at and past the map's rest, rises up the sheet from it, and is what the engine's
+    own ice (iceStep, straight, no spin) carries from any higher point: run forward from y0 at
+    speedAt(T, y0), the stone passes each lower y at speedAt(T, y) and stops at restY(T)."""
     out = run_js(THROW, """
-      const w = SEED.throw.weight;
-      // a steeper y-slope, its intercept moved so the speed at SPEED_Y is the same
-      const other = {...SEED, throw: {...SEED.throw, weight: {...w, c2: w.c2 + 0.5, c0: w.c0 - 0.5 * SPEED_Y}}};
-      out({a: speedAt(10, 3.0, SEED), b: speedAt(10, 3.0, other),
-           lo: speedAt(10, 0.0, SEED), lo2: speedAt(10, 0.0, other)});""")
-    assert out["a"] == pytest.approx(out["b"], abs=1e-9)             # the climb from SPEED_Y is the ice's alone
-    assert out["lo"] == pytest.approx(out["lo2"], abs=1e-9)          # and so is the slowing below it
-
-
-def test_speed_below_speed_y_is_the_engines_ice_run_forward():
-    """Ruling R24: below SPEED_Y the speed is the engine's own ice (iceStep, straight, no spin) run
-    forward from the map's speed at SPEED_Y, and 0 once that run has stopped short of y."""
-    out = run_js(THROW, """
-      // iceStep from y = SPEED_Y at v0 straight down-sheet: the speed at yTo, or 0 if it stops first
-      const fwd = (v0, yTo) => {
-        const s = {x: 0, y: SPEED_Y, vx: 0, vy: -v0, w: 0};
-        for (let i = 0; i < 1e6 && s.vy !== 0; i++) {
+      const fwd = (y0, v0, yTo) => {
+        const s = {x: 0, y: y0, vx: 0, vy: -v0, w: 0};
+        for (let i = 0; i < 2e6 && s.vy !== 0; i++) {
           const py = s.y, pv = -s.vy;
           iceStep(s, 0.0005, SEED.ice);
-          if (s.y <= yTo) return pv + (yTo - py) / (s.y - py) * (-s.vy - pv);
+          if (s.y <= yTo) return {v: pv + (yTo - py) / (s.y - py) * (-s.vy - pv), rest: null};
         }
-        return 0;
+        return {v: 0, rest: s.y};
       };
       const cells = [];
-      for (const split of [9, 12, 16, 20, 24, 26])
-        for (const y of [0.9, 0.5, 0, -0.8, -1.6])
-          cells.push({split, y, model: speedAt(split, y, SEED), ice: fwd(speedAt(split, SPEED_Y, SEED), y)});
-      out(cells);""")
-    for c in out:
-        assert c["model"] == pytest.approx(c["ice"], abs=1e-3), c
-    assert any(c["ice"] == 0 for c in out) and any(c["ice"] > 1.0 for c in out)   # both kinds are exercised
+      for (const split of [9, 12, 13.5, 14.5])
+        for (const y of [0.9, 0, -0.8, -1.6]) {
+          const r = fwd(3.0, speedAt(split, 3.0, SEED), y);
+          cells.push({split, y, model: speedAt(split, y, SEED), ice: r.v});
+        }
+      const stop = fwd(3.0, speedAt(14, 3.0, SEED), -30).rest;
+      out({cells, stop, rest14: restY(14, SEED), at: speedAt(14, restY(14, SEED), SEED),
+           past: speedAt(14, restY(14, SEED) - 0.5, SEED), above: [0.5, 1, 2].map(d => speedAt(14, restY(14, SEED) + d, SEED))});""")
+    for c in out["cells"]:
+        assert c["model"] == pytest.approx(c["ice"], abs=2e-3), c
+    assert any(c["ice"] == 0 for c in out["cells"]) and any(c["ice"] > 1.0 for c in out["cells"])   # both kinds
+    assert out["stop"] == pytest.approx(out["rest14"], abs=0.01)
+    assert out["at"] == 0 and out["past"] == 0
+    assert 0 < out["above"][0] < out["above"][1] < out["above"][2]
+
+
+def test_stop_distance_inverts_the_speed():
+    out = run_js(THROW, "out([1.2, 0.5, 0.1].map(v => [stopDistance(v, SEED.ice), speedAt(13, restY(13, SEED) + stopDistance(v, SEED.ice), SEED)]))")
+    for (d, v), want in zip(out, [1.2, 0.5, 0.1]):
+        assert v == pytest.approx(want, rel=1e-2) and d > 0    # 1 cm steps from rest: ~0.6% at 0.1 m/s
 
 
 def test_a_light_split_onto_a_deep_stone_is_too_light():
-    """Ruling R24: the seed ice stops a 25 s split short of a stone at the back of the house, so the
-    throw is too light, though the old linear map gave it speed there; the same split reaches a
-    stone near the top of the house."""
+    """A 13.8 s split rests at about 0.2 m on the seed map: it reaches a stone near the top of the
+    house, and the same split is too light for one at the back."""
     out = run_js(THROW, STRAIGHT + """
-      const inp = {color:'r', targetId:'T', impactAngle: Math.PI/2, split: 25, turn:'in', rpm: 0};
-      const w = P0.throw.weight;
+      const inp = {color:'r', targetId:'T', impactAngle: Math.PI/2, split: 13.8, turn:'in', rpm: 0};
       out({deep: planThrow(inp, [{id:'T', color:'y', x:0, y:-1.6}], P0),
-           top: planThrow(inp, [{id:'T', color:'y', x:0, y:0.3}], P0).invalid ?? null,
-           linear: w.c0 + w.c1 * 21.945 / 25 + w.c2 * (-1.6 + 0.284)});""")
+           top: planThrow(inp, [{id:'T', color:'y', x:0, y:0.3}], P0).invalid ?? null, rest: restY(13.8, P0)});""")
+    assert -1.316 < out["rest"] < 0.584
     assert out["deep"] == {"invalid": "too-light"}
     assert out["top"] is None
-    assert out["linear"] > 0.2                                     # the old map's speed at the contact
 
 
 def test_spin_and_heading_signs():
