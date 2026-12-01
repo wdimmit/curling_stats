@@ -194,3 +194,30 @@ def test_stopped_stone_has_no_spin():
     assert out["V_STOP"] == 0.005
     assert out["s"]["vx"] == 0 and out["s"]["vy"] == 0 and out["s"]["w"] == 0
     assert out["again"] is True
+
+
+def test_curl_is_a_quarter_turn_from_the_heading_for_any_heading():
+    # For heading u, w > 0 pushes toward (-uy, ux) (u = -y gives +x, as above):
+    # +x heading curls to +y, +y heading to -x, a diagonal to its left-hand side.
+    out = run_js(ICE, """
+      const run = (ang, w) => {
+        const u = {x: Math.cos(ang), y: Math.sin(ang)};
+        const s = {x: 0, y: 0, vx: 2 * u.x, vy: 2 * u.y, w};
+        let n = 0;
+        while ((s.vx !== 0 || s.vy !== 0) && n++ < 5e6) iceStep(s, 0.002, PARAMS.ice);
+        return {side: -u.y * s.x + u.x * s.y, along: u.x * s.x + u.y * s.y, x: s.x, y: s.y};
+      };
+      const o = {};
+      for (const deg of [0, 90, 45, -135, 200]) {
+        const a = deg * Math.PI / 180;
+        o[deg] = {pos: run(a, 1), neg: run(a, -1)};
+      }
+      out(o);""")
+    for deg, r in out.items():
+        assert r["pos"]["side"] > 0.05, deg
+        assert r["neg"]["side"] == pytest.approx(-r["pos"]["side"], abs=1e-9), deg
+        assert r["neg"]["along"] == pytest.approx(r["pos"]["along"], abs=1e-9), deg
+    assert out["0"]["pos"]["y"] > 0.05                      # +x heading curls toward +y
+    assert out["90"]["pos"]["x"] < -0.05                    # +y heading curls toward -x
+    # the straight-line distance is heading-independent
+    assert out["45"]["pos"]["along"] == pytest.approx(out["0"]["pos"]["along"], abs=1e-6)
