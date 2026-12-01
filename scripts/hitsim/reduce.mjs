@@ -6,9 +6,12 @@
 // hit) and excluded.json (counts by reason, overall and by period).
 // Sheet frame: metres, origin at the tee, +y up-sheet toward the thrower.
 //
-// A hit row's `start` is the last track sample before contact, with the
-// velocity fitted by least squares over the samples within 0.5 s before it
-// that lie inside the trusted zone. `contact_t` is the time of the first track
+// A hit row's `start` is fitted over the pre-contact track samples that lie in the
+// speed zone (y <= SPEED_Y = 1.0 m: above it the overhead track's speeds read low) and
+// within 0.5 s before the last sample before contact (at least 3 of them): the least-
+// squares line through them, taken at the window's mean time -- the start's `t`, with
+// its position there and the line's slope as velocity. A slowing stone's slope is its
+// velocity at the window's middle, so this is unbiased. `contact_t` is the time of the first track
 // sample within contact reach of a struck stone, null when the contact was
 // placed from the path or a break in the track (the row still serves fitting).
 // `before[].id` is the stone's index in the house before; `finish.struck` is
@@ -25,8 +28,9 @@
 //                   hit with a position
 //   beyond-trusted  the contact, or a stone it struck (one the house diff does
 //                   not list included), sat beyond y = 3.0
-//   no-velocity     under 3 track samples inside the zone to give the speed
-//                   (hit), or under 10 (draw); or not heading down-sheet
+//   no-velocity     under 3 track samples inside the speed zone (y <= 1.0) in the
+//                   half second before contact to give the speed (hit), or under
+//                   10 samples inside the trusted zone (draw); or not heading down-sheet
 //   arrivals        the house shows a stone arriving besides the thrown one
 //   no-spin         no spin.rpm
 //   start-in-contact  the shooter's start is within 2 radii of a stone of the
@@ -39,6 +43,7 @@ import { pathToFileURL } from "url";
 import * as core from "../../frontend/core/index.mjs";
 import { curlEnd, struckStones, turnOf, restOf } from "../../frontend/core/line.mjs";
 import { R } from "../../frontend/core/constants.mjs";
+import { SPEED_Y } from "../../frontend/core/hitsim-throw.mjs";
 
 export const TRUSTED_Y = 3.0;
 export const MIN_SCHEMA = 9;
@@ -58,7 +63,8 @@ const seattle = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angele
 export const seattleDate = iso => seattle.format(new Date(iso));
 export const periodOf = date => (date >= HOLDOUT_FROM ? "holdout" : date >= FIT[0] && date <= FIT[1] ? "fit" : "before");
 
-/* Least-squares velocity of [t, x, y] samples, with t centred. */
+/* Least-squares line through [t, x, y] samples: its slope as velocity, and its
+ * position at the samples' mean time. */
 function velocity(pts) {
   const n = pts.length;
   const tm = pts.reduce((a, p) => a + p[0], 0) / n;
@@ -66,7 +72,7 @@ function velocity(pts) {
   const ym = pts.reduce((a, p) => a + p[2], 0) / n;
   let stt = 0, stx = 0, sty = 0;
   for (const [t, x, y] of pts) { stt += (t - tm) ** 2; stx += (t - tm) * (x - xm); sty += (t - tm) * (y - ym); }
-  return stt > 0 ? { vx: stx / stt, vy: sty / stt } : null;
+  return stt > 0 ? { vx: stx / stt, vy: sty / stt, t: tm, x: xm, y: ym } : null;
 }
 
 /* The sample curlEnd names as the last before contact, found by its
@@ -151,8 +157,8 @@ function reduceShot(doc, row, date, endNo, shot) {
   if (ce.y > TRUSTED_Y || struck.some(p => p.y > TRUSTED_Y)) return { skip: "beyond-trusted" };
 
   // The last track sample before contact: curlEnd's own, or, when the contact
-  // came from the path, the last the track has above the contact. Its velocity
-  // is fitted over the half second before it, inside the zone.
+  // came from the path, the last the track has above the contact. The start is
+  // fitted over the half second before it, inside the speed zone.
   // The track, where it came within reach of a struck stone, places the
   // contact better than a path from behind the thrower does.
   const reach = p => Math.min(...struck.map(s => Math.hypot(p[1] - s.x, p[2] - s.y)));
@@ -160,10 +166,11 @@ function reduceShot(doc, row, date, endNo, shot) {
   let i = ci >= 1 ? ci - 1 : startIndex(track, ce);
   if (i < 0) for (let k = 0; k < track.length; k++) if (track[k][2] >= ce.y) i = k;
   if (i < 0 || track[i][2] > TRUSTED_Y) return { skip: "no-velocity" };
-  const [t, x, y] = track[i];
-  const window = track.slice(0, i + 1).filter(p => p[0] >= t - VEL_WINDOW_S - 1e-9 && p[2] <= TRUSTED_Y);
+  const t = track[i][0];
+  const window = track.slice(0, i + 1).filter(p => p[0] >= t - VEL_WINDOW_S - 1e-9 && p[2] <= SPEED_Y);
   const v = window.length >= MIN_VEL_SAMPLES ? velocity(window) : null;
   if (!v || !(v.vy < 0)) return { skip: "no-velocity" };
+  const { x, y } = v;
   if (arrivals) return { skip: "arrivals" };
   if (!num(rpm)) return { skip: "no-spin" };
   const before = Array.isArray(shot.stones_before)
@@ -182,7 +189,7 @@ function reduceShot(doc, row, date, endNo, shot) {
   return {
     hit: {
       ...common, end: endNo, rock: shot.number, color: shot.color, before,
-      start: { x, y, vx: v.vx, vy: v.vy, t },
+      start: { x, y, vx: v.vx, vy: v.vy, t: v.t },
       contact_t: ci > i ? track[ci][0] : null,
       split: shot.long_split_s ?? null, rpm, curl: turnOf(shot),
       finish: { shooter: rest, struck: hit },

@@ -369,7 +369,6 @@ async function run(dir, { from, to, reps, seed, write, start, report: reportPath
   };
   const P = { ...base, ice: { ...base.ice, ...fitted.ice }, throw: { ...base.throw, ...fitted.throw } };
   const gap = hogGap(fitHits, P), hdg = headingCheck(fitHits, P);
-  const gapAll = hogGap(hits, P), hdgAll = headingCheck(hits, P);
   const seedLoss = makeLoss(prepped, prepped.map(() => 1), base.ice, HOLD)(FREE_KEYS.map(k => Math.log(base.ice[k])));
   const errs = ice => {
     const rs = prepped.map(r => rowLoss(r, ice));
@@ -386,12 +385,10 @@ async function run(dir, { from, to, reps, seed, write, start, report: reportPath
     });
   }
   fs.writeFileSync(reportPath ?? path.join(dir, "ice-fit.md"),
-    report({ from, to, reps, hits: hitsAll.length, weight, heading, wBoot, hBoot, iceAll, usable, dropped, why, start, subsample, evalS, fitHits, base, gapAll, hdgAll,
-      hits_: hits, full, free, iceBoot, P, gap, hdg, seedLoss, seedErr, fitErr, games, prepped }));
+    report({ from, to, reps, hits: hitsAll.length, weight, heading, wBoot, hBoot, iceAll, usable, dropped, why, start, subsample, evalS, fitHits, base,
+      full, free, iceBoot, P, gap, hdg, seedLoss, seedErr, fitErr, games, prepped }));
   log(`wrote ${reportPath ?? path.join(dir, "ice-fit.md")}`);
 }
-
-const Y_BINS = [[-2, -0.5], [-0.5, 0.5], [0.5, 1.0], [1.0, 1.5], [1.5, 2.3], [2.3, 3.1]];
 
 // Measured overhead-track speed over the speed implied by distance and time to rest, by y
 // (controller's check on the same ice rows, 2026-11-30).
@@ -412,11 +409,11 @@ function gapLines(gap, hdg) {
 
 function report(c) {
   const { P, gap, hdg } = c;
-  const fit = gapLines(gap, hdg), all = gapLines(c.gapAll, c.hdgAll);
+  const fit = gapLines(gap, hdg);
   const L = [];
   L.push("# Ice and throw fit", "");
   const notes = [
-    `Track speeds are trusted only at y <= ${SPEED_Y} m (positions keep y <= 3.0). Above it they read 7-20% low (see "Why speeds are cut at ${SPEED_Y} m"). The ice fit starts each row at its first sample with y <= ${SPEED_Y}; the weight and heading maps use only hits that start there (${c.weight.n} of ${c.hits}); speedAt is linear only up to ${SPEED_Y} m and runs the ice backwards above it.`,
+    `Track speeds are trusted only at y <= ${SPEED_Y} m (positions keep y <= 3.0). Above it they read 7-20% low (see "Why speeds are cut at ${SPEED_Y} m"). The ice fit runs each row from its first speed-zone window (y <= ${SPEED_Y}); the weight and heading maps use only hits that start there (${c.weight.n} of ${c.hits}); speedAt is linear only up to ${SPEED_Y} m and runs the ice backwards above it.`,
     `v1 and v2 are held at the seed (${HOLD.v1}, ${HOLD.v2}); the data does not pin them. All five free (inside the box) the loss is ${fmt(c.free.loss, 5)} against ${fmt(c.full.loss, 5)} held (${fmt((c.full.loss / c.free.loss - 1) * 100, 2)}% worse; free: c0 ${fmt(c.free.ice.c0, 4)}, c1 ${fmt(c.free.ice.c1, 4)}, v1 ${fmt(c.free.ice.v1, 3)}, k1 ${fmt(c.free.ice.k1, 4)}, v2 ${fmt(c.free.ice.v2, 3)}).`,
   ];
   notes.push(c.start === "first"
@@ -426,18 +423,10 @@ function report(c) {
   L.push("## Read first", "", ...notes.map(n => `- ${n}`), "");
   L.push(`Window ${c.from} .. ${c.to}. Fitted ${seattleToday()} by scripts/hitsim/fit_ice.mjs.`, "",
     "## Why speeds are cut at 1.0 m", "",
-    `On the same ice rows, the measured overhead-track speed divided by the speed implied by distance and time to rest is ${SPEED_RATIO.map(([y, r]) => `${r} at y = ${y}`).join(", ")} (a deceleration that rises at low speed would bias this the other way). The apparent deceleration by y band falls from about 0.12 near the tee to about 0.015 at 2-3 m. So track speeds read 7-20% low above about 1 m. Left in, they halved the ice's c0 (0.039 against the seed's 0.075) and flipped the weight map's y-slope c2 to -0.099 per metre. Hits show the same: for one split, median start speed falls with start y (table below).`, "",
-    `| split | ${Y_BINS.map(([a, b]) => `y ${a}..${b}`).join(" | ")} |`, `|---|${Y_BINS.map(() => "---").join("|")}|`);
-  for (const [a, b] of [[0, 10], [10, 11], [11, 12], [12, 13], [13, 20]]) {
-    const cells = Y_BINS.map(([y0, y1]) => {
-      const g = c.hits_.filter(h => hasSplit(h) && h.split >= a && h.split < b && h.start.y >= y0 && h.start.y < y1);
-      return g.length ? `${fmt(median(g.map(h => Math.hypot(h.start.vx, h.start.vy))), 3)} (${g.length})` : "-";
-    });
-    L.push(`| ${a} .. ${b} | ${cells.join(" | ")} |`);
-  }
+    `On the same ice rows, the measured overhead-track speed divided by the speed implied by distance and time to rest is ${SPEED_RATIO.map(([y, r]) => `${r} at y = ${y}`).join(", ")} (a deceleration that rises at low speed would bias this the other way). The apparent deceleration by y band falls from about 0.12 near the tee to about 0.015 at 2-3 m. So track speeds read 7-20% low above about 1 m. Left in, they halved the ice's c0 (0.039 against the seed's 0.075) and flipped the weight map's y-slope c2 to -0.099 per metre.`, "",
+    `Hit rows are cut the same way: reduce.mjs fits a hit's start over the pre-contact samples with y <= ${SPEED_Y} only (R14), at the window's mean time. (Before that, a hit's start velocity came from a window reaching up to y = 3.0, and for about half the weight rows it did reach above 1 m.)`, "");
   const wh = Object.entries(c.why).map(([k, v]) => `${v} ${k}`).join(", ") || "none";
-  L.push("", "(median start speed in m/s, hit count in brackets; all hits in the window)", "",
-    "## Counts", "",
+  L.push("## Counts", "",
     `- Games: ${c.games}`,
     `- Hit rows in the window: ${c.hits}; used by the weight fit: ${c.weight.n}, heading fit: ${c.heading.n} (start.y <= ${SPEED_Y}, with a split / a curl sense)`,
     `- Ice rows in the window: ${c.iceAll.length}; run by the ice fit: ${c.usable}; dropped ${c.dropped}: ${wh} (no-speed-zone: never reaches y <= ${SPEED_Y} with 3 samples in its first 0.5 s; no-curl: no sense of curl or no rpm)`,
@@ -462,8 +451,7 @@ function report(c) {
   L.push("", "## Cross-checks", "",
     `Heading: for each hit, a stone launched straight down-sheet from the hog line at \`speedAt(split, hog)\`, with the hit's spin, is run forward through the fitted ice to the hit's start y; its heading there (degrees off -y, toward the curl) is what the curl alone gives. It is compared with the fitted \`headingAt(split, w)\` at the same split. The straight launch is the check's assumption: whatever the thrower's own aim adds at the hog line is the difference.`,
     `Hog speed: gap = (speedAt(split, 6.401) - implied) / implied, where implied is the speed at the hog line from running the fitted ice backwards from the hit's measured start state.`, "",
-    `Over the hits the maps were fitted on (start.y <= ${SPEED_Y}):`, "", ...fit.lines, "",
-    "Over every hit in the window (starts above 1 m have low-reading speeds, so these are shown for comparison):", "", ...all.lines);
+    `Over the hits the maps were fitted on (every hit row's start is now in the speed zone):`, "", ...fit.lines);
   L.push("", "By split (hits the maps were fitted on):", "", "| split | hits | median gap | median abs | worst abs |", "|---|---|---|---|---|");
   const edges = [0, 11, 12, 13, 14, 16, Infinity];
   for (let i = 0; i + 1 < edges.length; i++) {

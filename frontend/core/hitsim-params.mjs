@@ -10,10 +10,10 @@
 export const PARAMS = {
   version: "2026-11-30",
   fitted: true,
-  data: { from: "2026-10-24", to: "2026-11-20", games: 285, hits: 3180, rocks: 4759 },   // {from, to, games, hits, rocks} once fitted
+  data: { from: "2026-10-24", to: "2026-11-20", games: 285, hits: 2422, rocks: 4759 },   // {from, to, games, hits, rocks} once fitted
   stone: { R: 0.142 },
   ice: { c0: 0.106697, c1: 0.00521024, v1: 0.05, k1: 0.00692338, v2: 0.15, wSat: 0.5, spinDecay: 0 },
   contact: { eFull: 0.9, eThin: 0.78, kappa: 0.5, mu: 0.3 },
-  throw: { spinFactor: 1, weight: { c0: -1.69378, c1: 1.49258, c2: 0.0269315 }, heading: { h0: -11.2064, h1: 1.27691 } },
+  throw: { spinFactor: 1, weight: { c0: -1.85803, c1: 1.56734, c2: 0.0740122 }, heading: { h0: -10.8875, h1: 1.27084 } },
   check: null,   // {median_m, p90_m, n, date, beatsBaselines}
 };

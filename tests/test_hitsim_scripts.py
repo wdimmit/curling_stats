@@ -29,6 +29,7 @@ needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 SID = "s_06Qlhcjg3LYXwnvF5"          # schema 10, a Sunday doubles game
 OLD_SID = "s_0lzbHbmROmb4mCZBQ"      # schema 8: no spin
 TRUSTED_Y = 3.0
+SPEED_Y = 1.0
 CONTACT_M = 2 * 0.142 + 0.10         # as curlEnd's reach
 
 ROW = {"source_id": SID, "video_id": "NvkqFjRJgrw", "title": "11/08 - Sheet 1 - Sunday Open Doubles League 2026-2027",
@@ -183,7 +184,7 @@ def test_hit_rows_are_inside_the_trusted_zone_and_heading_down():
         assert set(h) == {"sid", "date", "sheet", "end", "rock", "color", "before", "start", "contact_t",
                           "split", "rpm", "curl", "finish", "still"}
         assert h["date"] == "2026-11-08"        # 23:55 UTC is 15:55 in Seattle
-        assert h["start"]["y"] <= TRUSTED_Y and h["start"]["vy"] < 0
+        assert h["start"]["y"] <= SPEED_Y and h["start"]["vy"] < 0
         assert h["color"] == colour[(h["end"], h["rock"])]
         ids = {b["id"] for b in h["before"]}
         struck = [s["id"] for s in h["finish"]["struck"]]
@@ -206,8 +207,7 @@ def test_a_hit_row_describes_its_shot():
         s = shots[(h["end"], h["rock"])]
         assert h["rpm"] == s["spin"]["rpm"] and h["split"] == s.get("long_split_s")
         assert h["curl"] in ("left", "right", None)
-        # the start is a real track sample, and the shooter's finish is its rest in the house
-        assert [h["start"]["t"], h["start"]["x"], h["start"]["y"]] in s["track"]
+        # the shooter's finish is its rest in the house
         rest = s["stones"][s["delivered_stone_index"]] if s["delivered_stone_index"] is not None else None
         assert (h["finish"]["shooter"] is None) == (rest is None)
         if rest:
@@ -215,6 +215,77 @@ def test_a_hit_row_describes_its_shot():
         removed = {(round(r["x"], 4), round(r["y"], 4)) for r in s["house_delta"]["removed"]}
         left_play = sum(1 for x in h["finish"]["struck"] if x["to"] is None)
         assert left_play == len(removed)
+
+
+def _line(pts):
+    """Least-squares line through [t, x, y] samples: (mean t, x there, y there, vx, vy)."""
+    n = len(pts)
+    tm, xm, ym = (sum(p[k] for p in pts) / n for k in range(3))
+    stt = sum((p[0] - tm) ** 2 for p in pts)
+    vx = sum((p[0] - tm) * (p[1] - xm) for p in pts) / stt
+    vy = sum((p[0] - tm) * (p[2] - ym) for p in pts) / stt
+    return tm, xm, ym, vx, vy
+
+
+def _window(shot, h):
+    """The pre-contact samples a start is fitted over: in the speed zone, within 0.5 s of the
+    last sample before contact. Needs contact_t (the last sample is the one before it)."""
+    last = max(p[0] for p in shot["track"] if p[0] < h["contact_t"])
+    return [p for p in shot["track"] if last - 0.5 - 1e-9 <= p[0] <= last and p[2] <= SPEED_Y]
+
+
+@needs_node
+def test_a_hit_start_is_the_middle_of_its_in_zone_window():
+    doc = _doc("hitsim", SID)
+    hits = [h for h in _base()["hits"] if h["contact_t"] is not None]
+    assert len(hits) >= 5
+    for h in hits:
+        win = _window(_shot(doc, h), h)
+        assert len(win) >= 3
+        tm, xm, ym, vx, vy = _line(win)
+        assert h["start"]["t"] == pytest.approx(tm) and h["start"]["x"] == pytest.approx(xm)
+        assert h["start"]["y"] == pytest.approx(ym) and h["start"]["vx"] == pytest.approx(vx)
+        assert h["start"]["vy"] == pytest.approx(vy)
+        assert min(p[0] for p in win) <= h["start"]["t"] <= max(p[0] for p in win)
+
+
+@needs_node
+def test_samples_above_the_speed_zone_do_not_enter_a_hit_start():
+    """A hit whose pre-contact samples straddle y = 1.0 uses only the in-zone ones: moving the
+    ones above it changes nothing."""
+    doc = _doc("hitsim", SID)
+    base = {(h["end"], h["rock"]): h for h in _base()["hits"]}
+    straddling = 0
+    for h in (h for h in base.values() if h["contact_t"] is not None):
+        shot = _shot(doc, h)
+        last = max(p[0] for p in shot["track"] if p[0] < h["contact_t"])
+        above = [p for p in shot["track"] if last - 0.5 <= p[0] <= last and p[2] > SPEED_Y]
+        if not above:
+            continue
+        straddling += 1
+        d = copy.deepcopy(doc)
+        for p in _shot(d, h)["track"]:
+            if p[2] > SPEED_Y and p[0] < h["contact_t"]:
+                p[1] += 0.7            # swing every pre-contact sample above the zone sideways
+        again = [x for x in reduce_game(d, ROW)["hits"] if (x["end"], x["rock"]) == (h["end"], h["rock"])]
+        assert len(again) == 1
+        for k in ("x", "y", "vx", "vy", "t"):
+            assert again[0]["start"][k] == pytest.approx(h["start"][k], abs=1e-9)
+    assert straddling >= 2
+
+
+@needs_node
+def test_a_hit_with_under_three_in_zone_samples_before_contact_skips_as_no_velocity():
+    doc = _doc("hitsim", SID)
+    h = next(h for h in _base()["hits"] if h["contact_t"] is not None)
+    d = copy.deepcopy(doc)
+    shot = _shot(d, h)
+    keep = [p for p in _window(shot, h)]
+    for p in keep[:-2]:                 # leave two in-zone samples in the window
+        p[2] = SPEED_Y + 0.5
+    out = reduce_game(d, ROW)
+    assert (h["end"], h["rock"]) not in [(x["end"], x["rock"]) for x in out["hits"]]
+    assert out["skips"].get("no-velocity", 0) == _base()["skips"].get("no-velocity", 0) + 1
 
 
 @needs_node
@@ -369,8 +440,9 @@ def test_old_schema_game_skips_every_rock():
 
 
 # (ice rows, hit rows, skips) of the fixture, as the first correct run printed them: 60 shots,
-# one of them missing
-PINNED = (22, 21, {"beyond-trusted": 9, "no-velocity": 4, "no-contact": 3, "missing": 1})
+# one of them missing (hit starts fitted over the in-zone window only: 4 hits fewer than with
+# the whole trusted zone, all counted under no-velocity)
+PINNED = (22, 17, {"beyond-trusted": 9, "no-velocity": 8, "no-contact": 3, "missing": 1})
 
 
 # ---- Task 6: lib.mjs, write_params.mjs, fit_ice.mjs -------------------------------------
