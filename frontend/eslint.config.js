@@ -18,7 +18,7 @@ const BROWSER = [
   "setTimeout", "clearTimeout", "setInterval", "clearInterval",
   "requestAnimationFrame", "cancelAnimationFrame",
   "Blob", "URL", "URLSearchParams", "Headers", "DOMPoint", "MouseEvent", "Image", "FormData", "atob",
-  "File", "XMLSerializer",
+  "File", "XMLSerializer", "TextEncoder", "TextDecoder", "btoa",
   "IntersectionObserver", "MutationObserver", "ResizeObserver",
 ];
 

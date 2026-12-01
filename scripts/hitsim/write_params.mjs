@@ -10,7 +10,7 @@ export const PARAMS_FILE = fileURLToPath(new URL("../../frontend/core/hitsim-par
 // What each top-level key's line says after it, kept from the seed file.
 const NOTES = {
   data: "{from, to, games, hits, rocks, weightRows} once fitted",
-  check: "{median_m, p90_m, n, date, beatsBaselines, inPlay, leftPlay}, or null until check.mjs runs",
+  check: "{median_m, p90_m, n, date, beatsBaselines, inPlay, leftPlay, draws}, or null until check.mjs runs",
 };
 
 const isPlain = v => v !== null && typeof v === "object" && !Array.isArray(v);

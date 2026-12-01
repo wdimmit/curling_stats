@@ -4,7 +4,7 @@
 //
 //   node scripts/hitsim/check.mjs <dir> --from 2026-11-21 [--no-write]
 //
-// <dir> holds hits.jsonl (scripts/hitsim/reduce.mjs); the report goes to <dir>/check.md.
+// <dir> holds hits.jsonl and ice.jsonl (scripts/hitsim/reduce.mjs); the report goes to <dir>/check.md.
 // --from must be after the fits' window (PARAMS.data.to): it refuses otherwise (R25).
 //
 // Rows: hit rows dated --from or later (open-ended), replayable (R16), with start.y <= SPEED_Y.
@@ -13,12 +13,15 @@
 // Headline (summarise): the median and p90 of every stone's finish distance pooled -- each
 // replayed shooter and each struck stone -- from replay.mjs's finishErrors. The fit beats a
 // baseline when both its pooled median and p90 are lower than that baseline's.
+// Draws (drawCheck): the held-out ice rows (untouched draws) thrown as the page's draw plan; the
+// median and p90 of the distance from the plan's target to the real rest go in check.draws.
 // The page quotes inPlay instead (R23): the same distances over only the stones that really
 // stayed in play, since a stone that left play really and in the simulation scores 0.
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { PARAMS } from "../../frontend/core/hitsim-params.mjs";
+import { planDraw } from "../../frontend/core/hitsim-draw.mjs";
 import { rockCovered, speedAt, headingAt, spinAt, SPEED_Y } from "../../frontend/core/hitsim-throw.mjs";
 import { readJsonl, inWindow, quantile } from "./lib.mjs";
 import { writeParams } from "./write_params.mjs";
@@ -91,6 +94,31 @@ export function plannerStart(row, P) {
   const v = speedAt(row.split, row.start.y, P);
   const h = headingAt(row.split, spinAt(turnOf(row.curl), row.rpm, P), P);
   return { ...row.start, vx: v * Math.sin(h), vy: -v * Math.cos(h) };
+}
+
+// The distances (m) from each held-out ice row's real rest to where the page's draw plan says an
+// untouched stone from the same line, split, turn and rpm would stop. `ice` rows are the untouched
+// draws that stopped in play; a row needs `hog` (the long camera's x at the far hog line, the
+// plan's line), a split, a curl and an rpm. Returns {d, noHog, unreplayable, invalid}: the
+// distances and the counts of rows left out for no hog crossing, for no split/curl/rpm, and for a
+// plan the weight map calls too light.
+export function drawDistances(iceRows, P) {
+  const d = [];
+  let noHog = 0, unreplayable = 0, invalid = 0;
+  for (const r of iceRows) {
+    if (!r.hog || !Number.isFinite(r.hog.x)) { noHog++; continue; }
+    if (!(Number.isFinite(r.split) && r.split > 0) || (r.curl !== "left" && r.curl !== "right") || !Number.isFinite(r.rpm) || !r.rest) { unreplayable++; continue; }
+    const plan = planDraw({ color: "red", lineX: r.hog.x, split: r.split, turn: turnOf(r.curl), rpm: r.rpm }, P);
+    if (plan.invalid) { invalid++; continue; }
+    d.push(Math.hypot(plan.target.x - r.rest.x, plan.target.y - r.rest.y));
+  }
+  return { d, noHog, unreplayable, invalid };
+}
+
+// {median_m, p90_m, n}: the median and 90th percentile of drawDistances; n is the rows scored.
+export function drawCheck(iceRows, P) {
+  const { d } = drawDistances(iceRows, P);
+  return { median_m: quantile(d, 0.5), p90_m: quantile(d, 0.9), n: d.length };
 }
 
 export const BUCKETS = ["single takeout", "one moved, stayed", "two or more moved", "touching", "thin", "full", "no shooter contact"];
@@ -218,6 +246,12 @@ function report(c) {
   L.push("## The page's maps (R24)", "",
     `- Replayed from the same start position with the speed and heading the page's maps give (speedAt, headingAt) instead of the measured ones, ${pm.n} rows with a split${pm.stopped ? ` (${pm.stopped} of them the maps call too light, and the shooter stays put)` : ""}: pooled ${cm(pm.maps.median_m)} / ${cm(pm.maps.p90_m)} against ${cm(pm.measured.median_m)} / ${cm(pm.measured.p90_m)} from the measured start; in play ${cm(pm.mapsIn.median_m)} / ${cm(pm.mapsIn.p90_m)} against ${cm(pm.measuredIn.median_m)} / ${cm(pm.measuredIn.p90_m)}. speedAt over the measured start speed: median ${fmt(pm.speed.median * 100)}%, median absolute ${fmt(pm.speed.abs50 * 100)}%, p90 absolute ${fmt(pm.speed.abs90 * 100)}%; headingAt minus the measured heading: median absolute ${fmt(pm.heading.abs50)} deg, p90 absolute ${fmt(pm.heading.abs90)} deg.`, "");
 
+  const dr = c.draws;
+  L.push("## Draws", "",
+    `- Held-out ice rows (untouched draws that stopped in play, dated ${from} or later): ${dr.rows}. Each is thrown as the page's draw plan (planDraw) from its measured line at the far hog line (the long camera's x there), its split, turn and rpm, on the fitted ice and maps with spinFactor 1; the distance is from the plan's target to where the real stone stopped.`,
+    `- Scored: ${dr.n}. Left out: ${dr.noHog} with no hog crossing, ${dr.unreplayable} with no split, curl or rpm, ${dr.invalid} the weight map calls too light.`,
+    `- Distance from the real rest, **median ${cm(dr.median_m)}, p90 ${cm(dr.p90_m)}** (the page quotes both).`, "");
+
   L.push("## Rows", "",
     `- Hit rows dated ${from} or later: ${counts.holdout}.`,
     `- Dropped as not replayable (R16): ${counts.noCurl + counts.noRpm} (${counts.noCurl} with no sense of curl, ${counts.noRpm} with a curl but no rpm: the spin direction or size would be a guess).`,
@@ -325,15 +359,23 @@ async function run(dir, { from, write }) {
   };
   log(`the page's maps from the same start: pooled ${cm(planner.maps.median_m)} / ${cm(planner.maps.p90_m)} against ${cm(planner.measured.median_m)} / ${cm(planner.measured.p90_m)} over ${planner.n} rows`);
 
+  // The draws: held-out ice rows, thrown as the page's draw plan.
+  const iceRows = readJsonl(path.join(dir, "ice.jsonl")).filter(r => inWindow(r, from, OPEN_END));
+  const dd = drawDistances(iceRows, fittedP);
+  const draws = { median_m: quantile(dd.d, 0.5), p90_m: quantile(dd.d, 0.9), n: dd.d.length };
+  const drawsReport = { ...draws, rows: iceRows.length, noHog: dd.noHog, unreplayable: dd.unreplayable, invalid: dd.invalid };
+  log(`draws: median ${cm(draws.median_m)}, p90 ${cm(draws.p90_m)} over ${draws.n} of ${iceRows.length} ice rows (left out: ${dd.noHog} no hog crossing, ${dd.unreplayable} no split/curl/rpm, ${dd.invalid} too light)`);
+
   const date = seattleToday();
   if (write) {
     const ipf = inPlay.fitted;
     await writeParams({ check: { median_m: sig6(head.median_m), p90_m: sig6(head.p90_m), n: head.n, date, beatsBaselines,
-      inPlay: { median_m: sig6(ipf.median_m), p90_m: sig6(ipf.p90_m), n: ipf.n }, leftPlay } });
+      inPlay: { median_m: sig6(ipf.median_m), p90_m: sig6(ipf.p90_m), n: ipf.n }, leftPlay,
+      draws: { median_m: sig6(draws.median_m), p90_m: sig6(draws.p90_m), n: draws.n } } });
   }
   const out = path.join(dir, "check.md");
   fs.writeFileSync(out, report({ from, date, counts, rows, runs, buckets, pooled, vsHitLab, vsPerfect, beatsBaselines,
-    inPlay, leftPlay, contactYs, firstYs, planner, window: PARAMS.data }));
+    inPlay, leftPlay, contactYs, firstYs, planner, draws: drawsReport, window: PARAMS.data }));
   log(`wrote ${out}`);
 }
 

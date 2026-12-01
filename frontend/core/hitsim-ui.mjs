@@ -105,7 +105,10 @@ export function accuracyNote(P) {
   if (!c?.inPlay) return NOT_CHECKED;
   const cm = m => Math.round(m * 100);
   const caveat = c.beatsBaselines ? "" : " (no better than a textbook collision yet)";
-  return `Checked on ${c.n.toLocaleString("en-US")} real hits near the tee${caveat}: a stone that stays `
+  const hits = `Checked on ${c.n.toLocaleString("en-US")} real hits near the tee${caveat}: a stone that stays `
     + `in play typically finishes within ${cm(c.inPlay.median_m)} cm of where the real one did `
     + `(9 in 10 within ${cm(c.inPlay.p90_m)} cm).`;
+  if (!c.draws) return hits;
+  return `${hits} Draws: an untouched draw typically stops within ${cm(c.draws.median_m)} cm of where the real one `
+    + `did (9 in 10 within ${cm(c.draws.p90_m)} cm).`;
 }

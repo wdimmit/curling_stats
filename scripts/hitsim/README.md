@@ -30,6 +30,14 @@ Step 9 is the commit: the params file, `site.js` and `.buildstamp.json` together
 - **The fit window and the hold-out.** The fit window is `--from .. --to` in steps 3 and 4 and
   `--to` in step 6 (the periods are named in `reduce.mjs`, `FIT` and `HOLDOUT_FROM`). Step 7's
   `--from` must come after the fits' window (`PARAMS.data.to`). check.mjs refuses one on or before it.
+- **The draws check.** Step 7 also replays the held-out `ice.jsonl` rows (untouched draws that
+  stopped in play, dated `--from` or later) as the page's draw plan (`planDraw`): from the row's
+  `hog.x` (the long camera's x at the far hog line), its split, turn and rpm, on the fitted ice and
+  maps with spinFactor 1. The distance is from the plan's target to the real rest. It writes
+  `check.draws` (`median_m`, `p90_m`, `n`) and a "Draws" section in `check.md`, which also counts the
+  rows left out (no hog crossing, no split/curl/rpm, a plan the weight map calls too light). The
+  page quotes it after the hits sentence. It needs the `hog` field, so `ice.jsonl` must come from
+  a `reduce.mjs` that writes it (step 2).
 - **The check is cleared by every refit.** fit_ice, fit_weight and fit_direct write `check: null`,
   so until step 7 runs, the page says "Not yet checked against real hits." instead of quoting the
   old check.

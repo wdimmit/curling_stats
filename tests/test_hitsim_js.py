@@ -48,8 +48,9 @@ def test_live_params_have_the_right_shape():
     # Ruling R25: fit_ice writes weightRows, fit_contact games and hits (R17)
     assert p["data"] is None or set(p["data"]) == {"from", "to", "games", "hits", "rocks", "weightRows"}
     # Ruling R23: the check carries the in-play figures and the left-play counts
-    assert p["check"] is None or set(p["check"]) == {"median_m", "p90_m", "n", "date", "beatsBaselines", "inPlay", "leftPlay"}
+    assert p["check"] is None or set(p["check"]) == {"median_m", "p90_m", "n", "date", "beatsBaselines", "inPlay", "leftPlay", "draws"}
     if p["check"] is not None:
+        assert set(p["check"]["draws"]) == {"median_m", "p90_m", "n"}
         assert set(p["check"]["inPlay"]) == {"median_m", "p90_m", "n"}
         assert set(p["check"]["leftPlay"]) == {"agree", "really", "sim"}
     assert set(p["stone"]) == {"R"} and num(p["stone"], ["R"])
@@ -809,6 +810,16 @@ def test_accuracy_note_copy():
     assert out[4] == ("Checked on 468 real hits near the tee (no better than a textbook collision yet): a stone "
                       "that stays in play typically finishes within 18 cm of where the real one did "
                       "(9 in 10 within 71 cm).")
+
+
+def test_accuracy_note_quotes_draws():
+    """The draws line follows the hits sentence when the check has draws, and only then."""
+    out = run_js(UI, f"""
+      const c = {{median_m: .098, p90_m: .686, n: 468, date: "2026-12-01", beatsBaselines: true,
+                 inPlay: {IN_PLAY}, leftPlay: {{agree: 50, really: 70, sim: 60}}}};
+      out([accuracyNote({{check: {{...c, draws: {{median_m: 0.42, p90_m: 1.3, n: 900}}}}}}), accuracyNote({{check: c}})]);""")
+    assert out[0] == out[1] + " Draws: an untouched draw typically stops within 42 cm of where the real one did (9 in 10 within 130 cm)."
+    assert out[0].endswith("(9 in 10 within 130 cm).")
 
 
 # Draws: a stone thrown from the far hog line on a line, with the weight map's speed.

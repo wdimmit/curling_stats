@@ -1293,3 +1293,31 @@ def test_direct_gcs_groups_hits_by_video_in_hits_order():
     hits = [{"sid": "a", "rock": 1}, {"sid": "b", "rock": 2}, {"sid": "a", "rock": 3}, {"sid": "c", "rock": 4}]
     got = mod.by_video(hits, {"a": "V1", "b": "V2", "c": "V1"}, {"V1"})
     assert got == {"V1": [hits[0], hits[2], hits[3]]}
+
+
+@needs_node
+def test_draw_check_summarises_target_distances():
+    """The draws check: each held-out ice row with a hog crossing is replayed as planDraw and scored
+    by how far its target is from the real rest. A row without `hog` is left out; a plan that is
+    invalid (too light) is skipped and counted."""
+    r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ planDraw }} from {(ROOT / 'frontend/core/hitsim-draw.mjs').as_uri()!r};
+        import {{ drawCheck, drawDistances }} from {CHECK!r};
+        const mk = (i, off, extra = {{}}) => {{
+          const split = 13 + 0.3 * i, curl = i % 2 ? "right" : "left", rpm = 12;
+          const plan = planDraw({{ color: "red", lineX: 0.1 * i, split, turn: curl === "right" ? "in" : "out", rpm }}, SEED);
+          return {{ sid: "g", date: "2026-11-25", split, curl, rpm, hog: {{ x: 0.1 * i, slope: 0 }},
+                   rest: {{ x: plan.target.x + off, y: plan.target.y }}, ...extra }};
+        }};
+        const rows = [0, 0.1, 0.2, 0.3, 0.4].map((off, i) => mk(i, off));
+        const noHog = {{ ...mk(5, 0), hog: null }}, tooLight = mk(6, 0, {{ split: 25 }});
+        // under this map a split of 25 s stops the stone at the hog line (a throw_draw 'too-light' plan)
+        const P = {{ ...SEED, throw: {{ ...SEED.throw, weight: {{ A: 7, B: 5.5, C: 0.042 }} }} }};
+        const mixed = [...rows, noHog, tooLight];
+        out({{ ok: drawCheck(rows, SEED), all: drawCheck(mixed.slice(0, 6), SEED),
+              parts: drawDistances(mixed.slice(0, 6), SEED), light: drawDistances([tooLight], P) }});""")
+    assert r["ok"]["n"] == 5 and r["ok"]["median_m"] == pytest.approx(0.2)
+    assert r["ok"]["p90_m"] == pytest.approx(0.36)
+    assert r["all"] == r["ok"]
+    assert r["parts"]["noHog"] == 1 and r["parts"]["invalid"] == 0 and len(r["parts"]["d"]) == 5
+    assert r["light"]["invalid"] == 1 and r["light"]["d"] == []
