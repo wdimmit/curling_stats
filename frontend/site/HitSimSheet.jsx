@@ -7,9 +7,11 @@
  *
  * In set-up it takes the gestures. For a hit: a tap on the ice places a stone, a drag moves
  * one (off the sheet removes it), a tap on a stone makes it the target, and a tap around the
- * target picks where the thrown stone strikes it. For a draw: a tap or drag anywhere on the ice
- * (a stone included, or the target marker) puts the target there, and a stone dragged still
- * moves. Given a result, it plays the frames in real time and takes no gestures.
+ * target picks where the thrown stone strikes it. For a draw: a tap anywhere on the ice (a stone
+ * included) puts the target there, a drag that starts on the target marker moves it, and a stone
+ * dragged still moves; a swipe that starts on bare ice is ignored, as for a hit, so scrolling
+ * past the sheet never moves a queued draw. Given a result, it plays the frames in real time and
+ * takes no gestures.
  *
  * `ghosts`, the real house after a played rock, are drawn over everything as faded stones. */
 import { useEffect, useRef, useState } from "react";
@@ -199,16 +201,19 @@ export function HitSimSheet({ stones, mode = "hit", targetId, impactAngle, plan,
 
   const onPointerDown = ev => {
     if (result) return;
+    // A mouse swipe from bare ice (not captured: it is ignored) would otherwise select the page's
+    // text across the sheet, and the next drag, starting on that selection, would become the
+    // browser's own drag and cancel ours.
+    if (ev.pointerType === "mouse") ev.preventDefault();
     const p = sheetPoint(ev, svgRef.current);
-    // In draw mode the target marker, drawn over the stones, is picked before them.
-    const onMark = drawAt && Math.hypot(p.x - drawAt.x, p.y - drawAt.y) <= R.stone;
-    const s = onMark ? null : nearest(stones, p, R.stone + SLOP);
-    if (draw && !s) {
+    // In draw mode the target marker, drawn over the stones, is picked before them, and only a
+    // drag that starts on it moves it. Anything else is a tap or a swipe, settled on the way up.
+    if (drawAt && Math.hypot(p.x - drawAt.x, p.y - drawAt.y) <= R.stone) {
       gesture.current = { aim: true };
       svgRef.current.setPointerCapture(ev.pointerId);
-      aimAt(p);
       return;
     }
+    const s = nearest(stones, p, R.stone + SLOP);
     gesture.current = { id: s ? s.id : null, start: p, moved: false };
     if (s) svgRef.current.setPointerCapture(ev.pointerId);
   };
@@ -235,7 +240,7 @@ export function HitSimSheet({ stones, mode = "hit", targetId, impactAngle, plan,
       return;
     }
     if (Math.hypot(p.x - g.start.x, p.y - g.start.y) >= DRAG_MIN_M) return;   // a swipe
-    if (draw) { aimDone(p); return; }                 // a tap on a stone: draw to it
+    if (draw) { aimDone(p); return; }                 // a tap, on the ice or a stone: draw to it
     if (g.id !== null && g.id !== targetId) { onTarget(g.id); return; }
     if (target && Math.hypot(p.x - target.x, p.y - target.y) <= AROUND) {
       onImpact(Math.atan2(p.y - target.y, p.x - target.x));

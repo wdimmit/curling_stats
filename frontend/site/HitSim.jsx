@@ -122,7 +122,7 @@ function Prompt({ stones, target, plan }) {
 /* The same for a draw: where its target is, or that it can't be thrown. */
 function DrawPrompt({ plan }) {
   if (plan.invalid) return "Too light: at this weight it stops before the hog line.";
-  const how = "Tap or drag on the ice to move it, or drag a stone to move the stone (place stones in Hit).";
+  const how = "Tap the ice to move it there, or drag it; drag a stone to move the stone (place stones in Hit).";
   if (plan.out) {
     const past = R.back - plan.target.y;       // its centre past the back line's, when it rests there
     return past > 0 ? `Untouched, it goes out of play: it would stop ${past.toFixed(1)} m past the back line. ${how}`
