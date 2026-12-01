@@ -609,3 +609,100 @@ def test_ice_rows_start_at_the_first_sample_inside_the_speed_zone(seed_file):
     assert r["mn"] == 18 and r["mt0"] == pytest.approx(0.05, abs=1e-6)
     assert r["never"] is None and r["short"] is None and r["nocurl"] is None
     assert r["why"] == {"no-speed-zone": 2, "no-curl": 1}
+
+
+# ---- Task 7: replay.mjs, fit_contact.mjs ----------------------------------------------
+
+REPLAY = (SCRIPTS / "replay.mjs").as_uri()
+FIT_CONTACT = (SCRIPTS / "fit_contact.mjs").as_uri()
+SEED_MJS = (ROOT / "tests" / "js" / "hitsim_seed.mjs").as_uri()
+
+
+@needs_node
+def test_loss_zero_when_simulation_matches():
+    """A row whose finish is replayHit's own result scores 0 in every term."""
+    r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ replayHit, hitLoss }} from {REPLAY!r};
+        const before = [{{ id: 0, color: "red", x: 0.02, y: 0.0 }}, {{ id: 1, color: "yellow", x: -1.0, y: 1.5 }},
+                        {{ id: 2, color: "yellow", x: 0.9, y: -0.9 }}];
+        const row = {{ color: "red", before, start: {{ x: 0.1, y: 0.8, vx: 0, vy: -1.6 }}, rpm: 12, curl: "right" }};
+        const res = replayHit(row, SEED);
+        const at = id => res.final.find(s => s.id === id);
+        const moved = before.filter(b => {{ const f = at(b.id); return !f || Math.hypot(f.x - b.x, f.y - b.y) > 1e-9; }});
+        const sh = at("shooter");
+        row.finish = {{ shooter: sh ? {{ x: sh.x, y: sh.y }} : null,
+                       struck: moved.map(b => ({{ id: b.id, to: at(b.id) ? {{ x: at(b.id).x, y: at(b.id).y }} : null }})) }};
+        row.still = before.filter(b => !moved.includes(b)).map(b => b.id);
+        out({{ loss: hitLoss(row, res), moved: moved.length, still: row.still.length }});""")
+    assert r["moved"] >= 1 and r["still"] >= 1          # the test row really is a hit
+    assert r["loss"] == {"total": 0, "shooter": 0, "struck": 0, "still": 0}
+
+
+@needs_node
+def test_left_play_scored_by_distance_to_out():
+    """A stone that really left play scores how far inside the simulation left it; one the
+    simulation removed that really stayed scores how far its real finish is from leaving; a
+    `still` stone moves only past 0.05 m."""
+    r = run_mjs(f"""import {{ hitLoss }} from {REPLAY!r};
+        import {{ huber }} from {(SCRIPTS / 'lib.mjs').as_uri()!r};
+        const row = (shooter, struck, still = []) => ({{ before: [{{ id: 0, x: 0, y: 0 }}, {{ id: 1, x: 0.5, y: 1 }}, {{ id: 2, x: -0.5, y: 1 }}],
+          finish: {{ shooter, struck }}, still }});
+        const res = (final, removed = []) => ({{ final, removed }});
+        // shooter really left; the simulation has it at rest 0.3 m inside the side line
+        const a = hitLoss(row(null, []), res([{{ id: "shooter", x: 2.233 - 0.3, y: 0 }}]));
+        // both left
+        const b = hitLoss(row(null, []), res([], [{{ id: "shooter", x: 2.3, y: 0 }}]));
+        // the simulation took a struck stone out which really finished 0.2 m from the back line
+        const c = hitLoss(row({{ x: 0, y: 0 }}, [{{ id: 0, to: {{ x: 0, y: -1.971 + 0.2 }} }}]),
+                          res([{{ id: "shooter", x: 0, y: 0 }}], [{{ id: 0, x: 0, y: -2.1 }}]));
+        // a struck stone 0.1 m off its real finish, and a still stone moved 0.04 m and one moved 0.08 m
+        const d = hitLoss(row({{ x: 0, y: 0 }}, [{{ id: 0, to: {{ x: 1, y: 1 }} }}], [1, 2]),
+                          res([{{ id: "shooter", x: 0, y: 0 }}, {{ id: 0, x: 1.1, y: 1 }}, {{ id: 1, x: 0.5, y: 1.04 }}, {{ id: 2, x: -0.5, y: 1.08 }}]));
+        out({{ a, b, c, d, h3: huber(0.3, 0.15), h2: huber(0.2, 0.15), h1: huber(0.1, 0.15), h8: huber(0.08, 0.15) }});""")
+    assert r["a"]["shooter"] == pytest.approx(r["h3"]) and r["a"]["total"] == pytest.approx(r["h3"])
+    assert r["h3"] == pytest.approx(0.15 * (0.3 - 0.075))        # Huber, delta 0.15
+    assert r["b"]["total"] == 0
+    assert r["c"]["struck"] == pytest.approx(r["h2"]) and r["c"]["shooter"] == 0
+    assert r["d"]["struck"] == pytest.approx(r["h1"])
+    assert r["d"]["still"] == pytest.approx(r["h8"])             # the 0.04 m move scores nothing
+    assert r["d"]["total"] == pytest.approx(r["h1"] + r["h8"])
+
+
+def _synthetic_hit_rows(truth, n=150):
+    """Hit rows as hits.jsonl has them, from known contact values: a shooter aimed at a target
+    stone at a random offset (full hits to thin), a bystander, a stone off the line."""
+    return run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ replayHit }} from {REPLAY!r};
+        let seed = 4242;
+        const rnd = () => {{ seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }};
+        const T = {json.dumps(truth)};
+        const P = {{ ...SEED, contact: {{ ...SEED.contact, ...T.contact }}, throw: {{ ...SEED.throw, spinFactor: T.spinFactor ?? 1 }} }};
+        const rows = [];
+        for (let i = 0; i < {n}; i++) {{
+          const ty = -0.2 + 1.2 * rnd(), tx = (rnd() - 0.5) * 0.6, off = (rnd() - 0.5) * 0.26;
+          const speed = 0.9 + 1.4 * rnd();
+          const before = [{{ id: 0, color: "yellow", x: tx, y: ty }}, {{ id: 1, color: "red", x: tx + 0.8 * (rnd() - 0.5), y: ty - 0.7 - 0.5 * rnd() }},
+                          {{ id: 2, color: "yellow", x: -1.2 + 2.4 * rnd(), y: 2 + rnd() }}];
+          const row = {{ sid: "g" + (i % 30), date: "2026-11-01", color: "red", before,
+            start: {{ x: tx + off, y: ty + 0.9, vx: 0, vy: -speed }}, rpm: 8 + 10 * rnd(), curl: i % 2 ? "right" : "left" }};
+          const res = replayHit(row, P);
+          const at = id => res.final.find(s => s.id === id), pos = s => (s ? {{ x: s.x, y: s.y }} : null);
+          const moved = before.filter(b => {{ const f = at(b.id); return !f || Math.hypot(f.x - b.x, f.y - b.y) > 1e-6; }});
+          row.finish = {{ shooter: pos(at("shooter")), struck: moved.map(b => ({{ id: b.id, to: pos(at(b.id)) }})) }};
+          row.still = before.filter(b => !moved.includes(b)).map(b => b.id);
+          if (row.finish.struck.length) rows.push(row);
+        }}
+        out(rows);""")
+
+
+@needs_node
+def test_contact_fit_recovers_known_values():
+    truth = {"contact": {"eFull": 0.85, "mu": 0.2}}
+    rows = _synthetic_hit_rows(truth)
+    assert len(rows) > 100
+    r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ fitContact }} from {FIT_CONTACT!r};
+        out(fitContact(JSON.parse(input), SEED, {{ maxIter: 250 }}));""", stdin=json.dumps(rows), timeout=900)
+    assert r["contact"]["eFull"] == pytest.approx(0.85, abs=0.03)
+    assert r["contact"]["mu"] == pytest.approx(0.2, abs=0.03)
+    assert r["loss"] < 0.01
