@@ -271,7 +271,7 @@ def test_a_stone_moved_under_the_diffs_threshold_is_struck_not_still():
     for h in _base()["hits"]:
         for i in h["still"]:
             b = next(x for x in h["before"] if x["id"] == i)
-            if all(_dist(x, b) > 0.8 for x in h["before"] if x["color"] == b["color"] and x["id"] != i):
+            if b["y"] <= TRUSTED_Y and all(_dist(x, b) > 0.8 for x in h["before"] if x["color"] == b["color"] and x["id"] != i):
                 pick = (h, i, b)
                 break
         if pick:
@@ -310,6 +310,50 @@ def test_a_start_touching_a_stone_is_skipped():
     out = reduce_game(d, ROW)
     assert (h["end"], h["rock"]) not in [(x["end"], x["rock"]) for x in out["hits"]]
     assert out["skips"].get("start-in-contact", 0) >= 1
+
+
+def _with_still_stone(base_hits, doc, need_prev):
+    """The first hit row with a still stone (and, if asked, a shot before it): (row, stone id, stone)."""
+    for h in base_hits:
+        if need_prev and h["rock"] == 1:
+            continue
+        for i in h["still"]:
+            b = next(b for b in h["before"] if b["id"] == i)
+            if b["y"] <= TRUSTED_Y:
+                return h, i, b
+    pytest.fail("no still stone")
+
+
+@needs_node
+def test_an_unlisted_moved_stone_beyond_the_trusted_zone_skips_the_row():
+    doc = _doc("hitsim", SID)
+    base = _base()
+    h, i, b = _with_still_stone(base["hits"], doc, need_prev=True)
+    d = copy.deepcopy(doc)
+    end = next(e for g in d["games"] for e in g["ends"] if e["number"] == h["end"])
+    prev = next(s for s in end["shots"] if s["number"] == h["rock"] - 1)
+    stone = next(x for x in prev["stones"] if abs(x["x"] - b["x"]) < 1e-9 and abs(x["y"] - b["y"]) < 1e-9)
+    stone["y"] = 3.4        # it stood beyond 3.0 before the shot; after it, it sits where it was: it moved
+    out = reduce_game(d, ROW)
+    assert (h["end"], h["rock"]) not in [(x["end"], x["rock"]) for x in out["hits"]]
+    assert out["skips"].get("beyond-trusted", 0) == base["skips"]["beyond-trusted"] + 1
+
+
+@needs_node
+def test_a_before_stone_with_no_stone_after_it_skips_the_row():
+    doc = _doc("hitsim", SID)
+    base = _base()
+    h, i, b = _with_still_stone(base["hits"], doc, need_prev=False)
+    d = copy.deepcopy(doc)
+    shot = _shot(d, h)
+    k = min((k for k, a in enumerate(shot["stones"]) if k != shot["delivered_stone_index"] and a["color"] == b["color"]),
+            key=lambda k: _dist(shot["stones"][k], b))
+    del shot["stones"][k]
+    if shot["delivered_stone_index"] is not None and k < shot["delivered_stone_index"]:
+        shot["delivered_stone_index"] -= 1
+    out = reduce_game(d, ROW)
+    assert (h["end"], h["rock"]) not in [(x["end"], x["rock"]) for x in out["hits"]]
+    assert out["skips"].get("no-before", 0) == base["skips"].get("no-before", 0) + 1
 
 
 @needs_node

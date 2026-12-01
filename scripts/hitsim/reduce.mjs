@@ -23,14 +23,16 @@
 //                   house shows no rest for it
 //   no-contact      the house moved or removed stones but curlEnd places no
 //                   hit with a position
-//   beyond-trusted  the contact, or a stone it struck, sat beyond y = 3.0
+//   beyond-trusted  the contact, or a stone it struck (one the house diff does
+//                   not list included), sat beyond y = 3.0
 //   no-velocity     under 3 track samples inside the zone to give the speed
 //                   (hit), or under 10 (draw); or not heading down-sheet
 //   arrivals        the house shows a stone arriving besides the thrown one
 //   no-spin         no spin.rpm
 //   start-in-contact  the shooter's start is within 2 radii of a stone of the
 //                   house before (centre to centre): at or after the contact
-//   no-before       no house before the shot, or a struck stone not in it
+//   no-before       no house before the shot, a struck stone not in it, or a
+//                   stone of it that finds no stone of its colour after
 import fs from "fs";
 import path from "path";
 import { pathToFileURL } from "url";
@@ -99,7 +101,8 @@ function matchStruck(shot, before) {
  * stone drove can move less. Each remaining stone of the house before is
  * matched, one to one and nearest first, to a stone of the house after of its
  * colour (not the shooter's, nor one of the diff's moved stones); it moved if
- * that is further than MOVED_M. A stone with no match is left as still. */
+ * that is further than MOVED_M. `unmatched` are the before-stones that found no
+ * stone of their colour left to match: the two houses do not reconcile. */
 function unlistedMoves(shot, before, listed) {
   const listedIds = new Set(listed.map(h => h.id));
   const claimed = listed.filter(h => h.to).map(h => h.to);
@@ -118,7 +121,8 @@ function unlistedMoves(shot, before, listed) {
     ids.add(p.id); ks.add(p.k);
     if (p.dist > MOVED_M) moved.push({ id: p.id, to: { x: p.a.x, y: p.a.y } });
   }
-  return moved;
+  const unmatched = before.filter(b => !listedIds.has(b.id) && !ids.has(b.id)).map(b => b.id);
+  return { moved, unmatched };
 }
 
 /* One rock: {ice}, {hit} or {skip: reason}. */
@@ -169,7 +173,11 @@ function reduceShot(doc, row, date, endNo, shot) {
   if (before?.some(b => Math.hypot(b.x - x, b.y - y) < START_CLEAR_M)) return { skip: "start-in-contact" };
   const listed = before ? matchStruck(shot, before) : null;
   if (!listed) return { skip: "no-before" };
-  const hit = [...listed, ...unlistedMoves(shot, before, listed)];
+  const { moved, unmatched } = unlistedMoves(shot, before, listed);
+  if (unmatched.length) return { skip: "no-before" };
+  // A stone struck beyond the trusted zone, one the diff does not list included.
+  if (moved.some(m => before[m.id].y > TRUSTED_Y)) return { skip: "beyond-trusted" };
+  const hit = [...listed, ...moved];
   const rest = restOf(shot);
   return {
     hit: {
