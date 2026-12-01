@@ -374,6 +374,36 @@ def test_inputs_not_mutated_and_deterministic():
     assert out["same"] and out["untouched"] and out["n"] >= 1
 
 
+def test_handle_turns_with_the_spin():
+    """Frames carry the handle angle a: it starts where given, turns by the spin while the
+    stone slides (the spin decays, so by less than w0 * t) and stops with it."""
+    out = run_js(ENGINE, """
+      const turn = w => simulate([{id:'S',color:'r',x:0,y:5,vy:-0.8,w,a:0.4}], SEED);
+      const cw = turn(1.2), ccw = turn(-1.2), none = turn(0);
+      const a = r => r.frames.map(f => f.stones[0].a);
+      out({cw: a(cw), ccw: a(ccw), none: a(none), t: cw.t, left: cw.removed.length + ccw.removed.length});""")
+    assert out["left"] == 0                   # both stay in play, so every frame has the stone
+    assert out["cw"][0] == out["ccw"][0] == 0.4
+    assert set(out["none"]) == {0.4}
+    assert out["cw"] == sorted(out["cw"]) and 0 < out["cw"][-1] - 0.4 < 1.2 * out["t"]
+    assert out["ccw"][-1] - 0.4 == pytest.approx(-(out["cw"][-1] - 0.4))
+
+
+def test_struck_stone_handle_turns_the_way_the_hit_spins_it():
+    """A cut hit with no spin: the struck stone's handle turns, the way collide() spins it."""
+    out = run_js(ENGINE, """
+      let w = null;
+      const r = simulate([{id:'A',color:'r',x:0.15,y:1.0,vy:-2}, {id:'B',color:'y',x:0,y:0}], SEED,
+                         {onContact: ({a, b}) => { const B = {...b}; collide({...a}, B, SEED); w ??= B.w; }});
+      const head = simulate([{id:'A',color:'r',x:0,y:1.0,vy:-2}, {id:'B',color:'y',x:0,y:0}], SEED);
+      // B's handle in the last frame B is in (a fast cut can run it out of play)
+      const end = (res, id) => res.frames.map(f => f.stones.find(s => s.id === id)).filter(Boolean).at(-1).a;
+      out({w, b: end(r, 'B'), headB: end(head, 'B')});""")
+    assert out["w"] != 0 and out["b"] != 0
+    assert (out["b"] > 0) == (out["w"] > 0)
+    assert out["headB"] == 0                  # a head-on hit gives no spin
+
+
 def test_engine_reexports_the_parts():
     out = run_js(ENGINE, "out([typeof collide, typeof eFor, typeof iceStep, V_STOP, SEED.stone.R, typeof simulate])")
     assert out == ["function", "function", "function", 0.005, 0.142, "function"]

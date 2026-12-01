@@ -13,7 +13,7 @@
     "frontend/core/hitsim-params.mjs": "19450aee81b4ab676ece10f30a18718830b50c07fba26046079589bbe06fdbf9",
     "frontend/core/hitsim-throw.mjs": "7b601b16b9f1e325451d5375d403d103777b7a97894c3c65d80f702cb2735514",
     "frontend/core/hitsim-ui.mjs": "3c58ae46629861746380c42049186e08143d0474cddc36658a20f3120627bc53",
-    "frontend/core/hitsim.mjs": "ff7630f4126fa0af0f6339dedfed230cca47b2f264383543c76882559835bee9",
+    "frontend/core/hitsim.mjs": "9985f0e929130b62fb72342c4f7c0f512ed93190d6e0efcf280278cb99137d82",
     "frontend/core/house.mjs": "94d64eae255dc61ae56b90901710908c5016eee29601b86133d4aeb7717a0631",
     "frontend/core/houseimage.mjs": "66480b400329879398ba815ffcc54642eff3bbfd5f22ba7dec76ec374d9cf09e",
     "frontend/core/ice.mjs": "93d539196ba508372dc169031b3506fbed3eac354372e3511b0a21f4ed6f1072",
@@ -55,7 +55,7 @@
     "frontend/runtime/wide.mjs": "e48d3c8e7d2d74f9b04574501128588f932c0486fe022b3b3c7c39a82f37994e",
     "frontend/site/Games.jsx": "619ade702f70a33f16a7d2a65525000af97276935c2b55536aa3eb07160c2b54",
     "frontend/site/HitSim.jsx": "82c3acff8cf8b33f2b5f421db6c59c7126e99f283d08a56089812a90eeb659a6",
-    "frontend/site/HitSimSheet.jsx": "9a09fd818a686aafce2a207bc6af87e094db1063bdead17e164b29174590b337",
+    "frontend/site/HitSimSheet.jsx": "4f2896a6504ba02a52a952e7993e0e9611e776ca2260f4ab0e7f4c365affc390",
     "frontend/site/Ice.jsx": "0c6ba9668b63f7591063278c00fcfef9b489e206b100d85cadbdf19531e41ee9",
     "frontend/site/IceWeekChart.jsx": "c29e3152802e4f8540e6e6c9271e333e3e501d404bd44b59cd5fea18b638433a",
     "frontend/site/IceWeekly.jsx": "08673a7bd0048517ae605b62e0e1b583c5ecda87b9bc11efad2e2fa84480fd37",
@@ -107,7 +107,7 @@
     "frontend/viewer/main.jsx": "1e45734803d6687722c9109e2cf44d17017e4c70e5300eca42e4ea36f6c3bf22"
   },
   "outputs": {
-    "src/curling_score/service/static/site.js": "63c7707954d11e328334f91fc072b9a5d15592ac8a06d114756c3dde55c2dabb",
+    "src/curling_score/service/static/site.js": "5984cffc5d1663f4fc8397c896e282f531f634eedc0e4d03b6420da3aa52d143",
     "src/curling_score/viewer/app.js": "064d861209789d1eb92ec7ad7335ebd585674704f78518d2e72decdcf03cd64c"
   }
 }

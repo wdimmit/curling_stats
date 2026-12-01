@@ -27,9 +27,11 @@ export function distToOut({ x, y }) {
 
 const MAX_PASSES = 20;
 
-// Simulate `stones` ([{id, color, x, y, vx = 0, vy = 0, w = 0}], never mutated)
-// until nothing moves or tMax. Returns
-//   frames:   [{t, stones: [{id, x, y}]}], every frameEvery plus the first and last
+// Simulate `stones` ([{id, color, x, y, vx = 0, vy = 0, w = 0, a = 0}], never mutated)
+// until nothing moves or tMax. `a` is the handle's angle (radians, clockwise from above,
+// like w): it turns by w each step a stone moves, so a struck stone's handle shows the spin
+// the hit gave it. Returns
+//   frames:   [{t, stones: [{id, x, y, a}]}], every frameEvery plus the first and last
 //   final:    the in-play stones at the end, [{id, color, x, y}] (at rest unless tMax came first)
 //   removed:  [{id, color, x, y, t}] stones that left play, in order
 //   contacts: [{t, a, b, Jn, Jt}] one per collide() call, in time order (a, b are ids)
@@ -50,6 +52,7 @@ export function simulate(stones, P, opts = {}) {
   const D = 2 * P.stone.R;
   let live = stones.map(s => ({
     id: s.id, color: s.color, x: s.x, y: s.y, vx: s.vx ?? 0, vy: s.vy ?? 0, w: s.w ?? 0,
+    a: s.a ?? 0,
   }));
   const removed = [], contacts = [], frames = [];
   let t = 0;
@@ -128,7 +131,7 @@ export function simulate(stones, P, opts = {}) {
   }
 
   function frame() {
-    frames.push({ t, stones: live.map(s => ({ id: s.id, x: s.x, y: s.y })) });
+    frames.push({ t, stones: live.map(s => ({ id: s.id, x: s.x, y: s.y, a: s.a })) });
   }
 
   // Stones given overlapping (or out of play) are put right before the clock starts.
@@ -139,7 +142,12 @@ export function simulate(stones, P, opts = {}) {
   while (anyMoving() && t < tMax - 1e-9) {
     n++;
     t = n * dt;
-    for (const s of live) if (moving(s)) iceStep(s, dt, P.ice);
+    for (const s of live) {
+      if (!moving(s)) continue;
+      const w0 = s.w;
+      iceStep(s, dt, P.ice);
+      s.a += 0.5 * (w0 + s.w) * dt;   // the step's mean spin, as iceStep moves x by the mean velocity
+    }
     sweepOut();
     resolveContacts();
     separate();

@@ -73,7 +73,19 @@ function Ice() {
   );
 }
 
-function Stone({ id, x, y, color, thrown, ring }) {
+/* The handle, seen from above: a bar from just behind the bolt out toward the stone's edge.
+ * At a = 0 it points down-sheet (up the screen); it turns clockwise as a grows, as the
+ * engine's spin does (w > 0 clockwise from above, and the SVG's y runs down the screen). */
+const HANDLE = { w: 0.044, back: 0.03, out: 0.8 * R.stone };
+
+function Handle({ x, y, a }) {
+  return (
+    <rect x={x - HANDLE.w / 2} y={y - HANDLE.out} width={HANDLE.w} height={HANDLE.out + HANDLE.back}
+          rx={HANDLE.w / 2} fill={PAINT.accent} transform={`rotate(${(a * 180) / Math.PI} ${x} ${y})`} />
+  );
+}
+
+function Stone({ id, x, y, a = 0, color, thrown, ring }) {
   return (
     <g pointerEvents="none" data-id={id}>
       {/* The viewer rings the thrown stone in white, which vanishes on bare ice; ink here. */}
@@ -84,6 +96,7 @@ function Stone({ id, x, y, color, thrown, ring }) {
       <circle cx={x} cy={y} r={R.stone} fill={PAINT.granite}
               stroke={PAINT.graniteEdge} strokeWidth={0.02} />
       <circle cx={x} cy={y} r={R.stone * 0.55} fill={color === "red" ? PAINT.red : PAINT.yellow} />
+      <Handle x={x} y={y} a={a} />
       {ring && (
         <circle cx={x} cy={y} r={R.stone + 0.05} fill="none" stroke={ring}
                 strokeWidth={0.035} strokeDasharray="0.07 0.05" />
@@ -165,7 +178,7 @@ export function HitSimSheet({ stones, targetId, impactAngle, plan, result, playI
   if (frame) {
     const colors = new Map(stones.map(s => [s.id, s.color]));
     drawn = frame.stones.map(s => (
-      <Stone key={s.id} id={s.id} x={s.x} y={s.y} color={colors.get(s.id) ?? plan.shooter.color}
+      <Stone key={s.id} id={s.id} x={s.x} y={s.y} a={s.a} color={colors.get(s.id) ?? plan.shooter.color}
              thrown={s.id === "shooter"} />
     ));
   } else {
