@@ -668,6 +668,18 @@ def test_left_play_scored_by_distance_to_out():
     assert r["d"]["total"] == pytest.approx(r["h1"] + r["h8"])
 
 
+@needs_node
+def test_rows_without_a_curl_or_rpm_are_not_replayable():
+    """R16: a row needs a sense of curl and an rpm to be replayed."""
+    r = run_mjs(f"""import {{ replayable }} from {REPLAY!r};
+        const row = {{ curl: "left", rpm: 12 }};
+        out({{ left: replayable(row), right: replayable({{ ...row, curl: "right" }}),
+              noCurl: replayable({{ ...row, curl: null }}), missingCurl: replayable({{ rpm: 12 }}),
+              noRpm: replayable({{ ...row, rpm: null }}), missingRpm: replayable({{ curl: "left" }}) }});""")
+    assert r == {"left": True, "right": True, "noCurl": False, "missingCurl": False,
+                 "noRpm": False, "missingRpm": False}
+
+
 def _synthetic_hit_rows(truth, n=150):
     """Hit rows as hits.jsonl has them, from known contact values: a shooter aimed at a target
     stone at a random offset (full hits to thin), a bystander, a stone off the line."""

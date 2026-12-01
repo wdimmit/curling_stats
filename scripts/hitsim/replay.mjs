@@ -15,6 +15,13 @@ export const DELTA = 0.15;            // m, the Huber delta of the loss
 
 export const turnOf = curl => (curl === "right" ? "in" : "out");
 
+// Whether a row can be replayed (R16): it needs a sense of curl ("left" / "right") and an rpm.
+// Without them the shooter's spin direction or size is a guess, wrong about half the time, so
+// the fit and the hold-out check both skip such rows.
+export function replayable(row) {
+  return (row.curl === "left" || row.curl === "right") && Number.isFinite(row.rpm);
+}
+
 // Run the row's hit: `before` plus the shooter at `start` with spin spinAt(turn, rpm, P).
 export function replayHit(row, P, opts = {}) {
   const turn = turnOf(row.curl);

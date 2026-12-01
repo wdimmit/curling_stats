@@ -1,5 +1,4 @@
-// Fit the hit simulator's stone-on-stone contact and the throw's spin scale on real hits, write
-// them into frontend/core/hitsim-params.mjs (through writeParams) and a report beside the data.
+// Fit the hit simulator's stone-on-stone contact on real hits, write it into frontend/core/hitsim-params.mjs (through writeParams) and a report beside the data.
 //
 //   node scripts/hitsim/fit_contact.mjs <dir> --from 2026-10-24 --to 2026-11-20 [--reps 20] [--seed 1] [--report PATH] [--no-write]
 //
@@ -10,8 +9,10 @@
 // the stones finished (hitLoss: Huber, delta 0.15 m, summed over the shooter, the struck
 // stones and the `still` stones the simulation moved). The loss is the mean over rows.
 //
-//   contact.{eFull, eThin, kappa, mu} and throw.spinFactor are fitted with Nelder-Mead from the
-//   seed values, clamped: e in [0.5, 1], kappa in [0.3, 0.7], mu in [0, 1], spinFactor in [0, 2].
+//   Rows are replayed only if replay.mjs's replayable(row) says so (a sense of curl and an rpm: R16).
+//   contact.{eFull, eThin, kappa, mu} are fitted with Nelder-Mead from the seed values, clamped:
+//   e in [0.5, 1], kappa in [0.3, 0.7], mu in [0, 1]. throw.spinFactor is held at 1 (R15): the
+//   ice and the heading map were fitted with it at 1, and the curl's min(1, |w|/wSat) couples them.
 //   Bootstrap: whole games (sids) resampled, --reps (20) runs warm-started from the full-data
 //   optimum, at most 80 iterations each.
 //   If one loss evaluation over the rows takes over 10 s the fit and bootstrap run on a seeded
@@ -22,30 +23,29 @@ import { fileURLToPath } from "url";
 import { PARAMS } from "../../frontend/core/hitsim-params.mjs";
 import { readJsonl, inWindow, nelderMead, bootstrapGames, prng, quantile, median } from "./lib.mjs";
 import { writeParams } from "./write_params.mjs";
-import { replayHit, hitLoss, finishErrors, STILL_TOL } from "./replay.mjs";
+import { replayHit, replayable, hitLoss, finishErrors, STILL_TOL } from "./replay.mjs";
 
 // What the fit starts from and compares with (not whatever the params file holds now).
 export const SEED_CONTACT = { eFull: 0.9, eThin: 0.78, kappa: 0.5, mu: 0.3 };
 export const SEED_SPIN = 1;
-export const KEYS = ["eFull", "eThin", "kappa", "mu", "spinFactor"];
-export const BOUNDS = { eFull: [0.5, 1], eThin: [0.5, 1], kappa: [0.3, 0.7], mu: [0, 1], spinFactor: [0, 2] };
-const STEP = { eFull: 0.05, eThin: 0.05, kappa: 0.05, mu: 0.1, spinFactor: 0.1 };
+export const KEYS = ["eFull", "eThin", "kappa", "mu"];
+export const BOUNDS = { eFull: [0.5, 1], eThin: [0.5, 1], kappa: [0.3, 0.7], mu: [0, 1] };
+const STEP = { eFull: 0.05, eThin: 0.05, kappa: 0.05, mu: 0.1 };
 const SUBSAMPLE_ROWS = 3000;
 const SLOW_EVAL_S = 10;
 
 const clampTo = (k, v) => Math.min(BOUNDS[k][1], Math.max(BOUNDS[k][0], v));
 
-// P with the contact and spin scale of the vector x over KEYS (clamped).
+// P with the contact of the vector x over KEYS (clamped); the throw (spinFactor included) is P's.
 export function paramsOf(x, P) {
   const v = Object.fromEntries(KEYS.map((k, i) => [k, clampTo(k, x[i])]));
   return {
     ...P,
     contact: { ...P.contact, eFull: v.eFull, eThin: v.eThin, kappa: v.kappa, mu: v.mu },
-    throw: { ...P.throw, spinFactor: v.spinFactor },
   };
 }
 
-export const vectorOf = P => [P.contact.eFull, P.contact.eThin, P.contact.kappa, P.contact.mu, P.throw.spinFactor].map((v, i) => clampTo(KEYS[i], v));
+export const vectorOf = P => [P.contact.eFull, P.contact.eThin, P.contact.kappa, P.contact.mu].map((v, i) => clampTo(KEYS[i], v));
 
 // The weighted mean loss of `rows` (weights default to 1) under P, and its terms.
 export function meanLoss(rows, P, weights = null) {
@@ -74,13 +74,13 @@ function fitVector(rows, weights, P, { x0, steps, maxIter = 400, tol = 1e-8 } = 
   return { x, loss: r.f, evals };
 }
 
-// Fit contact.{eFull, eThin, kappa, mu} and throw.spinFactor on hit rows, starting from P's values:
-// {contact: {eFull, eThin, kappa, mu}, spinFactor, loss, evals}.
+// Fit contact.{eFull, eThin, kappa, mu} on hit rows, starting from P's values (the rows are
+// replayed as given: filter them with replayable first): {contact: {eFull, eThin, kappa, mu}, loss, evals}.
 export function fitContact(rows, P, opts = {}) {
   const r = fitVector(rows, rows.map(() => 1), P, opts);
   const p = paramsOf(r.x, P);
   return { contact: { eFull: p.contact.eFull, eThin: p.contact.eThin, kappa: p.contact.kappa, mu: p.contact.mu },
-    spinFactor: p.throw.spinFactor, loss: r.loss, evals: r.evals };
+    loss: r.loss, evals: r.evals };
 }
 
 // ---- the report ---------------------------------------------------------------------------
@@ -124,10 +124,13 @@ function main(argv) {
 async function run(dir, { from, to, reps, seed, write, report: reportPath }) {
   const log = m => console.error(`[${new Date().toISOString().slice(11, 19)}] ${m}`);
   const hitsAll = readJsonl(path.join(dir, "hits.jsonl")).filter(r => inWindow(r, from, to));
-  log(`window ${from}..${to}: ${hitsAll.length} hit rows`);
+  const usable = hitsAll.filter(replayable);
+  const sensed = r => r.curl === "left" || r.curl === "right";
+  const skipped = { noCurl: hitsAll.filter(r => !sensed(r)).length, noRpm: hitsAll.filter(r => sensed(r) && !Number.isFinite(r.rpm)).length };
+  log(`window ${from}..${to}: ${hitsAll.length} hit rows, ${usable.length} replayable (skipped ${skipped.noCurl} with no curl, ${skipped.noRpm} with no rpm)`);
   const base = { ...PARAMS, contact: { ...PARAMS.contact, ...SEED_CONTACT }, throw: { ...PARAMS.throw, spinFactor: SEED_SPIN } };
 
-  let rows = hitsAll;
+  let rows = usable;
   const t0 = Date.now();
   meanLoss(rows, base);
   const evalS = (Date.now() - t0) / 1000;
@@ -161,16 +164,17 @@ async function run(dir, { from, to, reps, seed, write, report: reportPath }) {
   }, reps, seed + 3);
 
   const seedEval = evaluate(rows, base), fitEval = evaluate(rows, P);
-  const games = new Set(hitsAll.map(r => r.sid)).size;
+  const games = new Set(rows.map(r => r.sid)).size;
   if (write) {
     await writeParams({
       version: seattleToday(), fitted: true,
-      contact: Object.fromEntries(["eFull", "eThin", "kappa", "mu"].map(k => [k, sig6(P.contact[k])])),
-      throw: { spinFactor: sig6(P.throw.spinFactor) },
+      data: { games, hits: rows.length },       // what this fit used; from, to and rocks stay as fit_ice wrote them
+      contact: Object.fromEntries(KEYS.map(k => [k, sig6(P.contact[k])])),
+      throw: { spinFactor: SEED_SPIN },
     });
   }
   const out = reportPath ?? path.join(dir, "contact-fit.md");
-  fs.writeFileSync(out, report({ from, to, reps, hitsAll, rows, subsample, evalS, full, boot, base, P, seedEval, fitEval, games }));
+  fs.writeFileSync(out, report({ from, to, reps, hitsAll, skipped, rows, subsample, evalS, full, boot, base, P, seedEval, fitEval, games }));
   log(`wrote ${out}`);
 }
 
@@ -179,7 +183,7 @@ async function run(dir, { from, to, reps, seed, write, report: reportPath }) {
 // data. Markdown lines.
 export function profileLines(rows, base, xFit) {
   const at = (k, v) => xFit.map((u, i) => (KEYS[i] === k ? v : u));
-  const seedOf = k => (k === "spinFactor" ? SEED_SPIN : SEED_CONTACT[k]);
+  const seedOf = k => SEED_CONTACT[k];
   const fitLoss = meanLoss(rows, paramsOf(xFit, base)).total;
   const L = ["| one value changed | value | loss | vs fit |", "|---|---|---|---|"];
   const add = (k, v) => {
@@ -187,7 +191,7 @@ export function profileLines(rows, base, xFit) {
     L.push(`| ${k} | ${v} | ${fmt(l, 4)} | ${l >= fitLoss ? "+" : ""}${fmt((l / fitLoss - 1) * 100, 3)}% |`);
   };
   for (const k of KEYS) add(k, seedOf(k));
-  add("mu", 0); add("mu", 0.1); add("spinFactor", 0); add("eThin", clampTo("eThin", xFit[0]));
+  add("mu", 0); add("mu", 0.1); add("eThin", clampTo("eThin", xFit[0]));
   return L;
 }
 
@@ -209,29 +213,29 @@ function report(c) {
   if (P.contact.eFull > 0.98) warn.push(`eFull is ${fmt(P.contact.eFull)}, above 0.98: past what stones do on ice (nearly elastic).`);
   if (P.contact.eThin > 0.98) warn.push(`eThin is ${fmt(P.contact.eThin)}, above 0.98.`);
   for (const k of KEYS) {
-    const v = k === "spinFactor" ? P.throw.spinFactor : P.contact[k];
+    const v = P.contact[k];
     const [lo, hi] = BOUNDS[k];
     if (v <= lo + 1e-6 || v >= hi - 1e-6) warn.push(`${k} sits at its clamp (${v}, allowed ${lo}..${hi}).`);
   }
   L.push("# Contact fit", "");
   if (warn.length) L.push("## Warning", "", ...warn.map(w => `- ${w}`), "");
-  L.push(`Window ${c.from} .. ${c.to}. Fitted ${seattleToday()} by scripts/hitsim/fit_contact.mjs. The ice and the throw weight/heading maps are as fit_ice.mjs left them (not refitted).`, "");
+  L.push(`Window ${c.from} .. ${c.to}. Fitted ${seattleToday()} by scripts/hitsim/fit_contact.mjs. The ice and the throw weight/heading maps are as fit_ice.mjs left them (not refitted).`,
+    "", `throw.spinFactor is held at ${SEED_SPIN}, not fitted: the ice and the heading map were fitted with it at ${SEED_SPIN}, and the curl's min(1, |w|/wSat) couples them. (An earlier free fit that also replayed the rows with no curl read gave spinFactor 0.7645, and putting it back to 1 cost only +0.26% loss.)`, "");
 
   const seedT = termMeans(c.seedEval), fitT = termMeans(c.fitEval);
   L.push("## Counts", "",
-    `- Games: ${c.games}; hit rows in the window: ${c.hitsAll.length}; rows the fit used: ${c.rows.length}`,
+    `- Hit rows in the window: ${c.hitsAll.length}; skipped as not replayable: ${c.skipped.noCurl + c.skipped.noRpm} (${c.skipped.noCurl} with no sense of curl, ${c.skipped.noRpm} with a curl but no rpm: the spin direction or size is unknown, and a guess would be wrong about half the time; R16); replayable: ${c.hitsAll.length - c.skipped.noCurl - c.skipped.noRpm}.`,
+    `- Games in the rows the fit used: ${c.games}; rows the fit used: ${c.rows.length}`,
     c.subsample
-      ? `- **Subsample.** One loss evaluation over all ${c.hitsAll.length} rows took ${c.evalS.toFixed(2)} s (over 10 s), so the fit and bootstrap used a seeded subsample of ${c.subsample.games} whole games, ${c.subsample.rows} rows.`
-      : `- Full data: one loss evaluation over all ${c.rows.length} rows takes ${c.evalS.toFixed(2)} s, so the fit and bootstrap used every row.`,
+      ? `- **Subsample.** One loss evaluation over all ${c.hitsAll.length - c.skipped.noCurl - c.skipped.noRpm} replayable rows took ${c.evalS.toFixed(2)} s (over 10 s), so the fit and bootstrap used a seeded subsample of ${c.subsample.games} whole games, ${c.subsample.rows} rows.`
+      : `- Full data: one loss evaluation over all ${c.rows.length} replayable rows takes ${c.evalS.toFixed(2)} s, so the fit and bootstrap used every row.`,
     `- Fit: ${c.full.evals} loss evaluations from the seed values; final loss ${fmt(c.full.loss, 5)}.`, "");
 
   L.push("## Fitted values", "",
     `Ranges are 95% from a game bootstrap of ${c.boot.length} reps (each warm-started from the full-data optimum, at most 80 iterations; a 2.5-97.5% range of ${c.boot.length} reps is rough: roughly the extremes).`, "",
     "| value | seed | fitted | 95% range |", "|---|---|---|---|");
   for (const k of KEYS) {
-    const seedV = k === "spinFactor" ? SEED_SPIN : SEED_CONTACT[k];
-    const v = k === "spinFactor" ? P.throw.spinFactor : P.contact[k];
-    L.push(`| ${k === "spinFactor" ? "throw.spinFactor" : "contact." + k} | ${seedV} | ${fmt(v, 4)} | ${range(c.boot.map(b => b[k]), 4)} |`);
+    L.push(`| contact.${k} | ${SEED_CONTACT[k]} | ${fmt(P.contact[k], 4)} | ${range(c.boot.map(b => b[k]), 4)} |`);
   }
 
   L.push("", "## Loss", "",
