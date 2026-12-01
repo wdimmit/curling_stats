@@ -4,7 +4,10 @@ Task 5: pull.py chooses and fetches the season's league timelines; reduce.mjs
 reduces each to one row per untouched draw (ice.jsonl) and one per hit
 (hits.jsonl). The tests drive reduce.mjs's reduceGame through node, on a real
 schema-10 doubles game (tests/fixtures/hitsim) and on a schema-8 one
-(tests/fixtures/ice) whose every rock must skip as old-schema."""
+(tests/fixtures/ice) whose every rock must skip as old-schema.
+
+Task 6: lib.mjs (readJsonl, nelderMead, huber, bootstrapGames), write_params.mjs and
+fit_ice.mjs, driven through node on synthetic data."""
 
 import copy
 import gzip
@@ -368,3 +371,143 @@ def test_old_schema_game_skips_every_rock():
 # (ice rows, hit rows, skips) of the fixture, as the first correct run printed them: 60 shots,
 # one of them missing
 PINNED = (22, 21, {"beyond-trusted": 9, "no-velocity": 4, "no-contact": 3, "missing": 1})
+
+
+# ---- Task 6: lib.mjs, write_params.mjs, fit_ice.mjs -------------------------------------
+
+def run_mjs(body: str, stdin="", timeout=600):
+    """Run `body` (an ES module; call out(value); `input` is the stdin text) in node and return
+    the JSON it printed last."""
+    script = ("import fs from 'fs'; const input = fs.readFileSync(0, 'utf8');\n"
+              "function out(v){ console.log(JSON.stringify(v)); }\n" + body)
+    proc = subprocess.run([node, "--input-type=module", "-e", script], input=stdin,
+                          capture_output=True, text=True, timeout=timeout)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+LIB = (SCRIPTS / "lib.mjs").as_uri()
+FIT_ICE = (SCRIPTS / "fit_ice.mjs").as_uri()
+
+# The seed parameters, pinned here: the repo's own hitsim-params.mjs is rewritten by every fit.
+SEED_SRC = """// The hit simulator's parameters (a test seed). Written by scripts/hitsim/write_params.mjs.
+export const PARAMS = {
+  version: "seed",
+  fitted: false,
+  data: null,
+  stone: { R: 0.142 },
+  ice: { c0: 0.075, c1: 0.012, v1: 0.05, k1: 0.004, v2: 0.15, wSat: 0.5, spinDecay: 0 },
+  contact: { eFull: 0.90, eThin: 0.78, kappa: 0.5, mu: 0.3 },
+  throw: { spinFactor: 1.0, weight: { c0: -0.45, c1: 1.0, c2: 0.04 }, heading: { h0: 1.5, h1: 0 } },
+  check: null,
+};
+"""
+
+
+@pytest.fixture
+def seed_file(tmp_path):
+    f = tmp_path / "hitsim-params.mjs"
+    f.write_text(SEED_SRC)
+    return f
+
+
+@needs_node
+def test_nelder_mead_finds_a_quadratic_minimum():
+    r = run_mjs(f"""import {{ nelderMead }} from {LIB!r};
+        out(nelderMead(p => (p[0]-1)**2 + (p[1]+2)**2, [0, 0], [0.5, 0.5]));""")
+    assert r["x"][0] == pytest.approx(1, abs=1e-4)
+    assert r["x"][1] == pytest.approx(-2, abs=1e-4)
+    assert r["f"] < 1e-8
+
+
+@needs_node
+def test_huber_is_quadratic_inside_delta_and_linear_outside():
+    r = run_mjs(f"""import {{ huber }} from {LIB!r};
+        out([huber(0.02, 0.05), huber(-0.02, 0.05), huber(0.15, 0.05)]);""")
+    assert r == [pytest.approx(0.5 * 0.02 ** 2), pytest.approx(0.5 * 0.02 ** 2), pytest.approx(0.05 * (0.15 - 0.025))]
+
+
+@needs_node
+def test_bootstrap_resamples_whole_games():
+    r = run_mjs(f"""import {{ bootstrapGames }} from {LIB!r};
+        const rows = [];
+        for (const [sid, n] of [["a", 1], ["b", 3], ["c", 2], ["d", 5]])
+          for (let i = 0; i < n; i++) rows.push({{ sid, i }});
+        const samples = bootstrapGames(rows, s => s, 40, 7);
+        const again = bootstrapGames(rows, s => s, 40, 7);
+        out({{ samples, same: JSON.stringify(samples) === JSON.stringify(again) }});""")
+    sizes = {"a": 1, "b": 3, "c": 2, "d": 5}
+    assert len(r["samples"]) == 40 and r["same"]
+    distinct = set()
+    for sample in r["samples"]:
+        by_sid = {}
+        for row in sample:
+            by_sid.setdefault(row["sid"], []).append(row["i"])
+        for sid, idx in by_sid.items():
+            # a multiset of whole games: every copy of a sid carries all of its rows
+            copies = len(idx) // sizes[sid]
+            assert len(idx) == copies * sizes[sid]
+            assert sorted(idx) == sorted(list(range(sizes[sid])) * copies)
+        distinct.add(tuple(sorted(by_sid)))
+    assert len(distinct) > 1            # the draws differ from one resample to the next
+
+
+@needs_node
+def test_write_params_round_trips(seed_file):
+    seed = seed_file
+    header = SEED_SRC.split("export const PARAMS")[0]
+    r = run_mjs(f"""import {{ writeParams }} from {(SCRIPTS / 'write_params.mjs').as_uri()!r};
+        const file = {str(seed)!r};
+        await writeParams({{ version: "2026-11-30", fitted: true, data: {{ from: "2026-10-24", to: "2026-11-20", games: 3, hits: 5, rocks: 7 }},
+                             ice: {{ c0: 0.081, k1: 0.0051 }}, throw: {{ weight: {{ c1: 1.2 }}, heading: {{ h0: 2.5 }} }} }}, file);
+        const {{ PARAMS }} = await import(file + "?round1");
+        await writeParams({{ check: {{ n: 2 }} }}, file);                     // a second write keeps the first
+        const again = (await import(file + "?round2")).PARAMS;
+        out({{ PARAMS, again }});""")
+    P = r["PARAMS"]
+    assert P["version"] == "2026-11-30" and P["fitted"] is True
+    assert P["data"] == {"from": "2026-10-24", "to": "2026-11-20", "games": 3, "hits": 5, "rocks": 7}
+    assert P["ice"]["c0"] == 0.081 and P["ice"]["k1"] == 0.0051
+    assert P["ice"]["c1"] == 0.012 and P["ice"]["v1"] == 0.05 and P["ice"]["wSat"] == 0.5   # untouched
+    assert P["stone"] == {"R": 0.142} and P["contact"]["eFull"] == 0.90
+    assert P["throw"]["spinFactor"] == 1.0 and P["throw"]["weight"] == {"c0": -0.45, "c1": 1.2, "c2": 0.04}
+    assert P["throw"]["heading"] == {"h0": 2.5, "h1": 0}
+    assert P["check"] is None
+    assert r["again"]["check"] == {"n": 2} and r["again"]["ice"] == P["ice"] and r["again"]["data"] == P["data"]
+    assert seed.read_text().startswith(header)            # the header comment survives
+
+
+def _synthetic_ice_rows(truth, params_url):
+    """Rows as ice.jsonl has them, simulated from known ice values plus 1 cm of noise."""
+    return run_mjs(f"""import {{ PARAMS }} from {params_url!r};
+        import {{ runRow, spinFor }} from {FIT_ICE!r};
+        let seed = 12345;
+        const rnd = () => {{ seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }};
+        const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+        const P = {{ ...PARAMS, ice: {{ ...PARAMS.ice, ...{json.dumps(truth)} }} }};
+        const rows = [];
+        for (let i = 0; i < 160; i++) {{
+          const turn = i % 2 ? "in" : "out", rpm = 8 + 10 * rnd();
+          const speed = 0.45 + 1.35 * rnd(), head = (rnd() - 0.5) * 0.05;
+          const s = {{ x: (rnd() - 0.5) * 0.6, y: 2.95, vx: speed * Math.sin(head), vy: -speed * Math.cos(head), w: spinFor(turn, rpm, PARAMS) }};
+          const times = []; for (let t = 0; t < 12; t += 0.1) times.push(t);
+          const run = runRow(s, times, P.ice);
+          const track = [], t0 = 100 + 50 * rnd();
+          times.forEach((t, k) => {{ if (t <= run.tStop) track.push([+(t0 + t).toFixed(1), run.pos[k][0] + 0.01 * gauss(), run.pos[k][1] + 0.01 * gauss()]); }});
+          if (track.length < 10) continue;
+          rows.push({{ sid: "g" + (i % 20), date: "2026-11-01", sheet: 1, track,
+                      rest: {{ x: run.rest[0] + 0.01 * gauss(), y: run.rest[1] + 0.01 * gauss() }},
+                      split: 12, rpm, curl: turn === "in" ? "right" : "left" }});
+        }}
+        out(rows);""")
+
+
+@needs_node
+def test_ice_fit_recovers_known_values(seed_file):
+    rows = _synthetic_ice_rows({"c0": 0.08, "k1": 0.005}, seed_file.as_uri())
+    assert len(rows) > 100
+    r = run_mjs(f"""import {{ PARAMS }} from {seed_file.as_uri()!r};
+        import {{ fitIce }} from {FIT_ICE!r};
+        out(fitIce(JSON.parse(input), PARAMS, {{ maxIter: 400 }}));""", stdin=json.dumps(rows))
+    assert r["ice"]["c0"] == pytest.approx(0.08, rel=0.10)
+    assert r["ice"]["k1"] == pytest.approx(0.005, rel=0.10)

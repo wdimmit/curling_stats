@@ -8,10 +8,12 @@
 // the frame's z axis; w > 0 is clockwise seen from above (an in-turn for a
 // right-hander, curling toward +x).
 export const PARAMS = {
-  version: "seed", fitted: false, data: null,   // data: {from, to, games, hits, rocks} once fitted
+  version: "2026-11-30",
+  fitted: true,
+  data: { from: "2026-10-24", to: "2026-11-20", games: 285, hits: 7165, rocks: 9283 },   // {from, to, games, hits, rocks} once fitted
   stone: { R: 0.142 },
-  ice: { c0: 0.075, c1: 0.012, v1: 0.05, k1: 0.004, v2: 0.15, wSat: 0.5, spinDecay: 0 },
-  contact: { eFull: 0.90, eThin: 0.78, kappa: 0.5, mu: 0.3 },
-  throw: { spinFactor: 1.0, weight: { c0: -0.45, c1: 1.0, c2: 0.04 }, heading: { h0: 1.5, h1: 0 } },
-  check: null,                                  // {median_m, p90_m, n, date, beatsBaselines}
+  ice: { c0: 0.0388697, c1: 0.00448685, v1: 0.01, k1: 0.0430478, v2: 5, wSat: 0.5, spinDecay: 0 },
+  contact: { eFull: 0.9, eThin: 0.78, kappa: 0.5, mu: 0.3 },
+  throw: { spinFactor: 1, weight: { c0: -1.25716, c1: 1.28895, c2: -0.0989692 }, heading: { h0: -9.95644, h1: 1.11932 } },
+  check: null,   // {median_m, p90_m, n, date, beatsBaselines}
 };
