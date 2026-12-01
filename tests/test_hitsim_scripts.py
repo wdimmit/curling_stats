@@ -1,0 +1,249 @@
+"""The hit simulator's offline data scripts (scripts/hitsim/).
+
+Task 5: pull.py chooses and fetches the season's league timelines; reduce.mjs
+reduces each to one row per untouched draw (ice.jsonl) and one per hit
+(hits.jsonl). The tests drive reduce.mjs's reduceGame through node, on a real
+schema-10 doubles game (tests/fixtures/hitsim) and on a schema-8 one
+(tests/fixtures/ice) whose every rock must skip as old-schema."""
+
+import copy
+import gzip
+import importlib.util
+import json
+import shutil
+import subprocess
+from functools import lru_cache
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts" / "hitsim"
+FIXTURES = ROOT / "tests" / "fixtures"
+node = shutil.which("node")
+needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
+
+SID = "s_06Qlhcjg3LYXwnvF5"          # schema 10, a Sunday doubles game
+OLD_SID = "s_0lzbHbmROmb4mCZBQ"      # schema 8: no spin
+TRUSTED_Y = 3.0
+CONTACT_M = 2 * 0.142 + 0.10         # as curlEnd's reach
+
+ROW = {"source_id": SID, "video_id": "NvkqFjRJgrw", "title": "11/08 - Sheet 1 - Sunday Open Doubles League 2026-2027",
+       "sheet": 1, "league": "Sunday Open Doubles League 2026-2027", "played_at": "2026-11-08T23:55:07+00:00",
+       "game_index": 0, "status": "ready", "ends": 6, "format": "doubles"}
+OLD_ROW = {**ROW, "source_id": OLD_SID, "played_at": "2026-09-10T02:00:00+00:00"}
+
+
+def _load_pull():
+    spec = importlib.util.spec_from_file_location("hitsim_pull", SCRIPTS / "pull.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _doc(folder, sid):
+    with gzip.open(FIXTURES / folder / f"{sid}.json.gz", "rt") as f:
+        return json.load(f)
+
+
+def reduce_game(doc, row):
+    script = ("import fs from 'fs';"
+              f"import {{ reduceGame }} from {(SCRIPTS / 'reduce.mjs').as_uri()!r};"
+              "const { doc, row } = JSON.parse(fs.readFileSync(0, 'utf8'));"
+              "console.log(JSON.stringify(reduceGame(doc, row)));")
+    proc = subprocess.run([node, "--input-type=module", "-e", script], input=json.dumps({"doc": doc, "row": row}),
+                          capture_output=True, text=True, timeout=300)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+@lru_cache(maxsize=1)
+def _base():
+    return reduce_game(_doc("hitsim", SID), ROW)
+
+
+def _rocks(doc):
+    return sum(len(e["shots"]) for g in doc["games"] for e in g["ends"])
+
+
+def test_wanted_rows():
+    pull = _load_pull()
+    base = {"league": "Tuesday Super League 2026-2027", "format": "fours", "status": "ready"}
+    assert pull.wanted(base)
+    assert pull.wanted({**base, "format": "doubles", "league": "Sunday Open Doubles League 2026-2027"})
+    assert not pull.wanted({**base, "league": "Tuesday Super League 2025-2026"})
+    assert not pull.wanted({**base, "league": "Knock the Dust Off Spiel 2026"})
+    assert not pull.wanted({**base, "format": "practice"})
+    assert not pull.wanted({**base, "status": "running"})
+    assert not pull.wanted({**base, "league": None})
+
+
+def test_pull_pages_the_catalogue_and_skips_what_is_on_disk(tmp_path):
+    pull = _load_pull()
+    rows = {
+        "p1": [{"source_id": "s_new", "league": "Monday League 2026-2027", "format": "fours", "status": "ready",
+                "played_at": "2026-11-20T03:00:00+00:00"},
+               {"source_id": "s_have", "league": "Monday League 2026-2027", "format": "fours", "status": "ready",
+                "played_at": "2026-11-19T03:00:00+00:00"},
+               {"source_id": "s_flag", "league": "Monday League 2026-2027", "format": "fours", "status": "ready",
+                "played_at": "2026-11-18T03:00:00+00:00"}],
+        "p2": [{"source_id": "s_old", "league": "Monday League 2025-2026", "format": "fours", "status": "ready",
+                "played_at": "2026-07-30T03:00:00+00:00"}],
+    }
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        if url.endswith("/api/games"):
+            return json.dumps({"games": rows["p1"], "older": "p2"}).encode()
+        if "before=p2" in url:
+            return json.dumps({"games": rows["p2"], "older": "p3"}).encode()
+        return json.dumps({"url": url}).encode()
+
+    (tmp_path / "tl").mkdir()
+    (tmp_path / "tl" / "s_have.json").write_text('{"kept": true}')
+    result = pull.pull(tmp_path, exclude={"s_flag"}, get=get, sleep=lambda s: None)
+    # paging stopped at the page that reached before 2026-08-01: p3 was never asked for
+    assert not any("before=p3" in u for u in asked)
+    assert [u for u in asked if "timeline" in u] == [f"{pull.BASE}/g/s_new/timeline.json"]
+    assert json.loads((tmp_path / "tl" / "s_have.json").read_text()) == {"kept": True}
+    assert (tmp_path / "tl" / "s_new.json").exists() and not (tmp_path / "tl" / "s_flag.json").exists()
+    cat = {r["source_id"]: r for r in json.loads((tmp_path / "catalogue.json").read_text())}
+    assert set(cat) == {"s_new", "s_have", "s_flag"}             # wanted rows only
+    assert cat["s_flag"]["excluded"] is True and not cat["s_new"].get("excluded")
+    assert result["fetched"] == 1 and result["failed"] == []
+
+
+def test_fetch_retries_a_503_three_times():
+    import urllib.error
+    pull = _load_pull()
+    calls, waits = [], []
+
+    class Resp:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b"ok"
+
+    def opener(url, timeout=None):
+        calls.append(url)
+        if len(calls) <= 3:
+            raise urllib.error.HTTPError(url, 503, "busy", {}, None)
+        return Resp()
+
+    assert pull.fetch("http://x/y", opener=opener, sleep=waits.append) == b"ok"
+    assert len(calls) == 4 and waits == [5, 5, 5]
+    calls.clear()
+
+    def always(url, timeout=None):
+        calls.append(url)
+        raise urllib.error.HTTPError(url, 503, "busy", {}, None)
+
+    with pytest.raises(urllib.error.HTTPError):
+        pull.fetch("http://x/y", opener=always, sleep=lambda s: None)
+    assert len(calls) == 4
+
+
+@needs_node
+def test_reduce_fixture_accounts_for_every_rock():
+    doc = _doc("hitsim", SID)
+    out = _base()
+    skips = out["skips"]
+    n = len(out["ice"]) + len(out["hits"]) + sum(skips.values())
+    assert n == _rocks(doc)
+    # the fixture's non-missing rocks: everything but the rocks skipped as missing
+    non_missing = sum(1 for g in doc["games"] for e in g["ends"] for s in e["shots"] if not s.get("missing"))
+    assert n - skips.get("missing", 0) == non_missing
+    assert set(skips) <= {"old-schema", "no-contact", "beyond-trusted", "no-velocity", "arrivals",
+                          "no-spin", "no-before", "missing"}
+    # recorded from the first correct run
+    assert (len(out["ice"]), len(out["hits"]), skips) == PINNED
+
+
+@needs_node
+def test_ice_rows_are_untouched_draws_inside_the_trusted_zone():
+    out = _base()
+    assert out["ice"]
+    for r in out["ice"]:
+        assert set(r) == {"sid", "date", "sheet", "track", "rest", "split", "rpm", "curl"}
+        assert r["sid"] == SID and r["date"] == "2026-11-08" and r["sheet"] == 1
+        assert len(r["track"]) >= 10 and all(p[2] <= TRUSTED_Y for p in r["track"])
+        assert set(r["rest"]) == {"x", "y"} and r["rpm"] > 0
+
+
+@needs_node
+def test_hit_rows_are_inside_the_trusted_zone_and_heading_down():
+    doc = _doc("hitsim", SID)
+    colour = {(e["number"], s["number"]): s["color"] for g in doc["games"] for e in g["ends"] for s in e["shots"]}
+    hits = _base()["hits"]
+    assert hits
+    for h in hits:
+        assert set(h) == {"sid", "date", "sheet", "end", "rock", "color", "before", "start", "contact_t",
+                          "split", "rpm", "curl", "finish", "still"}
+        assert h["date"] == "2026-11-08"        # 23:55 UTC is 15:55 in Seattle
+        assert h["start"]["y"] <= TRUSTED_Y and h["start"]["vy"] < 0
+        assert h["color"] == colour[(h["end"], h["rock"])]
+        ids = {b["id"] for b in h["before"]}
+        struck = [s["id"] for s in h["finish"]["struck"]]
+        assert struck and set(struck) <= ids and len(set(struck)) == len(struck)
+        assert not set(struck) & set(h["still"]) and set(h["still"]) <= ids
+        assert set(struck) | set(h["still"]) == ids
+        for b in h["before"]:
+            if b["id"] in struck:
+                assert b["y"] <= TRUSTED_Y
+        assert h["contact_t"] is None or h["contact_t"] > h["start"]["t"]
+        for s in h["finish"]["struck"]:
+            assert s["to"] is None or set(s["to"]) == {"x", "y"}
+
+
+@needs_node
+def test_a_hit_row_describes_its_shot():
+    doc = _doc("hitsim", SID)
+    shots = {(e["number"], s["number"]): s for g in doc["games"] for e in g["ends"] for s in e["shots"]}
+    for h in _base()["hits"]:
+        s = shots[(h["end"], h["rock"])]
+        assert h["rpm"] == s["spin"]["rpm"] and h["split"] == s.get("long_split_s")
+        assert h["curl"] in ("left", "right", None)
+        # the start is a real track sample, and the shooter's finish is its rest in the house
+        assert [h["start"]["t"], h["start"]["x"], h["start"]["y"]] in s["track"]
+        rest = s["stones"][s["delivered_stone_index"]] if s["delivered_stone_index"] is not None else None
+        assert (h["finish"]["shooter"] is None) == (rest is None)
+        if rest:
+            assert h["finish"]["shooter"] == {"x": rest["x"], "y": rest["y"]}
+        removed = {(round(r["x"], 4), round(r["y"], 4)) for r in s["house_delta"]["removed"]}
+        left_play = sum(1 for x in h["finish"]["struck"] if x["to"] is None)
+        assert left_play == len(removed)
+
+
+@needs_node
+def test_track_ending_at_contact_still_reduces():   # Review Focus 5
+    doc = _doc("hitsim", SID)
+    hits = [h for h in _base()["hits"] if h["contact_t"] is not None]
+    assert len(hits) >= 5
+    cut = 0
+    for h in hits:
+        d = copy.deepcopy(doc)
+        shot = next(s for g in d["games"] for e in g["ends"] if e["number"] == h["end"]
+                    for s in e["shots"] if s["number"] == h["rock"])
+        keep = [p for p in shot["track"] if p[0] <= h["contact_t"]]
+        assert keep[-1][0] == h["contact_t"] and len(keep) < len(shot["track"]) + 1
+        shot["track"] = keep
+        again = [x for x in reduce_game(d, ROW)["hits"] if (x["end"], x["rock"]) == (h["end"], h["rock"])]
+        assert len(again) == 1, (h["end"], h["rock"])
+        for k in ("x", "y", "vx", "vy", "t"):
+            assert again[0]["start"][k] == pytest.approx(h["start"][k], abs=1e-9)
+        cut += 1
+    assert cut == len(hits)
+
+
+@needs_node
+def test_old_schema_game_skips_every_rock():
+    doc = _doc("ice", OLD_SID)
+    assert doc["schema_version"] < 9
+    out = reduce_game(doc, OLD_ROW)
+    assert out["ice"] == [] and out["hits"] == []
+    assert out["skips"] == {"old-schema": _rocks(doc)}
+
+
+# (ice rows, hit rows, skips) of the fixture, as the first correct run printed them: 60 shots,
+# one of them missing
+PINNED = (22, 21, {"beyond-trusted": 9, "no-velocity": 4, "no-contact": 3, "missing": 1})
