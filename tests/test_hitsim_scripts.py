@@ -1105,3 +1105,79 @@ def test_drag_is_signed_by_the_slide():
         assert c["predicted"]["drag"] > 2
         assert c["measured"]["drag"] == pytest.approx(c["predicted"]["drag"], rel=1e-9)
     assert r["plus"]["predicted"]["drag"] == pytest.approx(r["minus"]["predicted"]["drag"], rel=1e-9)
+
+
+# ---- fit_direct.mjs: the struck stones' ice and the contact from direct measurements -----
+
+FIT_DIRECT = (SCRIPTS / "fit_direct.mjs").as_uri()
+ENGINE = (ROOT / "frontend" / "core" / "hitsim.mjs").as_uri()
+
+
+@needs_node
+def test_rest_err_scores_leaving_play_as_replay_does():
+    r = run_mjs(f"""import {{ restErr }} from {FIT_DIRECT!r};
+        import {{ distToOut }} from {ENGINE!r};
+        const inPlay = {{ x: 0.3, y: -0.5 }}, gone = {{ x: 0, y: -2.5 }};
+        out({{ bothOut: restErr(null, gone), keptIn: restErr(null, inPlay), want: distToOut(inPlay),
+              ranOut: restErr({{ x: 0.1, y: -1.8 }}, gone), wantOut: distToOut({{ x: 0.1, y: -1.8 }}),
+              both: restErr({{ x: 0.3, y: -0.1 }}, inPlay) }});""")
+    assert r["bothOut"] == 0
+    assert r["keptIn"] == pytest.approx(r["want"])
+    assert r["ranOut"] == pytest.approx(r["wantOut"])
+    assert r["both"] == pytest.approx(0.4)
+
+
+@needs_node
+def test_struck_factor_fit_recovers_a_known_factor():
+    """Struck stones started at measured states and finished on ice slowed 2x: the fit finds 2."""
+    r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ carry, fitStruck }} from {FIT_DIRECT!r};
+        const truth = {{ ...SEED.ice, struck: 2 }}, rows = [];
+        for (let i = 0; i < 40; i++) {{
+          const ang = -Math.PI / 2 + (i % 9 - 4) * 0.15, v = 0.35 + 0.05 * (i % 12);
+          const start = {{ x: (i % 5 - 2) * 0.2, y: 0.2, vx: v * Math.cos(ang), vy: v * Math.sin(ang), w: (i % 2 ? 1 : -1), struck: true }};
+          const end = carry(start, Infinity, truth);
+          rows.push({{ sid: "g" + (i % 7), start, real: {{ x: end.x, y: end.y }} }});
+        }}
+        out(fitStruck(rows, SEED.ice));""")
+    assert r == pytest.approx(2, abs=0.02)
+
+
+@needs_node
+def test_direct_contact_fit_recovers_known_values():
+    """Direct rows made by collide with known values, each stone then carried on its own ice
+    (the struck stone on the struck law) to its window's mean time: the fit finds the values."""
+    r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ collide }} from {CONTACT!r};
+        import {{ spinAt }} from {THROW!r};
+        import {{ carry, fitContact }} from {FIT_DIRECT!r};
+        const ice = {{ ...SEED.ice, struck: 1.5 }};
+        const truth = {{ ...SEED, ice, contact: {{ eFull: 0.8, eThin: 0.9, kappa: 0.5, mu: 0.3 }} }};
+        const hit = {{ curl: "right", rpm: 10 }}, rows = [];
+        for (let i = 0; i < 60; i++) {{
+          const cut = (i % 12) * 7 * Math.PI / 180, v = 1 + 0.05 * (i % 9), R = SEED.stone.R;
+          const n = {{ x: Math.sin(cut), y: -Math.cos(cut) }};
+          const a = {{ x: -2 * R * n.x, y: -2 * R * n.y, vx: 0, vy: -v, w: spinAt("in", 10, truth) }};
+          const b = {{ x: 0, y: 0, vx: 0, vy: 0, w: 0, struck: true }};
+          const d = {{ sid: "g" + (i % 6), touch: {{ id: 1, dt: 0.05, x: a.x, y: a.y }},
+                      shooter_v_before: {{ vx: 0, vy: -v, t: 0.05, n: 5 }} }};
+          collide(a, b, truth);
+          const sa = carry(a, 0.35, ice), sb = carry(b, 0.35, ice);
+          d.shooter_v_after = {{ vx: sa.vx, vy: sa.vy, t: 0.35, n: 5 }};
+          d.struck = [{{ id: 1, at: {{ x: 0, y: 0 }}, v_after: {{ vx: sb.vx, vy: sb.vy, t: 0.35, n: 5 }} }}];
+          rows.push({{ sid: d.sid, d, hit }});
+        }}
+        const start = {{ ...SEED, ice, contact: {{ eFull: 0.9, eThin: 0.78, kappa: 0.6, mu: 0.5 }} }};
+        out(fitContact(rows, start));""", timeout=900)
+    assert r["eFull"] == pytest.approx(0.8, abs=0.02)
+    assert r["eThin"] == pytest.approx(0.9, abs=0.03)
+    assert r["mu"] == pytest.approx(0.3, abs=0.05)
+
+
+def test_direct_gcs_groups_hits_by_video_in_hits_order():
+    spec = importlib.util.spec_from_file_location("hitsim_direct_gcs", SCRIPTS / "direct_gcs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    hits = [{"sid": "a", "rock": 1}, {"sid": "b", "rock": 2}, {"sid": "a", "rock": 3}, {"sid": "c", "rock": 4}]
+    got = mod.by_video(hits, {"a": "V1", "b": "V2", "c": "V1"}, {"V1"})
+    assert got == {"V1": [hits[0], hits[2], hits[3]]}

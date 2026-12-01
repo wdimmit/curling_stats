@@ -52,7 +52,7 @@ export function simulate(stones, P, opts = {}) {
   const D = 2 * P.stone.R;
   let live = stones.map(s => ({
     id: s.id, color: s.color, x: s.x, y: s.y, vx: s.vx ?? 0, vy: s.vy ?? 0, w: s.w ?? 0,
-    a: s.a ?? 0,
+    a: s.a ?? 0, struck: s.struck ?? false,
   }));
   const removed = [], contacts = [], frames = [];
   let t = 0;
@@ -91,7 +91,14 @@ export function simulate(stones, P, opts = {}) {
             b.x -= b.vx * tau; b.y -= b.vy * tau;
           }
           const pre = onContact ? [{ ...a }, { ...b }] : null;
+          const restA = !moving(a), restB = !moving(b);
           const r = collide(a, b, P);
+          // A stone the hit sets moving from rest slides on the struck law from now on
+          // (iceStep); the stone that was moving keeps its own.
+          if (r) {
+            if (restA) a.struck = true;
+            if (restB) b.struck = true;
+          }
           if (tau > 0) {
             a.x += a.vx * tau; a.y += a.vy * tau;
             b.x += b.vx * tau; b.y += b.vy * tau;

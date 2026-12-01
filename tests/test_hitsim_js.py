@@ -52,7 +52,8 @@ def test_live_params_have_the_right_shape():
         assert set(p["check"]["inPlay"]) == {"median_m", "p90_m", "n"}
         assert set(p["check"]["leftPlay"]) == {"agree", "really", "sim"}
     assert set(p["stone"]) == {"R"} and num(p["stone"], ["R"])
-    assert set(p["ice"]) == {"c0", "c1", "v1", "k1", "v2", "wSat", "spinDecay"} and num(p["ice"], p["ice"])
+    # fit_direct writes ice.struck, the struck stones' factor on the along-path law
+    assert set(p["ice"]) == {"c0", "c1", "v1", "k1", "v2", "wSat", "spinDecay", "struck"} and num(p["ice"], p["ice"])
     assert set(p["contact"]) == {"eFull", "eThin", "kappa", "mu"} and num(p["contact"], p["contact"])
     t = p["throw"]
     assert set(t) == {"spinFactor", "weight", "heading"} and isinstance(t["spinFactor"], (int, float))
@@ -215,6 +216,23 @@ def test_stopped_stone_has_no_spin():
     assert out["V_STOP"] == 0.005
     assert out["s"]["vx"] == 0 and out["s"]["vy"] == 0 and out["s"]["w"] == 0
     assert out["again"] is True
+
+
+def test_struck_stone_slows_by_the_struck_factor():
+    """A stone set moving by a hit (struck) slows by ice.struck times the along-path law: from the
+    same speed it stops in 1/struck of the distance. Unmarked stones, and an ice with no struck
+    factor, slide as before."""
+    out = run_js(ICE, """
+      const run = (struck, ice) => {
+        const s = {x: 0, y: 0, vx: 0, vy: -0.8, w: 0, struck};
+        while (s.vx || s.vy) iceStep(s, 0.002, ice);
+        return -s.y;
+      };
+      const twice = {...SEED.ice, struck: 2};
+      out({plain: run(false, SEED.ice), unmarked: run(false, twice), marked: run(true, twice),
+           noFactor: run(true, SEED.ice)});""")
+    assert out["unmarked"] == out["plain"] and out["noFactor"] == out["plain"]
+    assert out["marked"] == pytest.approx(out["plain"] / 2, rel=0.02)
 
 
 def test_curl_is_a_quarter_turn_from_the_heading_for_any_heading():
@@ -402,6 +420,23 @@ def test_struck_stone_handle_turns_the_way_the_hit_spins_it():
     assert out["w"] != 0 and out["b"] != 0
     assert (out["b"] > 0) == (out["w"] > 0)
     assert out["headB"] == 0                  # a head-on hit gives no spin
+
+
+def test_a_hit_marks_the_stones_it_sets_moving_struck():
+    """Stones at rest that a collision sets moving slide on the struck law; the thrown stone,
+    moving when it hits, keeps its own. With ice.struck 2 the struck stone stops short, and the
+    shooter finishes where it did with no factor."""
+    out = run_js(ENGINE, """
+      const mk = () => [{id:'A',color:'r',x:0.12,y:1.0,vy:-0.7}, {id:'B',color:'y',x:0,y:0}];
+      const at = (r, id) => r.final.find(s => s.id === id) ?? r.removed.find(s => s.id === id);
+      const plain = simulate(mk(), SEED), twice = simulate(mk(), {...SEED, ice: {...SEED.ice, struck: 2}});
+      out({bPlain: at(plain, "B"), bTwice: at(twice, "B"), aPlain: at(plain, "A"), aTwice: at(twice, "A"),
+           out: plain.removed.length + twice.removed.length});""")
+    assert out["out"] == 0                    # everything stays in play, so the distances compare
+    d = lambda s: (s["x"] ** 2 + s["y"] ** 2) ** 0.5
+    assert d(out["bTwice"]) < 0.7 * d(out["bPlain"])
+    assert out["aTwice"]["x"] == pytest.approx(out["aPlain"]["x"], abs=1e-9)
+    assert out["aTwice"]["y"] == pytest.approx(out["aPlain"]["y"], abs=1e-9)
 
 
 def test_engine_reexports_the_parts():

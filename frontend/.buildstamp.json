@@ -9,11 +9,11 @@
     "frontend/core/flag.mjs": "61002c1dd367a4665463f8f363d0eafb6cbcdc0be5fa669b747afc9c659ae7cc",
     "frontend/core/format.mjs": "5b6852a008aa5b3ac6d6b426ccaea7e02b710bfe6e633eb1725c3aef7d6a2076",
     "frontend/core/hitsim-contact.mjs": "67ede1e259257c1809170bc8941578edee52a4e1c74f0a60bfec9956817f9868",
-    "frontend/core/hitsim-ice.mjs": "3698bbb21830f56f22ce138647ac2a20f94117543e66c06595104d9372299f25",
-    "frontend/core/hitsim-params.mjs": "19450aee81b4ab676ece10f30a18718830b50c07fba26046079589bbe06fdbf9",
+    "frontend/core/hitsim-ice.mjs": "8add9aec03a8992fb2136d9b407592a3ff1416e2bdf879ed78f90bb80be6bc73",
+    "frontend/core/hitsim-params.mjs": "fa6ad66a22bf9fa711689d43627d1c17bb7832307bddb6e57cc229a3f1dabb79",
     "frontend/core/hitsim-throw.mjs": "7b601b16b9f1e325451d5375d403d103777b7a97894c3c65d80f702cb2735514",
     "frontend/core/hitsim-ui.mjs": "3c58ae46629861746380c42049186e08143d0474cddc36658a20f3120627bc53",
-    "frontend/core/hitsim.mjs": "9985f0e929130b62fb72342c4f7c0f512ed93190d6e0efcf280278cb99137d82",
+    "frontend/core/hitsim.mjs": "dad926b37ed69256a1d1a9e71b35b97af02bb83091b667ea10c071ea10f8f382",
     "frontend/core/house.mjs": "94d64eae255dc61ae56b90901710908c5016eee29601b86133d4aeb7717a0631",
     "frontend/core/houseimage.mjs": "66480b400329879398ba815ffcc54642eff3bbfd5f22ba7dec76ec374d9cf09e",
     "frontend/core/ice.mjs": "93d539196ba508372dc169031b3506fbed3eac354372e3511b0a21f4ed6f1072",
@@ -107,7 +107,7 @@
     "frontend/viewer/main.jsx": "1e45734803d6687722c9109e2cf44d17017e4c70e5300eca42e4ea36f6c3bf22"
   },
   "outputs": {
-    "src/curling_score/service/static/site.js": "5984cffc5d1663f4fc8397c896e282f531f634eedc0e4d03b6420da3aa52d143",
+    "src/curling_score/service/static/site.js": "9555eae6eca216be91552761d2a84ee7a5f29710ed3df7ffc96e30dd060aea61",
     "src/curling_score/viewer/app.js": "064d861209789d1eb92ec7ad7335ebd585674704f78518d2e72decdcf03cd64c"
   }
 }
