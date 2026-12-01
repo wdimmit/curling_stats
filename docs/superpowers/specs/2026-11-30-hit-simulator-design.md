@@ -238,6 +238,8 @@ These become the shooter's state at contact:
 - **Blocked approach.** If the shooter's path from the hog line into the impact point would touch
   another stone first, the page says which stone is in the way and does not throw. A "throw
   anyway" option plays it out from the real path and hits the blocker.
+  Superseded 12/01 (docs/superpowers/specs/2026-12-01-hits-from-the-hog-line-design.md): every hit
+  is played from the hog line, and a blocked line plays off the stone in the way.
 
 ### 3. Tuning (offline): `scripts/hitsim/`
 

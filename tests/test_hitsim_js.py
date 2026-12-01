@@ -639,18 +639,50 @@ def test_full_hit_runs_the_target_out():
         assert d < 0.15
 
 
-def test_throw_and_run_anyway_starts_at_the_hog_line():
+def test_throw_and_run_starts_at_the_hog_line():
+    """Spec 2026-12-01: every hit is played from the hog line, blocked or not."""
     out = run_js(THROW, STRAIGHT + """
       const inp = {color:'r', targetId:'T', impactAngle: Math.PI/2, split: 10, turn:'in', rpm: 0};
+      const clear = throwAndRun(inp, [{id:'T', color:'y', x:0, y:0}], P0);
       const st = [{id:'T', color:'y', x:0, y:0}, {id:'g', color:'y', x:0, y:2.5}];
-      const a = throwAndRun(inp, st, P0), b = throwAndRun(inp, st, P0, {anyway: true});
+      const blocked = throwAndRun(inp, st, P0);
+      const first = (r, id) => r.result.frames.findIndex(f => {
+        const s = f.stones.find(s => s.id === id), s0 = r.result.frames[0].stones.find(s => s.id === id);
+        return !s || Math.hypot(s.x - s0.x, s.y - s0.y) > 0.001; });
       const bad = throwAndRun({...inp, split: 60}, st, P0);
-      out({ba: a.plan.blockedBy, bb: b.plan.blockedBy,
-           f0: b.result.frames[0].stones.find(s => s.id === 'shooter').y,
-           a0: a.result.frames[0].stones.find(s => s.id === 'shooter').y, bad: bad});""")
-    assert out["ba"] == out["bb"] == "g"
-    assert out["f0"] == pytest.approx(6.401, abs=1e-3) and out["a0"] == pytest.approx(0.284, abs=1e-3)
+      out({c0: clear.result.frames[0].stones.find(s => s.id === 'shooter').y,
+           b0: blocked.result.frames[0].stones.find(s => s.id === 'shooter').y,
+           by: blocked.plan.blockedBy, gFirst: first(blocked, 'g'), tFirst: first(blocked, 'T'), bad});""")
+    assert out["c0"] == pytest.approx(6.401, abs=1e-3) and out["b0"] == pytest.approx(6.401, abs=1e-3)
+    assert out["by"] == "g"
+    assert out["gFirst"] >= 0 and (out["tFirst"] == -1 or out["gFirst"] < out["tFirst"])
     assert out["bad"] == {"plan": {"invalid": "too-light"}, "result": None}
+
+
+def test_a_hit_from_the_hog_line_ends_as_one_from_the_contact():
+    """The approach is the contact state run backwards, so playing it forwards lands on the planned
+    contact: full to thin, both sides, both turns, the target within 5 mm of a run from the contact."""
+    out = run_js(THROW, """
+      const d = [];
+      for (const turn of ['in', 'out']) for (const deg of [90, 45, 20, 12, 168, 160, 135]) {
+        const st = [{id:'T', color:'y', x:0.3, y:0.2}];
+        const inp = {color:'r', targetId:'T', impactAngle: deg * Math.PI / 180, split: 9.5, turn, rpm: 10};
+        const r = throwAndRun(inp, st, SEED);
+        if (!r.result) continue;
+        const ref = simulate([...st, r.plan.shooter], SEED);
+        const end = x => [...x.final, ...x.removed].find(s => s.id === 'T');
+        d.push(Math.hypot(end(r.result).x - end(ref).x, end(r.result).y - end(ref).y));
+      }
+      out(d);""")
+    assert len(out) >= 12 and max(out) < 0.005
+
+
+def test_a_contact_above_the_hog_line_plays_from_the_contact():
+    out = run_js(THROW, STRAIGHT + """
+      const r = throwAndRun({color:'r', targetId:'T', impactAngle: Math.PI/2, split: 10, turn:'in', rpm: 0},
+                            [{id:'T', color:'y', x:0, y:6.2}], P0);
+      out(r.result.frames[0].stones.find(s => s.id === 'shooter').y);""")
+    assert out == pytest.approx(6.2 + 0.284, abs=1e-3)
 
 
 def test_on_contact_hook_sees_both_stones_as_they_touch():

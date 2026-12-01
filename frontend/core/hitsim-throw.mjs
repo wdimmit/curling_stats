@@ -156,12 +156,16 @@ export function planThrow(input, stones, P) {
   };
 }
 
-// Plan the throw and run the engine with the shooter added at contact (or, with
-// `anyway` and a blocked approach, at the hog line). result is null for an invalid throw.
-export function throwAndRun(input, stones, P, { anyway = false } = {}) {
+// Plan the throw and run the engine with the shooter added at the hog line (plan.start), so
+// the run shows the rock coming in (design 2026-12-01). The approach is the planned contact
+// state run backwards through the ice, so played forwards it reaches that contact (within a
+// few mm): the hit is the one the check measured. A stone in the way (plan.blockedBy) is hit
+// first, as it would be. A contact above the hog line has no approach: it starts there.
+// result is null for an invalid throw.
+export function throwAndRun(input, stones, P) {
   const plan = planThrow(input, stones, P);
   if (plan.invalid) return { plan, result: null };
-  const from = anyway && plan.blockedBy !== null ? plan.start : plan.shooter;
+  const from = plan.start;
   const shooter = { ...plan.shooter, x: from.x, y: from.y, vx: from.vx, vy: from.vy, w: from.w };
   return { plan, result: simulate([...stones, shooter], P) };
 }

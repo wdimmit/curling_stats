@@ -17,7 +17,7 @@
  *
  * Laid out by the site's PHONE_QUERY, as the viewer is: on a phone everything stacks under
  * the sheet; elsewhere the controls sit beside it. */
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { signIn } from "./auth.js";
 import { HitSimSheet } from "./HitSimSheet.jsx";
 import { signInTrouble } from "./signinState.mjs";
@@ -115,7 +115,7 @@ function Prompt({ stones, target, plan }) {
   if (plan.invalid === "too-light") return "Too light: at this weight it stops before it gets there.";
   const rock = `How much rock: ${Math.round(plan.rockCovered * 100)}%.`;
   if (plan.blockedBy !== null) {
-    return `${rock} Another stone is in the way (ringed). Throw anyway to play it off that stone.`;
+    return `${rock} Another stone is in the way (ringed): thrown, it hits that stone first.`;
   }
   return `${rock} Tap around the target to change where it's struck.`;
 }
@@ -169,6 +169,13 @@ function Simulator({ opened }) {
   const [game, setGame] = useState(start);
   const [run, setRun] = useState(null);          // {plan, result, before, mode} after a throw
   const [playId, setPlayId] = useState(0);
+  // A throw or a replay starts at the hog line, the sheet's bottom edge, which is often below the
+  // fold (on a phone, and at 900 px high on a desktop): bring the whole sheet into view so the
+  // rock is seen coming in.
+  const sheetRef = useRef(null);
+  useEffect(() => {
+    if (playId > 0) sheetRef.current?.scrollIntoView({ block: "nearest" });
+  }, [playId]);
 
   const draw = mode === "draw";
   const target = draw ? null : stones.find(s => s.id === targetId) ?? null;
@@ -193,10 +200,11 @@ function Simulator({ opened }) {
     setLineX(d.lineX);
     setSplit(d.split);
   };
-  const fire = anyway => {
+  // Hits and draws alike are played from the hog line.
+  const fire = () => {
     const { plan: p, result } = draw
       ? throwDraw({ color, lineX, split, turn, rpm }, stones, PARAMS)
-      : throwAndRun({ color, targetId, impactAngle, split, turn, rpm }, stones, PARAMS, { anyway });
+      : throwAndRun({ color, targetId, impactAngle, split, turn, rpm }, stones, PARAMS);
     setRun({ plan: p, result, before: stones, mode });
     setPlayId(n => n + 1);
   };
@@ -207,9 +215,9 @@ function Simulator({ opened }) {
   };
 
   const ready = plan && !plan.invalid;
-  const blocked = ready && !draw && plan.blockedBy !== null;
-  // On a phone Throw, Throw anyway, the switch and Clear don't fit on one line, so the switch
-  // has a line of its own there (kept during a run, so the sheet doesn't move when you throw).
+  // On a phone Replay and Back to set-up, the switch and Clear don't fit on one line, so the
+  // switch has a line of its own there (kept before a run too, so the sheet doesn't move when you
+  // throw).
   const modeSwitch = <ModeSwitch value={run ? run.mode : mode} onChange={setMode} disabled={!!run} />;
   return (
     <>
@@ -225,9 +233,8 @@ function Simulator({ opened }) {
               </>
             ) : (
               <>
-                <button type="button" className="primary" disabled={!ready || blocked}
-                        onClick={() => fire(false)}>Throw</button>
-                {blocked ? <button type="button" onClick={() => fire(true)}>Throw anyway</button> : null}
+                <button type="button" className="primary" disabled={!ready}
+                        onClick={fire}>Throw</button>
               </>
             )}
             {phone ? null : <><span style={{ flex: 1 }} />{modeSwitch}</>}
@@ -243,10 +250,12 @@ function Simulator({ opened }) {
             {note ? <> <span role="note" style={{ color: "var(--warn)", fontWeight: 600 }}>{GUARD_NOTE}</span></>
               : null}
           </p>
-          <HitSimSheet stones={run ? run.before : stones} mode={run ? run.mode : mode} targetId={targetId}
-                       impactAngle={impactAngle} plan={shown} result={run ? run.result : null} playId={playId}
-                       color={color} ghosts={game ? game.ghosts : []}
-                       onEdit={edit} onTarget={pick} onImpact={setImpactAngle} onDrawTarget={aim} />
+          <div ref={sheetRef}>
+            <HitSimSheet stones={run ? run.before : stones} mode={run ? run.mode : mode} targetId={targetId}
+                         impactAngle={impactAngle} plan={shown} result={run ? run.result : null} playId={playId}
+                         color={color} ghosts={game ? game.ghosts : []}
+                         onEdit={edit} onTarget={pick} onImpact={setImpactAngle} onDrawTarget={aim} />
+          </div>
         </div>
         <div style={phone ? { marginTop: 8 } : { flex: "1 1 260px", minWidth: 220 }}>
           <label>Colour, for stones you place and the one you throw</label>
