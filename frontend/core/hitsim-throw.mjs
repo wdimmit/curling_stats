@@ -9,7 +9,8 @@ import { simulate } from "./hitsim.mjs";
 import { alongDecel, iceStep } from "./hitsim-ice.mjs";
 
 export const HOG_Y = 6.401;        // the near hog line
-export const TRUSTED_Y = 3.0;      // speedAt's linear formula holds at or below this
+export const TRUSTED_Y = 3.0;      // the reduced tracks' positions are trusted up to here
+export const SPEED_Y = 1.0;        // track speeds are trusted only up to here: above it they read 7-20% low
 const HOG_TO_HOG = 21.945;         // m, the distance the split is timed over
 const APPROACH_STEP = 0.1;         // m between approach points
 const SUBSTEPS = 10;               // backward ice steps per approach point
@@ -21,16 +22,16 @@ export function rockCovered(cutRad) {
   return 1 - Math.abs(Math.sin(cutRad));
 }
 
-// Speed (m/s) at sheet y for a hog-to-hog split. Linear in 1/split and y inside the
-// trusted zone; above it, the ice's slowing run backwards from y = TRUSTED_Y.
+// Speed (m/s) at sheet y for a hog-to-hog split. Linear in 1/split and y inside
+// the speed zone (y <= SPEED_Y); above it, the ice's slowing run backwards from y = SPEED_Y.
 export function speedAt(split, y, P) {
   const w = P.throw.weight;
-  const trusted = Math.min(y, TRUSTED_Y);
+  const trusted = Math.min(y, SPEED_Y);
   let v = w.c0 + w.c1 * (HOG_TO_HOG / split) + w.c2 * trusted;
-  if (y <= TRUSTED_Y) return v;
+  if (y <= SPEED_Y) return v;
   // Backwards in distance s along the path, a stone speeds up: dv/ds = a(v) / v.
-  const n = Math.max(1, Math.ceil((y - TRUSTED_Y) / 0.01));
-  const ds = (y - TRUSTED_Y) / n;
+  const n = Math.max(1, Math.ceil((y - SPEED_Y) / 0.01));
+  const ds = (y - SPEED_Y) / n;
   const rate = u => alongDecel(u, P.ice) / u;
   for (let i = 0; i < n; i++) {
     const k1 = rate(v);

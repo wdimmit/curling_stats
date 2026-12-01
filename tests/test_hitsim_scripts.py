@@ -486,16 +486,16 @@ def _synthetic_ice_rows(truth, params_url):
         const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
         const P = {{ ...PARAMS, ice: {{ ...PARAMS.ice, ...{json.dumps(truth)} }} }};
         const rows = [];
-        for (let i = 0; i < 160; i++) {{
+        for (let i = 0; i < 800; i++) {{
           const turn = i % 2 ? "in" : "out", rpm = 8 + 10 * rnd();
-          const speed = 0.45 + 1.35 * rnd(), head = (rnd() - 0.5) * 0.05;
-          const s = {{ x: (rnd() - 0.5) * 0.6, y: 2.95, vx: speed * Math.sin(head), vy: -speed * Math.cos(head), w: spinFor(turn, rpm, PARAMS) }};
-          const times = []; for (let t = 0; t < 12; t += 0.1) times.push(t);
+          const speed = 0.15 + 0.85 * rnd(), head = (rnd() - 0.5) * 0.05;
+          const s = {{ x: (rnd() - 0.5) * 0.6, y: 0.95, vx: speed * Math.sin(head), vy: -speed * Math.cos(head), w: spinFor(turn, rpm, PARAMS) }};
+          const times = []; for (let t = 0; t < 25; t += 0.1) times.push(t);
           const run = runRow(s, times, P.ice);
           const track = [], t0 = 100 + 50 * rnd();
           times.forEach((t, k) => {{ if (t <= run.tStop) track.push([+(t0 + t).toFixed(1), run.pos[k][0] + 0.01 * gauss(), run.pos[k][1] + 0.01 * gauss()]); }});
           if (track.length < 10) continue;
-          rows.push({{ sid: "g" + (i % 20), date: "2026-11-01", sheet: 1, track,
+          rows.push({{ sid: "g" + (i % 40), date: "2026-11-01", sheet: 1, track,
                       rest: {{ x: run.rest[0] + 0.01 * gauss(), y: run.rest[1] + 0.01 * gauss() }},
                       split: 12, rpm, curl: turn === "in" ? "right" : "left" }});
         }}
@@ -511,3 +511,29 @@ def test_ice_fit_recovers_known_values(seed_file):
         out(fitIce(JSON.parse(input), PARAMS, {{ maxIter: 400 }}));""", stdin=json.dumps(rows))
     assert r["ice"]["c0"] == pytest.approx(0.08, rel=0.10)
     assert r["ice"]["k1"] == pytest.approx(0.005, rel=0.10)
+
+
+@needs_node
+def test_ice_rows_start_at_the_first_sample_inside_the_speed_zone(seed_file):
+    """Speeds read low above y = 1.0 m: a row starts at its first sample with y <= 1.0."""
+    r = run_mjs(f"""import {{ PARAMS }} from {seed_file.as_uri()!r};
+        import {{ prepRow }} from {FIT_ICE!r};
+        const mk = (ys, x0 = 0) => ({{ sid: "g", curl: "right", rpm: 10, rest: {{ x: 0.1, y: -1 }},
+          track: ys.map((y, i) => [50 + i / 10, x0 + 0.001 * i, y]) }});
+        const ys = []; for (let i = 0; i < 60; i++) ys.push(2.93 - 0.05 * i);         // 2.93 down to -0.02
+        const why = {{}};
+        const a = prepRow(mk(ys), PARAMS, why, "first");
+        const m = prepRow(mk(ys), PARAMS, {{}});
+        const never = prepRow(mk(ys.map(y => y + 2)), PARAMS, why);                   // stays above 1.0
+        const short = prepRow(mk([2.0, 1.5, 1.2, 0.99, 0.9]), PARAMS, why);           // 2 samples inside
+        const nocurl = prepRow({{ ...mk(ys), curl: null }}, PARAMS, why);
+        out({{ y0: a.start.y, n: a.times.length, vy: a.start.vy, my0: m.start.y, mn: m.times.length, mvy: m.start.vy, mt0: m.times[0],
+              never, short, nocurl, why }});""")
+    assert r["y0"] == pytest.approx(0.98)                          # the 40th sample: the first at or under 1.0
+    assert r["n"] == 20                                           # and only the samples after it
+    assert r["vy"] == pytest.approx(-0.5, rel=1e-6)               # 0.05 m every 0.1 s
+    # the default starts at the window's middle (0.25 s on): the fitted line there, later samples only
+    assert r["my0"] == pytest.approx(0.98 - 0.05 * 2.5) and r["mvy"] == pytest.approx(-0.5, rel=1e-6)
+    assert r["mn"] == 18 and r["mt0"] == pytest.approx(0.05, abs=1e-6)
+    assert r["never"] is None and r["short"] is None and r["nocurl"] is None
+    assert r["why"] == {"no-speed-zone": 2, "no-curl": 1}

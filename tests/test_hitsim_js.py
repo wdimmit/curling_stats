@@ -14,14 +14,19 @@ CORE = Path(__file__).resolve().parents[1] / "frontend/core"
 node = shutil.which("node")
 pytestmark = pytest.mark.skipif(node is None, reason="node is not installed")
 
+# Tests that pin a value derived from the parameters read SEED, a frozen copy of the seed
+# (tests/js/hitsim_seed.mjs): the live hitsim-params.mjs is rewritten by every fit.
+SEED_FILE = Path(__file__).resolve().parent / "js" / "hitsim_seed.mjs"
+
 CONTACT = ["hitsim-params.mjs", "hitsim-contact.mjs"]
 
 
 def run_js(modules, body: str):
     """Import each named frontend/core module onto globalThis, run `body`
-    (which calls out(value)), and return the JSON it printed last."""
+    (which calls out(value)), and return the JSON it printed last. `SEED` is in scope too."""
     imports = "".join(
         f"Object.assign(globalThis, await import({(CORE / m).as_uri()!r}));\n" for m in modules)
+    imports += f"globalThis.SEED = (await import({SEED_FILE.as_uri()!r})).SEED;\n"
     script = imports + "function out(v){ console.log(JSON.stringify(v)); }\n" + body
     proc = subprocess.run([node, "--input-type=module", "-e", script],
                           capture_output=True, text=True, timeout=120)
@@ -30,24 +35,35 @@ def run_js(modules, body: str):
 
 
 def test_e_for_cut():
-    out = run_js(CONTACT, "out([0, Math.PI/6, Math.PI/2].map(c => eFor(c, PARAMS.contact)))")
+    out = run_js(CONTACT, "out([0, Math.PI/6, Math.PI/2].map(c => eFor(c, SEED.contact)))")
     assert out == pytest.approx([0.90, 0.84, 0.78])
 
 
-def test_params_seed_shape():
+def test_live_params_have_the_right_shape():
+    """The module the fits write: keys and types, never values (a fit rewrites those)."""
     p = run_js(CONTACT, "out(PARAMS)")
-    assert p["version"] == "seed" and p["fitted"] is False and p["data"] is None and p["check"] is None
-    assert p["stone"] == {"R": 0.142}
-    assert p["ice"] == {"c0": 0.075, "c1": 0.012, "v1": 0.05, "k1": 0.004, "v2": 0.15,
-                        "wSat": 0.5, "spinDecay": 0}
-    assert p["contact"] == {"eFull": 0.90, "eThin": 0.78, "kappa": 0.5, "mu": 0.3}
-    assert p["throw"] == {"spinFactor": 1.0, "weight": {"c0": -0.45, "c1": 1.0, "c2": 0.04},
-                          "heading": {"h0": 1.5, "h1": 0}}
+    num = lambda d, keys: all(isinstance(d[k], (int, float)) and not isinstance(d[k], bool) for k in keys)
+    assert isinstance(p["version"], str) and isinstance(p["fitted"], bool)
+    assert p["data"] is None or set(p["data"]) == {"from", "to", "games", "hits", "rocks"}
+    assert p["check"] is None or isinstance(p["check"], dict)
+    assert set(p["stone"]) == {"R"} and num(p["stone"], ["R"])
+    assert set(p["ice"]) == {"c0", "c1", "v1", "k1", "v2", "wSat", "spinDecay"} and num(p["ice"], p["ice"])
+    assert set(p["contact"]) == {"eFull", "eThin", "kappa", "mu"} and num(p["contact"], p["contact"])
+    t = p["throw"]
+    assert set(t) == {"spinFactor", "weight", "heading"} and isinstance(t["spinFactor"], (int, float))
+    assert set(t["weight"]) == {"c0", "c1", "c2"} and num(t["weight"], t["weight"])
+    assert set(t["heading"]) == {"h0", "h1"} and num(t["heading"], t["heading"])
+
+
+def test_seed_is_frozen_and_is_what_the_tests_pin():
+    p = run_js(CONTACT, "out({seed: SEED, frozen: Object.isFrozen(SEED) && Object.isFrozen(SEED.throw.weight)})")
+    assert p["frozen"] and p["seed"]["version"] == "seed"
+    assert p["seed"]["ice"]["c0"] == 0.075 and p["seed"]["throw"]["heading"] == {"h0": 1.5, "h1": 0}
 
 
 def test_head_on_shooter_keeps_one_minus_e_over_two():
     out = run_js(CONTACT, """const a={x:0,y:0.284,vx:0,vy:-2,w:0}, b={x:0,y:0,vx:0,vy:0,w:0};
-                             const r = collide(a,b,PARAMS); out({a,b,r});""")
+                             const r = collide(a,b,SEED); out({a,b,r});""")
     assert out["a"]["vy"] == pytest.approx(-0.1)      # -2 * (1 - 0.9) / 2
     assert out["b"]["vy"] == pytest.approx(-1.9)
     assert out["a"]["vx"] == pytest.approx(0) and out["b"]["vx"] == pytest.approx(0)
@@ -59,7 +75,7 @@ def test_momentum_and_angular_momentum_conserved():
     out = run_js(CONTACT, """
       let s = 12345;
       const rnd = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
-      const { R } = PARAMS.stone, { kappa } = PARAMS.contact;
+      const { R } = SEED.stone, { kappa } = SEED.contact;
       const tot = (a, b) => ({
         px: a.vx + b.vx, py: a.vy + b.vy,
         L: (a.x*a.vy - a.y*a.vx) + (b.x*b.vy - b.y*b.vx) + kappa*R*R*(a.w + b.w),
@@ -75,7 +91,7 @@ def test_momentum_and_angular_momentum_conserved():
         const cut = (rnd() - 0.5) * 2, sp = 0.5 + rnd() * 2.5;
         a.vx = sp * Math.cos(ang + cut); a.vy = sp * Math.sin(ang + cut);
         const before = tot(a, b);
-        const r = collide(a, b, PARAMS);
+        const r = collide(a, b, SEED);
         const after = tot(a, b);
         if (r) { hits++; if (r.slipped) slips++; }
         worst.p = Math.max(worst.p, Math.abs(after.px - before.px), Math.abs(after.py - before.py));
@@ -88,7 +104,7 @@ def test_momentum_and_angular_momentum_conserved():
 
 def test_gear_effect_full_hit_in_turn():
     out = run_js(CONTACT, """const a={x:0,y:0.284,vx:0,vy:-2,w:1.0}, b={x:0,y:0,vx:0,vy:0,w:0};
-                             const r = collide(a,b,PARAMS); out({a,b,r,R:PARAMS.stone.R,k:PARAMS.contact.kappa});""")
+                             const r = collide(a,b,SEED); out({a,b,r,R:SEED.stone.R,k:SEED.contact.kappa});""")
     a, b, r = out["a"], out["b"], out["r"]
     assert b["vx"] > 0                                  # dragged toward +x by the shooter's front edge
     assert a["vx"] < 0
@@ -100,7 +116,7 @@ def test_gear_effect_full_hit_in_turn():
 
 def test_slip_caps_at_mu_jn():
     out = run_js(CONTACT, """const a={x:0,y:0.284,vx:0,vy:-2,w:50}, b={x:0,y:0,vx:0,vy:0,w:0};
-                             out({r: collide(a,b,PARAMS)});""")
+                             out({r: collide(a,b,SEED)});""")
     r = out["r"]
     assert r["slipped"] is True
     assert abs(r["Jt"]) == pytest.approx(0.3 * r["Jn"])
@@ -109,7 +125,7 @@ def test_slip_caps_at_mu_jn():
 def test_separating_stones_do_not_collide():
     out = run_js(CONTACT, """const a={x:0,y:0.284,vx:0.1,vy:-0.2,w:1}, b={x:0,y:0,vx:0,vy:-1,w:-2};
                              const before = JSON.stringify([a,b]);
-                             const r = collide(a,b,PARAMS);
+                             const r = collide(a,b,SEED);
                              out({r, same: JSON.stringify([a,b]) === before});""")
     assert out["r"] is None and out["same"] is True
 
@@ -120,9 +136,9 @@ def test_separating_stones_do_not_collide():
 # degrees, and t = (-n.y, n.x) = (sqrt(3)/2, 0.5). The shooter's velocity along
 # t is -2 * 0.5 = -1, so the slide (w = 0) is negative: Jt < 0, and b is
 # dragged along -t, toward the shooter's path (-90 degrees).
-OBLIQUE = """const R = PARAMS.stone.R, c = Math.sqrt(3);
+OBLIQUE = """const R = SEED.stone.R, c = Math.sqrt(3);
   const hit = (wa) => { const a={x:-R,y:c*R,vx:0,vy:-2,w:wa}, b={x:0,y:0,vx:0,vy:0,w:0};
-                        const r = collide(a,b,PARAMS); return {a,b,r}; };"""
+                        const r = collide(a,b,SEED); return {a,b,r}; };"""
 
 
 def test_oblique_cut_drags_the_struck_stone_toward_the_shooters_path():
@@ -157,14 +173,14 @@ ICE = ["hitsim-params.mjs", "hitsim-ice.mjs"]
 # Throw a stone from the origin down-sheet and step it with iceStep until it stops.
 SLIDE = """const slide = (vy, w, dt = 0.002) => {
   const s = {x: 0, y: 0, vx: 0, vy, w}; let t = 0, n = 0;
-  while ((s.vx !== 0 || s.vy !== 0) && n++ < 5e6) { iceStep(s, dt, PARAMS.ice); t += dt; }
+  while ((s.vx !== 0 || s.vy !== 0) && n++ < 5e6) { iceStep(s, dt, SEED.ice); t += dt; }
   return {s, t};
 };"""
 
 
 def test_no_spin_runs_straight_and_stops_where_the_law_says():
     import numpy as np
-    ice = run_js(ICE, "out(PARAMS.ice)")
+    ice = run_js(ICE, "out(SEED.ice)")
     v = np.linspace(0, 2, 20001)
     trapz = getattr(np, "trapezoid", None) or np.trapz
     expect = trapz(v / (ice["c0"] + ice["c1"] / (v + ice["v1"])), v)
@@ -189,7 +205,7 @@ def test_low_spin_curls_in_proportion():
 def test_stopped_stone_has_no_spin():
     out = run_js(ICE, SLIDE + """
       const {s} = slide(-2, 1.0);
-      const before = JSON.stringify(s); iceStep(s, 0.002, PARAMS.ice);
+      const before = JSON.stringify(s); iceStep(s, 0.002, SEED.ice);
       out({s, again: JSON.stringify(s) === before, V_STOP});""")
     assert out["V_STOP"] == 0.005
     assert out["s"]["vx"] == 0 and out["s"]["vy"] == 0 and out["s"]["w"] == 0
@@ -204,7 +220,7 @@ def test_curl_is_a_quarter_turn_from_the_heading_for_any_heading():
         const u = {x: Math.cos(ang), y: Math.sin(ang)};
         const s = {x: 0, y: 0, vx: 2 * u.x, vy: 2 * u.y, w};
         let n = 0;
-        while ((s.vx !== 0 || s.vy !== 0) && n++ < 5e6) iceStep(s, 0.002, PARAMS.ice);
+        while ((s.vx !== 0 || s.vy !== 0) && n++ < 5e6) iceStep(s, 0.002, SEED.ice);
         return {side: -u.y * s.x + u.x * s.y, along: u.x * s.x + u.y * s.y, x: s.x, y: s.y};
       };
       const o = {};
@@ -234,7 +250,7 @@ def test_three_stone_chain():
     # at rest in play, past y=-0.8.
     out = run_js(ENGINE, """
       const mk = vy => [{id:'A',color:'r',x:0,y:1.0,vy}, {id:'B',color:'y',x:0,y:0}, {id:'C',color:'y',x:0,y:-0.5}];
-      out({fast: simulate(mk(-2), PARAMS), slow: simulate(mk(-0.65), PARAMS)});""")
+      out({fast: simulate(mk(-2), SEED), slow: simulate(mk(-0.65), SEED)});""")
     for k in ("fast", "slow"):
         pairs = [[c["a"], c["b"]] for c in out[k]["contacts"]]
         assert pairs[0] == ["A", "B"] and ["B", "C"] in pairs, k
@@ -248,14 +264,14 @@ def test_three_stone_chain():
 
 def test_frozen_pair_hit_together_gains_no_energy():
     out = run_js(ENGINE, """
-      const R = PARAMS.stone.R;
+      const R = SEED.stone.R;
       const mk = () => [{id:'A',color:'r',x:0,y:1.0,vy:-2}, {id:'B',color:'y',x:0,y:0},
                         {id:'C',color:'y',x:0,y:-2*R}];
-      const r = simulate(mk(), PARAMS);
+      const r = simulate(mk(), SEED);
       const first = r.contacts[0].t;
       // stop 30 ms after first contact (the chain has settled) and read the stones' speeds
       // from the two last frames, one step (0.002 s) apart
-      const r2 = simulate(mk(), PARAMS, {tMax: first + 0.03, frameEvery: 0.002});
+      const r2 = simulate(mk(), SEED, {tMax: first + 0.03, frameEvery: 0.002});
       let maxOverlap = 0;
       for (const f of r.frames) for (let i = 0; i < f.stones.length; i++) for (let j = i + 1; j < f.stones.length; j++) {
         const a = f.stones[i], b = f.stones[j];
@@ -275,16 +291,16 @@ def test_frozen_pair_hit_together_gains_no_energy():
 
 def test_leaving_play():
     out = run_js(ENGINE, """
-      const side = simulate([{id:'S',color:'r',x:2.0,y:0,vx:1}], PARAMS);
-      const back = simulate([{id:'B',color:'r',x:0,y:-1.5,vy:-1}], PARAMS);
+      const side = simulate([{id:'S',color:'r',x:2.0,y:0,vx:1}], SEED);
+      const back = simulate([{id:'B',color:'r',x:0,y:-1.5,vy:-1}], SEED);
       // a stone stopping at y=-1.95: bisect the launch speed from y=-1 to the edge of leaving
       let lo = 0.1, hi = 2;
       for (let k = 0; k < 60; k++) {
         const mid = (lo + hi) / 2;
-        const r = simulate([{id:'Z',color:'r',x:0,y:-1.0,vy:-mid}], PARAMS);
+        const r = simulate([{id:'Z',color:'r',x:0,y:-1.0,vy:-mid}], SEED);
         if (r.removed.length || r.final[0].y < -1.95) hi = mid; else lo = mid;
       }
-      const stay = simulate([{id:'Z',color:'r',x:0,y:-1.0,vy:-lo}], PARAMS);
+      const stay = simulate([{id:'Z',color:'r',x:0,y:-1.0,vy:-lo}], SEED);
       out({side, back, stay});""")
     assert [r["id"] for r in out["side"]["removed"]] == ["S"] and out["side"]["final"] == []
     assert out["side"]["removed"][0]["x"] > 2.233
@@ -314,7 +330,7 @@ def test_halving_the_step_changes_little():
       const cases = [];
       for (const v of [0.8, 1.2, 2, 3]) for (const b of [0.02, 0.1, 0.18, 0.26]) for (const w of [0, 1.2, -1.2]) {
         const mk = () => [{id:'A',color:'r',x:b,y:7.5,vy:-v,w}, {id:'T',color:'y',x:0,y:5}];
-        const a = simulate(mk(), PARAMS, {dt: 0.002}), c = simulate(mk(), PARAMS, {dt: 0.001});
+        const a = simulate(mk(), SEED, {dt: 0.002}), c = simulate(mk(), SEED, {dt: 0.001});
         cases.push({v, b, w, a: a.final, c: c.final, ra: a.removed.map(r => r.id), rc: c.removed.map(r => r.id),
                     na: a.contacts.length > 0, nc: c.contacts.length > 0});
       }
@@ -336,7 +352,7 @@ def test_halving_the_step_changes_little():
 
 def test_overlapping_start_is_separated_without_motion():
     out = run_js(ENGINE, """
-      out(simulate([{id:'A',color:'r',x:0,y:0}, {id:'B',color:'y',x:0.2,y:0}], PARAMS));""")
+      out(simulate([{id:'A',color:'r',x:0,y:0}, {id:'B',color:'y',x:0.2,y:0}], SEED));""")
     f = {s["id"]: s for s in out["final"]}
     assert ((f["A"]["x"] - f["B"]["x"]) ** 2 + (f["A"]["y"] - f["B"]["y"]) ** 2) ** 0.5 >= 0.284 - 1e-9
     assert f["A"]["x"] == pytest.approx(-0.042) and f["B"]["x"] == pytest.approx(0.242)   # equal and opposite
@@ -348,21 +364,21 @@ def test_inputs_not_mutated_and_deterministic():
       const mk = () => [{id:'A',color:'r',x:0.03,y:1.5,vx:0.01,vy:-2.1,w:-0.8}, {id:'B',color:'y',x:0,y:0},
                         {id:'C',color:'y',x:0.2,y:-0.3}, {id:'D',color:'y',x:-0.3,y:-0.5}];
       const inp = mk(), before = JSON.stringify(inp);
-      const r1 = JSON.stringify(simulate(inp, PARAMS)), r2 = JSON.stringify(simulate(inp, PARAMS));
+      const r1 = JSON.stringify(simulate(inp, SEED)), r2 = JSON.stringify(simulate(inp, SEED));
       out({same: r1 === r2, untouched: JSON.stringify(inp) === before, n: JSON.parse(r1).contacts.length});""")
     assert out["same"] and out["untouched"] and out["n"] >= 1
 
 
 def test_engine_reexports_the_parts():
-    out = run_js(ENGINE, "out([typeof collide, typeof eFor, typeof iceStep, V_STOP, PARAMS.stone.R, typeof simulate])")
+    out = run_js(ENGINE, "out([typeof collide, typeof eFor, typeof iceStep, V_STOP, SEED.stone.R, typeof simulate])")
     assert out == ["function", "function", "function", 0.005, 0.142, "function"]
 
 
 # ---- Task 4: from the player's inputs to a throw --------------------------------------------
 
 THROW = ["hitsim.mjs", "hitsim-throw.mjs"]
-# PARAMS with the heading forced to straight down-sheet.
-STRAIGHT = "const P0 = {...PARAMS, throw: {...PARAMS.throw, heading: {h0: 0, h1: 0}}};\n"
+# SEED with the heading forced to straight down-sheet.
+STRAIGHT = "const P0 = {...SEED, throw: {...SEED.throw, heading: {h0: 0, h1: 0}}};\n"
 
 
 def test_rock_covered():
@@ -390,25 +406,40 @@ def test_full_hit_geometry():
 
 
 def test_faster_for_shorter_split_and_higher_up():
-    out = run_js(THROW, "out([speedAt(9,0,PARAMS), speedAt(11,0,PARAMS), speedAt(10,4.0,PARAMS), speedAt(10,3.0,PARAMS)])")
+    out = run_js(THROW, "out([speedAt(9,0,SEED), speedAt(11,0,SEED), speedAt(10,4.0,SEED), speedAt(10,3.0,SEED)])")
     assert out[0] > out[1] and out[2] > out[3]
 
 
 def test_speed_formula_and_backward_run():
     out = run_js(THROW, """
-      const w = PARAMS.throw.weight;
-      out({a: speedAt(10, 1.0, PARAMS), f: w.c0 + w.c1 * 21.945 / 10 + w.c2 * 1.0,
-           b: speedAt(10, 3.0, PARAMS), c: speedAt(10, 6.401, PARAMS), g: speedAt(10, 3.0 + 1e-9, PARAMS)});""")
-    assert out["a"] == pytest.approx(out["f"])
-    assert out["c"] > out["b"] and out["g"] == pytest.approx(out["b"])
-    assert out["c"] - out["b"] < 0.5
+      const w = SEED.throw.weight;
+      out({Y: SPEED_Y, a: speedAt(10, 0.4, SEED), f: w.c0 + w.c1 * 21.945 / 10 + w.c2 * 0.4,
+           s: speedAt(10, SPEED_Y, SEED), fs: w.c0 + w.c1 * 21.945 / 10 + w.c2 * SPEED_Y,
+           e: speedAt(10, SPEED_Y + 1e-9, SEED), m: speedAt(10, 2.0, SEED),
+           b: speedAt(10, 3.0, SEED), c: speedAt(10, 6.401, SEED)});""")
+    assert out["Y"] == 1.0
+    assert out["a"] == pytest.approx(out["f"])                      # linear up to SPEED_Y
+    assert out["s"] == pytest.approx(out["fs"]) and out["e"] == pytest.approx(out["s"], abs=1e-6)   # continuous at it
+    assert out["m"] > out["s"] and out["b"] > out["m"] and out["c"] > out["b"]   # above it, the ice run backwards
+    assert out["c"] - out["s"] < 1.0
+
+
+def test_speed_above_speed_y_depends_on_the_linear_map_only_through_the_speed_at_speed_y():
+    out = run_js(THROW, """
+      const w = SEED.throw.weight;
+      // a steeper y-slope, its intercept moved so the speed at SPEED_Y is the same
+      const other = {...SEED, throw: {...SEED.throw, weight: {...w, c2: w.c2 + 0.5, c0: w.c0 - 0.5 * SPEED_Y}}};
+      out({a: speedAt(10, 3.0, SEED), b: speedAt(10, 3.0, other),
+           lo: speedAt(10, 0.0, SEED), lo2: speedAt(10, 0.0, other)});""")
+    assert out["a"] == pytest.approx(out["b"], abs=1e-9)             # the climb from SPEED_Y is the ice's alone
+    assert out["lo"] != pytest.approx(out["lo2"], abs=1e-3)         # while below it the slope does count
 
 
 def test_spin_and_heading_signs():
     out = run_js(THROW, """
-      out({i: spinAt('in', 30, PARAMS), o: spinAt('out', 30, PARAMS), z: spinAt('in', 0, PARAMS),
-           hp: headingAt(10, 2, PARAMS), hn: headingAt(10, -2, PARAMS), h0: headingAt(10, 0, PARAMS),
-           hs: headingAt(10, 0.25, PARAMS)});""")
+      out({i: spinAt('in', 30, SEED), o: spinAt('out', 30, SEED), z: spinAt('in', 0, SEED),
+           hp: headingAt(10, 2, SEED), hn: headingAt(10, -2, SEED), h0: headingAt(10, 0, SEED),
+           hs: headingAt(10, 0.25, SEED)});""")
     import math
     assert out["i"] == pytest.approx(30 * 2 * math.pi / 60) and out["o"] == pytest.approx(-out["i"])
     assert out["z"] == 0
@@ -419,7 +450,7 @@ def test_spin_and_heading_signs():
 def test_in_turn_velocity_leans_toward_plus_x():
     out = run_js(THROW, """
       const mk = turn => planThrow({color:'r', targetId:'T', impactAngle: Math.PI/2, split: 10, turn, rpm: 30},
-                                   [{id:'T', color:'y', x:0, y:0}], PARAMS);
+                                   [{id:'T', color:'y', x:0, y:0}], SEED);
       const a = mk('in'), b = mk('out');
       out({ai: a.shooter.vx, bo: b.shooter.vx, aw: a.shooter.w, bw: b.shooter.w,
            ax: a.approach[0][0], bx: b.approach[0][0]});""")
@@ -441,22 +472,22 @@ def test_guard_blocks_the_approach():
 def test_impact_behind_target_is_invalid():
     out = run_js(THROW, """
       out(planThrow({color:'r', targetId:'T', impactAngle: -Math.PI/2, split: 10, turn:'in', rpm: 0},
-                    [{id:'T', color:'y', x:0, y:0}], PARAMS));""")
+                    [{id:'T', color:'y', x:0, y:0}], SEED));""")
     assert out == {"invalid": "behind"}
 
 
 def test_too_light_is_invalid():
     out = run_js(THROW, """
       out(planThrow({color:'r', targetId:'T', impactAngle: Math.PI/2, split: 60, turn:'in', rpm: 0},
-                    [{id:'T', color:'y', x:0, y:0}], PARAMS));""")
+                    [{id:'T', color:'y', x:0, y:0}], SEED));""")
     assert out == {"invalid": "too-light"}
 
 
 def test_no_spin_goes_straight():
     out = run_js(THROW, """
       const p = planThrow({color:'r', targetId:'T', impactAngle: Math.PI/2, split: 10, turn:'in', rpm: 0},
-                          [{id:'T', color:'y', x:0, y:0}], PARAMS);
-      out({w: p.shooter.w, h: headingAt(10, 0, PARAMS), xs: p.approach.map(a => a[0]),
+                          [{id:'T', color:'y', x:0, y:0}], SEED);
+      out({w: p.shooter.w, h: headingAt(10, 0, SEED), xs: p.approach.map(a => a[0]),
            bad: [p.cut, p.rockCovered, ...Object.values(p.shooter).filter(v => typeof v === 'number'),
                  ...p.approach.flat(), ...Object.values(p.start).filter(v => typeof v === 'number')]
                 .some(v => !Number.isFinite(v))});""")

@@ -1,26 +1,32 @@
 // Fit the hit simulator's ice and its throw mapping on the reduced rows, write them into
 // frontend/core/hitsim-params.mjs (through writeParams) and a report beside the data.
 //
-//   node scripts/hitsim/fit_ice.mjs <dir> --from 2026-10-24 --to 2026-11-20 [--reps 30] [--seed 1] [--no-write]
+//   node scripts/hitsim/fit_ice.mjs <dir> --from 2026-10-24 --to 2026-11-20 [--reps 30] [--seed 1] [--start mid|first] [--report PATH] [--no-write]
 //
 // <dir> holds ice.jsonl and hits.jsonl (scripts/hitsim/reduce.mjs); the report goes to
 // <dir>/ice-fit.md. Sheet frame: metres, +y up-sheet, stones travel -y.
 //
-//   ice.{c0, c1, v1, k1, v2}  each ice row is started alone at its first trusted sample, with
-//       the velocity fitted over its first 0.5 s and spin spinAt(turn, rpm), and run through
-//       the engine's own iceStep. The loss is the mean over the row's later track samples of
-//       Huber(distance to the real position, 0.05 m), plus Huber(distance to the real rest);
-//       the rows' losses are averaged. Parameters are fitted as logs (all stay positive).
-//   throw.weight   least squares of a hit's start speed on [1, 21.945/split, start.y].
-//   throw.heading  least squares of a hit's heading off -y, signed toward its curl, on split.
+// Track speeds read low above y = SPEED_Y (1.0 m: 7-20% by y = 2.5, see ice-fit.md), so speeds
+// are used only there; positions keep the reduced tracks' y <= 3.0.
+//
+//   ice.{c0, c1, k1}  each ice row is started alone at its first track sample with y <= SPEED_Y,
+//       with the velocity fitted over the following 0.5 s and spin spinAt(turn, rpm), and run
+//       through the engine's own iceStep. The loss is the mean over the row's later track
+//       samples of Huber(distance to the real position, 0.05 m), plus Huber(distance to the
+//       real rest); the rows' losses are averaged. Parameters are fitted as logs. v1 and v2 are
+//       held at the seed (0.05, 0.15): the data does not pin them. The report gives the loss
+//       with all five free beside it.
+//   throw.weight   least squares of a hit's start speed on [1, 21.945/split, start.y], over the
+//       hits that start at y <= SPEED_Y.
+//   throw.heading  least squares of such a hit's heading off -y, signed toward its curl, on split.
 //   Bootstrap: whole games (sids) resampled; 200 reps for the two linear fits, --reps (30)
 //       warm-started Nelder-Mead runs of at most 80 iterations for the ice.
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { PARAMS } from "../../frontend/core/hitsim-params.mjs";
-import { iceStep, alongDecel } from "../../frontend/core/hitsim-ice.mjs";
-import { spinAt, speedAt, headingAt, HOG_Y } from "../../frontend/core/hitsim-throw.mjs";
+import { iceStep } from "../../frontend/core/hitsim-ice.mjs";
+import { spinAt, speedAt, headingAt, HOG_Y, SPEED_Y } from "../../frontend/core/hitsim-throw.mjs";
 import { readJsonl, inWindow, nelderMead, huber, bootstrapGames, prng, quantile, median } from "./lib.mjs";
 import { writeParams } from "./write_params.mjs";
 
@@ -29,6 +35,12 @@ const HUBER_DELTA = 0.05;             // m
 const VEL_WINDOW = 0.5;               // s of track the start velocity is fitted over
 const T_MAX = 60;                     // s, a run is cut here
 const ICE_KEYS = ["c0", "c1", "v1", "k1", "v2"];
+// The ice the fit starts from and compares with, and the two speed scales it holds (the data
+// does not pin them; the free fit's loss is within 0.5% of the held one).
+const SEED_ICE = { c0: 0.075, c1: 0.012, v1: 0.05, k1: 0.004, v2: 0.15, wSat: 0.5, spinDecay: 0 };
+const SEED_THROW = { weight: { c0: -0.45, c1: 1, c2: 0.04 }, heading: { h0: 1.5, h1: 0 } };
+const HOLD = { v1: SEED_ICE.v1, v2: SEED_ICE.v2 };
+const FREE_KEYS = ICE_KEYS.filter(k => !(k in HOLD));
 const HOG_TO_HOG = 21.945;
 const SUBSAMPLE_ROWS = 3000;          // R5b: if one loss evaluation takes over 2 s
 const SLOW_EVAL_S = 2;
@@ -58,29 +70,45 @@ export function runRow(s0, times, ice, dt = DT) {
   return { pos, rest: [s.x, s.y], tStop: t };
 }
 
-// Slope of v on t by least squares.
-function slope(ts, vs) {
+// Least-squares line v = a + b t: [a, b].
+function line(ts, vs) {
   const n = ts.length, mt = ts.reduce((a, b) => a + b, 0) / n, mv = vs.reduce((a, b) => a + b, 0) / n;
   let num = 0, den = 0;
   for (let i = 0; i < n; i++) { num += (ts[i] - mt) * (vs[i] - mv); den += (ts[i] - mt) ** 2; }
-  return den > 0 ? num / den : NaN;
+  const b = den > 0 ? num / den : NaN;
+  return [mv - b * mt, b];
 }
 
 // An ice row as the fit runs it: start state, times from the start, the real positions
-// and rest. null when the row cannot be run (no sense of curl, no rpm, too few samples
-// in the first 0.5 s, not heading down-sheet).
-export function prepRow(row, P) {
-  if (!row.curl || row.rpm == null || !row.rest || !row.track || row.track.length < 3) return null;
-  const [t0, x0, y0] = row.track[0];
-  const early = row.track.filter(p => p[0] - t0 <= VEL_WINDOW + 1e-9);
-  if (early.length < 3) return null;
+// and rest. Speeds read low above y = SPEED_Y, so the run starts inside the speed zone: at
+// the row's first sample with y <= SPEED_Y, and its velocity is fitted over the VEL_WINDOW s
+// from there (all of them inside the zone). Two ways to start the run from that window:
+//   "mid"   (default) at the fitted line's position at the window's middle, with the fitted
+//           slope: a slowing stone's slope is its velocity at the middle, so this is unbiased;
+//   "first" at the first sample itself, as the plan says, which starts the stone with the
+//           window's mean velocity, 0.25 s too slow (about 2-5% of a draw's speed).
+// Positions after the start, and the rest, are what the run is compared with. null when the
+// row cannot be run; `why` (if given) counts the reason: no-curl (no sense of curl or no
+// rpm), no-speed-zone (fewer than 3 samples in the speed zone's first 0.5 s), not-down-sheet.
+export function prepRow(row, P, why = {}, start = "mid") {
+  const no = reason => { why[reason] = (why[reason] ?? 0) + 1; return null; };
+  if (!row.curl || row.rpm == null || !row.rest || !row.track) return no("no-curl");
+  const i0 = row.track.findIndex(p => p[2] <= SPEED_Y);
+  if (i0 < 0) return no("no-speed-zone");
+  const track = row.track.slice(i0);
+  const t0 = track[0][0];
+  const early = track.filter(p => p[0] - t0 <= VEL_WINDOW + 1e-9);
+  if (early.length < 3) return no("no-speed-zone");
   const ts = early.map(p => p[0] - t0);
-  const vx = slope(ts, early.map(p => p[1])), vy = slope(ts, early.map(p => p[2]));
-  if (!(vy < 0) || !Number.isFinite(vx)) return null;
+  const [ax, vx] = line(ts, early.map(p => p[1])), [ay, vy] = line(ts, early.map(p => p[2]));
+  if (!(vy < 0) || !Number.isFinite(vx)) return no("not-down-sheet");
+  const tb = start === "first" ? 0 : ts.reduce((a, b) => a + b, 0) / ts.length;
+  const [x0, y0] = start === "first" ? [track[0][1], track[0][2]] : [ax + vx * tb, ay + vy * tb];
+  const later = track.filter(p => p[0] - t0 > tb + 1e-9);
   const w = spinAt(turnOf(row.curl), row.rpm, P);
   return {
     sid: row.sid, row, start: { x: x0, y: y0, vx, vy, w },
-    times: row.track.slice(1).map(p => p[0] - t0), xs: row.track.slice(1).map(p => [p[1], p[2]]),
+    times: later.map(p => p[0] - t0 - tb), xs: later.map(p => [p[1], p[2]]),
     rest: [row.rest.x, row.rest.y],
   };
 }
@@ -98,10 +126,9 @@ export function rowLoss(r, ice) {
   return Number.isFinite(loss) ? { loss, restErr, run } : { loss: 1e3, restErr: 1e3, run };
 }
 
-// The fit's box, on the ice values. The data barely constrains the speed scales v1 and
-// v2 (the loss moves by under 1% from v2 = 0.15 to v2 -> infinity), and unbounded they
-// run off to 1e-7 and 1e3; inside the box they stay readable. A fitted value sitting on
-// a bound says the data did not pin it.
+// The box for the free fit of all five (the flatness check). The data barely constrains
+// the speed scales v1 and v2 (the loss moves by under 1% from v2 = 0.15 to v2 -> infinity),
+// and unbounded they run off to 1e-7 and 1e3; the real fit holds them at the seed instead.
 export const BOUNDS = { c0: [0.005, 0.5], c1: [1e-4, 0.1], v1: [0.01, 1], k1: [1e-4, 50], v2: [0.05, 5] };
 const clampTo = (k, v) => Math.min(BOUNDS[k][1], Math.max(BOUNDS[k][0], v));
 
@@ -134,10 +161,14 @@ function fitPrepared(rows, weights, P, { x0, steps, maxIter = 400, tol = 1e-8, f
   return { x: free.map(k => Math.log(ice[k])), loss: r.f, ice, evals };
 }
 
-// Fit the ice on raw ice rows: {ice: {c0, c1, v1, k1, v2, ...rest of P.ice}, loss, n, evals}.
+// The speed scales the data does not pin: held at P.ice's values, only c0, c1, k1 are fitted.
+export const heldOf = P => ({ v1: P.ice.v1, v2: P.ice.v2 });
+
+// Fit the ice on raw ice rows (v1 and v2 held unless opts.fixed says otherwise):
+// {ice: {c0, c1, v1, k1, v2, ...rest of P.ice}, loss, n, evals}.
 export function fitIce(rows, P, opts = {}) {
-  const prepped = rows.map(r => prepRow(r, P)).filter(Boolean);
-  const r = fitPrepared(prepped, prepped.map(() => 1), P, opts);
+  const prepped = rows.map(r => prepRow(r, P, {}, opts.start)).filter(Boolean);
+  const r = fitPrepared(prepped, prepped.map(() => 1), P, { fixed: heldOf(P), ...opts });
   return { ice: r.ice, loss: r.loss, n: prepped.length, evals: r.evals };
 }
 
@@ -255,7 +286,7 @@ function seattleToday() {
 }
 
 function main(argv) {
-  const args = { reps: 30, seed: 1, write: true };
+  const args = { reps: 30, seed: 1, write: true, start: "mid", report: null };
   const pos = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -263,6 +294,8 @@ function main(argv) {
     else if (a === "--to") args.to = argv[++i];
     else if (a === "--reps") args.reps = Number(argv[++i]);
     else if (a === "--seed") args.seed = Number(argv[++i]);
+    else if (a === "--start") args.start = argv[++i];
+    else if (a === "--report") args.report = argv[++i];
     else if (a === "--no-write") args.write = false;
     else pos.push(a);
   }
@@ -271,26 +304,31 @@ function main(argv) {
   return run(dir.replace(/^~(?=\/)/, process.env.HOME), args);
 }
 
-async function run(dir, { from, to, reps, seed, write }) {
+async function run(dir, { from, to, reps, seed, write, start, report: reportPath }) {
   const log = m => console.error(`[${new Date().toISOString().slice(11, 19)}] ${m}`);
   const iceAll = readJsonl(path.join(dir, "ice.jsonl")).filter(r => inWindow(r, from, to));
   const hitsAll = readJsonl(path.join(dir, "hits.jsonl")).filter(r => inWindow(r, from, to));
   log(`window ${from}..${to}: ${iceAll.length} ice rows, ${hitsAll.length} hit rows`);
 
-  // -- the linear throw fits
+  // The fit starts from, and compares with, the seed ice (not whatever the params file holds now).
+  const base = { ...PARAMS, ice: { ...PARAMS.ice, ...SEED_ICE } };
+
+  // -- the linear throw fits: speeds only where they are trusted (start.y <= SPEED_Y)
   const hits = hitsAll.filter(h => h.start && Number.isFinite(h.start.vy));
-  const weight = fitWeight(hits), heading = fitHeading(hits);
+  const fitHits = hits.filter(h => h.start.y <= SPEED_Y);
+  const weight = fitWeight(fitHits), heading = fitHeading(fitHits);
   const BOOT = 200;
-  const wBoot = bootstrapGames(hits, s => fitWeight(s), BOOT, seed);
-  const hBoot = bootstrapGames(hits, s => fitHeading(s), BOOT, seed + 1);
+  const wBoot = bootstrapGames(fitHits, s => fitWeight(s), BOOT, seed);
+  const hBoot = bootstrapGames(fitHits, s => fitHeading(s), BOOT, seed + 1);
   log(`weight ${JSON.stringify(weight)}; heading ${JSON.stringify(heading)}`);
 
   // -- the ice
-  let prepped = iceAll.map(r => prepRow(r, PARAMS)).filter(Boolean);
+  const why = {};
+  let prepped = iceAll.map(r => prepRow(r, base, why, start)).filter(Boolean);
   const dropped = iceAll.length - prepped.length;
   const usable = prepped.length;
   const t0 = Date.now();
-  makeLoss(prepped, prepped.map(() => 1), PARAMS.ice)(ICE_KEYS.map(k => Math.log(PARAMS.ice[k])));
+  makeLoss(prepped, prepped.map(() => 1), base.ice, HOLD)(FREE_KEYS.map(k => Math.log(base.ice[k])));
   const evalS = (Date.now() - t0) / 1000;
   log(`one loss evaluation over ${usable} rows: ${evalS.toFixed(2)} s`);
   let subsample = null;
@@ -307,36 +345,37 @@ async function run(dir, { from, to, reps, seed, write }) {
     subsample = { games: keep.size, rows: prepped.length };
     log(`slow: fitting on a seeded subsample of ${keep.size} games, ${prepped.length} rows`);
   }
-  const full = fitPrepared(prepped, prepped.map(() => 1), PARAMS, { maxIter: 400 });
-  log(`ice fit: ${JSON.stringify(full.ice)} loss ${full.loss.toFixed(6)} in ${full.evals} evaluations`);
-  // How much the speed scales matter: the same fit with v1 and v2 held at the seed's values.
-  const held = fitPrepared(prepped, prepped.map(() => 1), PARAMS, { maxIter: 400, fixed: { v1: PARAMS.ice.v1, v2: PARAMS.ice.v2 } });
-  log(`v1, v2 held at the seed: ${JSON.stringify(held.ice)} loss ${held.loss.toFixed(6)}`);
+  const full = fitPrepared(prepped, prepped.map(() => 1), base, { maxIter: 400, fixed: HOLD });
+  log(`ice fit (v1, v2 held): ${JSON.stringify(full.ice)} loss ${full.loss.toFixed(6)} in ${full.evals} evaluations`);
+  // What the hold costs: the same fit with all five free (inside BOUNDS).
+  const free = fitPrepared(prepped, prepped.map(() => 1), base, { maxIter: 400 });
+  log(`all five free: ${JSON.stringify(free.ice)} loss ${free.loss.toFixed(6)}`);
   const iceBoot = bootstrapGames(prepped, sample => {
     const counts = new Map();
     for (const r of sample) counts.set(r, (counts.get(r) ?? 0) + 1);
     const rows = [...counts.keys()];
-    const f = fitPrepared(rows, rows.map(r => counts.get(r)), PARAMS, { x0: full.x, steps: full.x.map(() => 0.05), maxIter: 80 });
+    const f = fitPrepared(rows, rows.map(r => counts.get(r)), base, { x0: full.x, steps: full.x.map(() => 0.05), maxIter: 80, fixed: HOLD });
     log(`  bootstrap rep: ${JSON.stringify(f.ice)}`);
     return f.ice;
   }, reps, seed + 3);
 
   // -- the fitted parameters, and the cross-checks that need them
   const fitted = {
-    ice: Object.fromEntries(ICE_KEYS.map((k, i) => [k, sig6(full.ice[k])])),
+    ice: Object.fromEntries(ICE_KEYS.map(k => [k, sig6(full.ice[k])])),
     throw: {
       weight: { c0: sig6(weight.c0), c1: sig6(weight.c1), c2: sig6(weight.c2) },
       heading: { h0: sig6(heading.h0), h1: sig6(heading.h1) },
     },
   };
-  const P = { ...PARAMS, ice: { ...PARAMS.ice, ...fitted.ice }, throw: { ...PARAMS.throw, ...fitted.throw } };
-  const gap = hogGap(hits, P), hdg = headingCheck(hits, P);
-  const seedLoss = makeLoss(prepped, prepped.map(() => 1), PARAMS.ice)(ICE_KEYS.map(k => Math.log(PARAMS.ice[k])));
+  const P = { ...base, ice: { ...base.ice, ...fitted.ice }, throw: { ...base.throw, ...fitted.throw } };
+  const gap = hogGap(fitHits, P), hdg = headingCheck(fitHits, P);
+  const gapAll = hogGap(hits, P), hdgAll = headingCheck(hits, P);
+  const seedLoss = makeLoss(prepped, prepped.map(() => 1), base.ice, HOLD)(FREE_KEYS.map(k => Math.log(base.ice[k])));
   const errs = ice => {
     const rs = prepped.map(r => rowLoss(r, ice));
     return { rest: rs.map(x => x.restErr) };
   };
-  const seedErr = errs(PARAMS.ice), fitErr = errs(P.ice);
+  const seedErr = errs(base.ice), fitErr = errs(P.ice);
 
   const games = new Set([...iceAll.map(r => r.sid), ...hitsAll.map(r => r.sid)]).size;
   if (write) {
@@ -346,88 +385,92 @@ async function run(dir, { from, to, reps, seed, write }) {
       ...fitted,
     });
   }
-  fs.writeFileSync(path.join(dir, "ice-fit.md"),
-    report({ from, to, reps, hits: hitsAll.length, weight, heading, wBoot, hBoot, iceAll, usable, dropped, subsample, evalS,
-      hits_: hits, full, held, iceBoot, P, gap, hdg, seedLoss, seedErr, fitErr, games, prepped }));
-  log(`wrote ${path.join(dir, "ice-fit.md")}`);
+  fs.writeFileSync(reportPath ?? path.join(dir, "ice-fit.md"),
+    report({ from, to, reps, hits: hitsAll.length, weight, heading, wBoot, hBoot, iceAll, usable, dropped, why, start, subsample, evalS, fitHits, base, gapAll, hdgAll,
+      hits_: hits, full, free, iceBoot, P, gap, hdg, seedLoss, seedErr, fitErr, games, prepped }));
+  log(`wrote ${reportPath ?? path.join(dir, "ice-fit.md")}`);
 }
 
-const Y_BINS = [[-2, -0.5], [-0.5, 0.5], [0.5, 1.5], [1.5, 2.3], [2.3, 3.1]];
+const Y_BINS = [[-2, -0.5], [-0.5, 0.5], [0.5, 1.0], [1.0, 1.5], [1.5, 2.3], [2.3, 3.1]];
 
-// dv/dy of a stone slowing under the fitted ice, at 1 m/s: a / v.
-function speedSlopeFromIce(P) {
-  return alongDecel(1, P.ice);
+// Measured overhead-track speed over the speed implied by distance and time to rest, by y
+// (controller's check on the same ice rows, 2026-11-30).
+const SPEED_RATIO = [[0.5, 0.855], [1.0, 0.844], [1.5, 0.793], [2.0, 0.743], [2.5, 0.688]];
+
+function gapLines(gap, hdg) {
+  const hdgDiff = hdg.map(x => x.diff);
+  const rel = gap.map(g => g.rel), worst = gap.reduce((a, b) => (Math.abs(b.rel) > Math.abs(a.rel) ? b : a));
+  return {
+    hdgMed: median(hdgDiff),
+    lines: [
+      `- Heading: fitted minus the ice run, median ${fmt(median(hdgDiff), 3)} deg, median absolute ${fmt(median(hdgDiff.map(Math.abs)), 3)} deg (${hdg.length} hits). The ice run alone: median ${fmt(median(hdg.map(x => x.ice)), 3)} deg; the fitted heading ${fmt(median(hdg.map(x => x.fitted)), 3)} deg; the measured start heading ${fmt(median(hdg.map(x => x.measured)), 3)} deg.`,
+      `- Hog-line speed: speedAt at the hog against the speed the fitted ice, run backwards from the hit's start, implies (${gap.length} hits): median gap ${fmt(median(rel) * 100, 3)}%, median absolute ${fmt(median(rel.map(Math.abs)) * 100, 3)}%, p90 absolute ${fmt(quantile(rel.map(Math.abs), 0.9) * 100, 3)}%, worst ${fmt(worst.rel * 100, 3)}% (split ${worst.split} s, speedAt ${fmt(worst.model, 4)} m/s against ${fmt(worst.implied, 4)} m/s, game ${worst.sid} end ${worst.end} rock ${worst.rock}).`,
+    ],
+    med: median(rel), worst,
+  };
 }
 
 function report(c) {
   const { P, gap, hdg } = c;
-  const hdgDiff = hdg.map(x => x.diff);
-  const hdgMed = median(hdgDiff), hdgAbs = median(hdgDiff.map(Math.abs));
-  const rel = gap.map(g => g.rel), worst = gap.reduce((a, b) => (Math.abs(b.rel) > Math.abs(a.rel) ? b : a));
+  const fit = gapLines(gap, hdg), all = gapLines(c.gapAll, c.hdgAll);
   const L = [];
   L.push("# Ice and throw fit", "");
-  if (Math.abs(hdgMed) >= 1) {
-    L.push(`**Heading cross-check is off by ${fmt(hdgMed, 3)} degrees (median), more than the 1 degree the plan expected.** See "Heading cross-check" below.`, "");
-  }
-  const notes = [];
-  const pinned = ICE_KEYS.filter(k => Math.abs(Math.log(P.ice[k] / BOUNDS[k][0])) < 1e-3 || Math.abs(Math.log(P.ice[k] / BOUNDS[k][1])) < 1e-3);
-  if (pinned.length) notes.push(`${pinned.join(", ")} sit${pinned.length === 1 ? "s" : ""} on a bound of the fit's box: the data does not pin ${pinned.length === 1 ? "it" : "them"} (see Flatness). Their bootstrap ranges are the bound itself.`);
-  if (c.weight.c2 < 0) notes.push(`throw.weight.c2 is negative (${fmt(c.weight.c2, 3)} per metre): for the same split, a hit's start speed falls toward the edge of the trusted zone. A slowing stone should speed up with y. See "Start speed against start y".`);
-  if (Math.abs(median(rel)) > 0.1) notes.push(`The hog-line speed from \`speedAt\` is ${fmt(median(rel) * 100, 3)}% (median) from the one the fitted ice implies, worst ${fmt(worst.rel * 100, 3)}%: more than the 10% seen in Task 4's review.`);
-  if (notes.length) L.push("## Read first", "", ...notes.map(n => `- ${n}`), "");
+  const notes = [
+    `Track speeds are trusted only at y <= ${SPEED_Y} m (positions keep y <= 3.0). Above it they read 7-20% low (see "Why speeds are cut at ${SPEED_Y} m"). The ice fit starts each row at its first sample with y <= ${SPEED_Y}; the weight and heading maps use only hits that start there (${c.weight.n} of ${c.hits}); speedAt is linear only up to ${SPEED_Y} m and runs the ice backwards above it.`,
+    `v1 and v2 are held at the seed (${HOLD.v1}, ${HOLD.v2}); the data does not pin them. All five free (inside the box) the loss is ${fmt(c.free.loss, 5)} against ${fmt(c.full.loss, 5)} held (${fmt((c.full.loss / c.free.loss - 1) * 100, 2)}% worse; free: c0 ${fmt(c.free.ice.c0, 4)}, c1 ${fmt(c.free.ice.c1, 4)}, v1 ${fmt(c.free.ice.v1, 3)}, k1 ${fmt(c.free.ice.k1, 4)}, v2 ${fmt(c.free.ice.v2, 3)}).`,
+  ];
+  notes.push(c.start === "first"
+    ? `Start mode "first": each run starts at its first speed-zone sample with the window's mean velocity (0.25 s too slow for a slowing stone; a noise-free synthetic check shows the bias moves c0 by about 5% and k1 by about 18%).`
+    : `Start mode "mid" (a deviation from "start at the first sample"): each run starts at the middle of its 0.5 s window, at the fitted line's position with its slope. A slowing stone's slope is its velocity at the middle, so this is unbiased; starting at the first sample with the same slope starts the stone 0.25 s of deceleration too slow. On noise-free synthetic rows the first-sample start recovers c0 0.0839 and k1 0.0041 for truths 0.08 and 0.005, the middle start 0.0802 and 0.0050. \`--start first\` reproduces the plain version.`);
+  if (Math.abs(fit.hdgMed) >= 1) notes.push(`**Heading cross-check is off by ${fmt(fit.hdgMed, 3)} degrees (median), more than the 1 degree the plan expected.**`);
+  L.push("## Read first", "", ...notes.map(n => `- ${n}`), "");
   L.push(`Window ${c.from} .. ${c.to}. Fitted ${seattleToday()} by scripts/hitsim/fit_ice.mjs.`, "",
-    "## Counts", "",
-    `- Games: ${c.games}`,
-    `- Hit rows in the window: ${c.hits}; used by the weight and heading fits: ${c.weight.n} (heading: ${c.heading.n}; rows with no split or no curl sense are left out)`,
-    `- Ice rows in the window: ${c.iceAll.length}; run by the ice fit: ${c.usable} (${c.dropped} dropped: no curl sense, no rpm, or too few samples in the first 0.5 s)`,
-    c.subsample
-      ? `- **Subsample.** One loss evaluation over all ${c.usable} rows took ${c.evalS.toFixed(2)} s (over 2 s), so the ice was fitted and bootstrapped on a seeded subsample of ${c.subsample.games} whole games, ${c.subsample.rows} rows.`
-      : `- Full data: one loss evaluation over all ${c.usable} ice rows takes ${c.evalS.toFixed(2)} s, so the ice was fitted and bootstrapped on every row.`,
-    `- Ice fit: ${c.full.evals} loss evaluations; final loss ${fmt(c.full.loss, 5)} (seed ice: ${fmt(c.seedLoss, 5)}).`,
-    `- Flatness: with v1 and v2 held at their seed values (${PARAMS.ice.v1}, ${PARAMS.ice.v2}) and only c0, c1, k1 free, the loss is ${fmt(c.held.loss, 5)} (c0 ${fmt(c.held.ice.c0, 4)}, c1 ${fmt(c.held.ice.c1, 4)}, k1 ${fmt(c.held.ice.k1, 4)}), ${fmt((c.held.loss / c.full.loss - 1) * 100, 2)}% above the free fit.`,
-    `- Bounds on the ice values (a value on a bound is not pinned by the data): ${ICE_KEYS.map(k => `${k} ${BOUNDS[k][0]}..${BOUNDS[k][1]}`).join(", ")}. At a bound in this fit: ${ICE_KEYS.filter(k => Math.abs(Math.log(c.P.ice[k] / BOUNDS[k][0])) < 1e-3 || Math.abs(Math.log(c.P.ice[k] / BOUNDS[k][1])) < 1e-3).join(", ") || "none"}.`,
-    "", "## Fitted values", "",
-    `Ranges are 95% from a game bootstrap: ${c.iceBoot.length} reps for the ice (each warm-started from the full optimum, at most 80 iterations; a 2.5-97.5% range of ${c.iceBoot.length} reps is rough), 200 reps for the throw maps.`,
-    "", "| value | seed | fitted | 95% range |", "|---|---|---|---|");
-  for (const k of ICE_KEYS) {
-    L.push(`| ice.${k} | ${PARAMS.ice[k]} | ${fmt(P.ice[k], 5)} | ${range(c.iceBoot.map(i => i[k]), 4)} |`);
-  }
-  const rowsW = [["throw.weight.c0", "c0", PARAMS.throw.weight.c0], ["throw.weight.c1", "c1", PARAMS.throw.weight.c1], ["throw.weight.c2", "c2", PARAMS.throw.weight.c2]];
-  for (const [name, k, seed] of rowsW) L.push(`| ${name} | ${seed} | ${fmt(c.weight[k], 5)} | ${range(c.wBoot.map(w => w[k]), 4)} |`);
-  L.push(`| throw.heading.h0 (deg) | ${PARAMS.throw.heading.h0} | ${fmt(c.heading.h0, 4)} | ${range(c.hBoot.map(h => h.h0), 3)} |`);
-  L.push(`| throw.heading.h1 (deg/s) | ${PARAMS.throw.heading.h1} | ${fmt(c.heading.h1, 4)} | ${range(c.hBoot.map(h => h.h1), 3)} |`);
-  const q = a => `median ${fmt(median(a) * 100, 3)} cm, p90 ${fmt(quantile(a, 0.9) * 100, 3)} cm`;
-  L.push("", "Rest-position error (distance between the simulated and the real rest, fit rows):", "",
-    `- seed ice: ${q(c.seedErr.rest)}`, `- fitted ice: ${q(c.fitErr.rest)}`);
-
-  L.push("", "## Heading cross-check", "",
-    `For each of ${hdg.length} fit-window hits: a stone launched straight down-sheet from the hog line at \`speedAt(split, hog)\`, with the hit's spin, run forward through the fitted ice to the hit's start y. Its heading there (degrees off -y, toward the curl) is what the curl alone gives. It is compared with the fitted heading \`headingAt(split, w)\` at the same split (the angle the throw module applies at contact).`, "",
-    `- Fitted heading minus the ice run: median ${fmt(hdgMed, 3)} deg, median absolute ${fmt(hdgAbs, 3)} deg.`,
-    `- The ice run alone: median ${fmt(median(hdg.map(x => x.ice)), 3)} deg. The fitted heading: median ${fmt(median(hdg.map(x => x.fitted)), 3)} deg. The measured start heading: median ${fmt(median(hdg.map(x => x.measured)), 3)} deg.`,
-    "- The straight launch is the cross-check's assumption: whatever the thrower's own aim adds at the hog line is the difference.");
-
-  L.push("", "## Hog-line speed: speedAt against the ice run backwards", "",
-    `For each of ${gap.length} fit-window hits: \`speedAt(split, 6.401)\` (the linear weight map) against the speed at the hog line that the fitted ice, run backwards from the hit's measured start state, implies. Gap = (speedAt - implied) / implied.`, "",
-    `- Median gap ${fmt(median(rel) * 100, 3)}%, median absolute ${fmt(median(rel.map(Math.abs)) * 100, 3)}%, 90th percentile absolute ${fmt(quantile(rel.map(Math.abs), 0.9) * 100, 3)}%.`,
-    `- Worst: ${fmt(worst.rel * 100, 3)}% (split ${worst.split} s, speedAt ${fmt(worst.model, 4)} m/s against ${fmt(worst.implied, 4)} m/s, game ${worst.sid} end ${worst.end} rock ${worst.rock}).`,
-    "", "By split (seconds, hog to hog):", "", "| split | hits | median gap | median abs | worst abs |", "|---|---|---|---|---|");
-  const edges = [0, 11, 12, 13, 14, 16, Infinity];
-  for (let i = 0; i + 1 < edges.length; i++) {
-    const g = gap.filter(x => x.split >= edges[i] && x.split < edges[i + 1]);
-    if (!g.length) continue;
-    const lab = edges[i + 1] === Infinity ? `>= ${edges[i]}` : `${edges[i]} .. ${edges[i + 1]}`;
-    L.push(`| ${lab} | ${g.length} | ${fmt(median(g.map(x => x.rel)) * 100, 3)}% | ${fmt(median(g.map(x => Math.abs(x.rel))) * 100, 3)}% | ${fmt(Math.max(...g.map(x => Math.abs(x.rel))) * 100, 3)}% |`);
-  }
-  L.push("", "The throw module is left as it is; this gap is the weight map's linear y-slope against the ice law.", "");
-  L.push("## Start speed against start y", "",
-    `The weight map's y-slope c2 is ${fmt(c.weight.c2, 3)} per metre: for the same split, a hit's measured start speed falls as its start y rises toward the edge of the trusted zone, where a slowing stone should show the opposite (the fitted ice says about +${fmt(speedSlopeFromIce(P), 2)} per metre). Median start speed (m/s) by split and start y, with the hit count:`,
-    "", `| split | ${Y_BINS.map(([a, b]) => `y ${a}..${b}`).join(" | ")} |`, `|---|${Y_BINS.map(() => "---").join("|")}|`);
+    "## Why speeds are cut at 1.0 m", "",
+    `On the same ice rows, the measured overhead-track speed divided by the speed implied by distance and time to rest is ${SPEED_RATIO.map(([y, r]) => `${r} at y = ${y}`).join(", ")} (a deceleration that rises at low speed would bias this the other way). The apparent deceleration by y band falls from about 0.12 near the tee to about 0.015 at 2-3 m. So track speeds read 7-20% low above about 1 m. Left in, they halved the ice's c0 (0.039 against the seed's 0.075) and flipped the weight map's y-slope c2 to -0.099 per metre. Hits show the same: for one split, median start speed falls with start y (table below).`, "",
+    `| split | ${Y_BINS.map(([a, b]) => `y ${a}..${b}`).join(" | ")} |`, `|---|${Y_BINS.map(() => "---").join("|")}|`);
   for (const [a, b] of [[0, 10], [10, 11], [11, 12], [12, 13], [13, 20]]) {
     const cells = Y_BINS.map(([y0, y1]) => {
       const g = c.hits_.filter(h => hasSplit(h) && h.split >= a && h.split < b && h.start.y >= y0 && h.start.y < y1);
       return g.length ? `${fmt(median(g.map(h => Math.hypot(h.start.vx, h.start.vy))), 3)} (${g.length})` : "-";
     });
     L.push(`| ${a} .. ${b} | ${cells.join(" | ")} |`);
+  }
+  const wh = Object.entries(c.why).map(([k, v]) => `${v} ${k}`).join(", ") || "none";
+  L.push("", "(median start speed in m/s, hit count in brackets; all hits in the window)", "",
+    "## Counts", "",
+    `- Games: ${c.games}`,
+    `- Hit rows in the window: ${c.hits}; used by the weight fit: ${c.weight.n}, heading fit: ${c.heading.n} (start.y <= ${SPEED_Y}, with a split / a curl sense)`,
+    `- Ice rows in the window: ${c.iceAll.length}; run by the ice fit: ${c.usable}; dropped ${c.dropped}: ${wh} (no-speed-zone: never reaches y <= ${SPEED_Y} with 3 samples in its first 0.5 s; no-curl: no sense of curl or no rpm)`,
+    c.subsample
+      ? `- **Subsample.** One loss evaluation over all ${c.usable} rows took ${c.evalS.toFixed(2)} s (over 2 s), so the ice was fitted and bootstrapped on a seeded subsample of ${c.subsample.games} whole games, ${c.subsample.rows} rows.`
+      : `- Full data: one loss evaluation over all ${c.usable} ice rows takes ${c.evalS.toFixed(2)} s, so the ice was fitted and bootstrapped on every row.`,
+    `- Ice fit: ${c.full.evals} loss evaluations; final loss ${fmt(c.full.loss, 5)} (seed ice: ${fmt(c.seedLoss, 5)}).`,
+    "", "## Fitted values", "",
+    `Ranges are 95% from a game bootstrap: ${c.iceBoot.length} reps for the ice (each warm-started from the full optimum, at most 80 iterations; a 2.5-97.5% range of ${c.iceBoot.length} reps is rough), 200 reps for the throw maps.`,
+    "", "| value | seed | fitted | 95% range |", "|---|---|---|---|");
+  for (const k of ICE_KEYS) {
+    const rng = k in HOLD ? "held" : range(c.iceBoot.map(i => i[k]), 4);
+    L.push(`| ice.${k} | ${SEED_ICE[k]} | ${fmt(P.ice[k], 5)} | ${rng} |`);
+  }
+  for (const k of ["c0", "c1", "c2"]) L.push(`| throw.weight.${k} | ${SEED_THROW.weight[k]} | ${fmt(c.weight[k], 5)} | ${range(c.wBoot.map(w => w[k]), 4)} |`);
+  L.push(`| throw.heading.h0 (deg) | ${SEED_THROW.heading.h0} | ${fmt(c.heading.h0, 4)} | ${range(c.hBoot.map(h => h.h0), 3)} |`);
+  L.push(`| throw.heading.h1 (deg/s) | ${SEED_THROW.heading.h1} | ${fmt(c.heading.h1, 4)} | ${range(c.hBoot.map(h => h.h1), 3)} |`);
+  const q = a => `median ${fmt(median(a) * 100, 3)} cm, p90 ${fmt(quantile(a, 0.9) * 100, 3)} cm`;
+  L.push("", "Rest-position error (distance between the simulated and the real rest, fit rows):", "",
+    `- seed ice: ${q(c.seedErr.rest)}`, `- fitted ice: ${q(c.fitErr.rest)}`);
+
+  L.push("", "## Cross-checks", "",
+    `Heading: for each hit, a stone launched straight down-sheet from the hog line at \`speedAt(split, hog)\`, with the hit's spin, is run forward through the fitted ice to the hit's start y; its heading there (degrees off -y, toward the curl) is what the curl alone gives. It is compared with the fitted \`headingAt(split, w)\` at the same split. The straight launch is the check's assumption: whatever the thrower's own aim adds at the hog line is the difference.`,
+    `Hog speed: gap = (speedAt(split, 6.401) - implied) / implied, where implied is the speed at the hog line from running the fitted ice backwards from the hit's measured start state.`, "",
+    `Over the hits the maps were fitted on (start.y <= ${SPEED_Y}):`, "", ...fit.lines, "",
+    "Over every hit in the window (starts above 1 m have low-reading speeds, so these are shown for comparison):", "", ...all.lines);
+  L.push("", "By split (hits the maps were fitted on):", "", "| split | hits | median gap | median abs | worst abs |", "|---|---|---|---|---|");
+  const edges = [0, 11, 12, 13, 14, 16, Infinity];
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const g = gap.filter(x => x.split >= edges[i] && x.split < edges[i + 1]);
+    if (!g.length) continue;
+    const lab = edges[i + 1] === Infinity ? `>= ${edges[i]}` : `${edges[i]} .. ${edges[i + 1]}`;
+    L.push(`| ${lab} | ${g.length} | ${fmt(median(g.map(x => x.rel)) * 100, 3)}% | ${fmt(median(g.map(x => Math.abs(x.rel))) * 100, 3)}% | ${fmt(Math.max(...g.map(x => Math.abs(x.rel))) * 100, 3)}% |`);
   }
   L.push("");
   return L.join("\n");
