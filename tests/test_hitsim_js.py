@@ -148,3 +148,49 @@ def test_spin_turning_with_the_slide_raises_jt_and_against_it_lowers_it():
     assert out["withSlide"] < out["none"] < out["against"] < 0
     assert out["withSlide"] == pytest.approx((-1 - out["R"]) / 6)
     assert out["against"] == pytest.approx((-1 + out["R"]) / 6)
+
+
+# ---- Task 2: the ice ----
+
+ICE = ["hitsim-params.mjs", "hitsim-ice.mjs"]
+
+# Throw a stone from the origin down-sheet and step it with iceStep until it stops.
+SLIDE = """const slide = (vy, w, dt = 0.002) => {
+  const s = {x: 0, y: 0, vx: 0, vy, w}; let t = 0, n = 0;
+  while ((s.vx !== 0 || s.vy !== 0) && n++ < 5e6) { iceStep(s, dt, PARAMS.ice); t += dt; }
+  return {s, t};
+};"""
+
+
+def test_no_spin_runs_straight_and_stops_where_the_law_says():
+    import numpy as np
+    ice = run_js(ICE, "out(PARAMS.ice)")
+    v = np.linspace(0, 2, 20001)
+    trapz = getattr(np, "trapezoid", None) or np.trapz
+    expect = trapz(v / (ice["c0"] + ice["c1"] / (v + ice["v1"])), v)
+    out = run_js(ICE, SLIDE + "out(slide(-2, 0).s)")
+    assert abs(out["x"]) < 1e-9
+    assert -out["y"] == pytest.approx(expect, abs=0.01)
+
+
+def test_curls_toward_its_spin_and_mirrors():
+    out = run_js(ICE, SLIDE + "out([slide(-2, 1).s, slide(-2, -1).s])")
+    pos, neg = out
+    assert pos["x"] > 0.05
+    assert neg["x"] == pytest.approx(-pos["x"], abs=1e-9)
+    assert neg["y"] == pytest.approx(pos["y"], abs=1e-9)
+
+
+def test_low_spin_curls_in_proportion():
+    out = run_js(ICE, SLIDE + "out([slide(-2, 0.05).s.x, slide(-2, 1.0).s.x])")
+    assert out[0] == pytest.approx(0.1 * out[1], abs=0.02 * out[1])
+
+
+def test_stopped_stone_has_no_spin():
+    out = run_js(ICE, SLIDE + """
+      const {s} = slide(-2, 1.0);
+      const before = JSON.stringify(s); iceStep(s, 0.002, PARAMS.ice);
+      out({s, again: JSON.stringify(s) === before, V_STOP});""")
+    assert out["V_STOP"] == 0.005
+    assert out["s"]["vx"] == 0 and out["s"]["vy"] == 0 and out["s"]["w"] == 0
+    assert out["again"] is True
