@@ -857,9 +857,37 @@ def test_velocity_after_contact(tmp_path, monkeypatch):
     (s,) = m["struck"]
     assert s["id"] == 0 and math.hypot(s["v_after"]["vx"], s["v_after"]["vy"]) == pytest.approx(1.2, abs=0.05)
     assert s["v_after"]["vy"] < 0 and s["at"]["y"] == pytest.approx(0.0, abs=0.03)
-    assert m["shooter_v_before"]["vy"] == pytest.approx(-1.5, abs=0.05)
+    # the incoming window 0.5..0.05 s back holds 5 samples; the first, at y 1.08, is above the speed
+    # zone, and 4 samples 0.1 s apart with 1 cm noise give the slope to about 0.045 m/s
+    assert m["shooter_v_before"]["n"] == 4
+    assert m["shooter_v_before"]["vy"] == pytest.approx(-1.5, abs=0.1)
     assert m["shooter_v_after"]["vy"] == pytest.approx(-0.15, abs=0.05)
     assert m["touch"]["id"] == 0 and contact_t + m["touch"]["dt"] == pytest.approx(t_touch, abs=0.03)
+
+
+def test_offset_search_finds_a_constant_shift(tmp_path, monkeypatch):
+    """A recording whose clock runs a constant 37.5 s from the track's: three deliveries are found at
+    that offset and agree on it as the game's; a file of random detections matches nothing."""
+    import numpy as np
+    dt = _load_direct_track()
+    rng = np.random.default_rng(3)
+    shift = 37.5
+    tracks = [[(round(t0 + 0.1 * i, 2), round(x0 + 0.003 * i, 3), round(4.5 - 0.12 * i, 3)) for i in range(40)]
+              for t0, x0 in ((50.0, 0.2), (120.0, -0.4), (200.0, 0.6))]
+    at = {round((t + shift) * 10): (x, y) for tr in tracks for t, x, y in tr}
+    noise = lambda: [("red", rng.uniform(-2, 2), rng.uniform(-2, 4.5)) for _ in range(3)]
+    shifted = _cache_file(tmp_path, monkeypatch, "shifted", [
+        (k / 10, [("yellow", -0.6, 0.3)] + ([("red", *at[k])] if k in at else [])) for k in range(3000)])
+    rand = _cache_file(tmp_path, monkeypatch, "random", [(k / 10, noise()) for k in range(3000)])
+    files = {p: dt.load_frames(p) for p in (shifted, rand)}
+    grids = {p: dt.index_frames(f) for p, f in files.items()}
+    found = [dt.search_offset(files, grids, tr, "red") for tr in tracks]
+    for key, offset, frac in found:
+        assert key == shifted and offset == pytest.approx(shift, abs=0.01) and frac == 1.0
+    assert dt.search_offset({rand: files[rand]}, {rand: grids[rand]}, tracks[0], "red")[2] < dt.MATCH_FRACTION
+    assert dt.game_offset([(o, f) for _, o, f in found]) == pytest.approx(shift, abs=0.01)
+    assert dt.game_offset([(o, f) for _, o, f in found[:2]]) is None              # two hits are not enough
+    assert dt.game_offset([(37.5, 1.0), (37.55, 1.0), (52.0, 1.0)]) is None       # nor two that agree
 
 
 DIRECT_COMPARE = (SCRIPTS / "direct_compare.mjs").as_uri()
@@ -869,9 +897,10 @@ THROW = (ROOT / "frontend" / "core" / "hitsim-throw.mjs").as_uri()
 
 @needs_node
 def test_direct_compare_head_on_matches_collide():
-    """A head-on in-turn contact measured exactly as collide makes it: the comparison's prediction is
-    collide's (leftover about (1 - e) / 2, the struck stone dragged to the spin's side) and agrees with
-    the measurement; carried 0.35 s on the ice, the shooter has slowed."""
+    """A head-on in-turn contact measured exactly as collide makes it (the incoming line's mean time at
+    the touch, so nothing to carry): the comparison's prediction is collide's (leftover about (1 - e) / 2,
+    the struck stone dragged to the side its slide -- the spin, head-on -- pushes it) and agrees with the
+    measurement; carried 0.35 s on the ice, the shooter has slowed."""
     r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
         import {{ collide }} from {CONTACT!r};
         import {{ spinAt }} from {THROW!r};
@@ -881,10 +910,11 @@ def test_direct_compare_head_on_matches_collide():
         const a = {{ x: 0, y: 0.284, vx: 0, vy: -2, w: spinAt("in", 10, P) }}, b = {{ x: 0, y: 0, vx: 0, vy: 0, w: 0 }};
         collide(a, b, P);
         const d = t => ({{ sid: "g", touch: {{ id: 0, dt: 0.05, x: 0, y: 0.284 }}, shooter_at: {{ x: 0, y: 0.384 }},
-          shooter_v_before: {{ vx: 0, vy: -2, t: -0.27, n: 5 }}, shooter_v_after: {{ vx: a.vx, vy: a.vy, t, n: 5 }},
+          shooter_v_before: {{ vx: 0, vy: -2, t: 0.05, n: 5 }}, shooter_v_after: {{ vx: a.vx, vy: a.vy, t, n: 5 }},
           struck: [{{ id: 0, at: {{ x: 0, y: 0 }}, v_after: {{ vx: b.vx, vy: b.vy, t: 0, n: 5 }} }}] }});
         out({{ now: compareRow(d(0), hit, P), later: compareRow(d(0.35), hit, P), collide: Math.hypot(a.vx, a.vy) / 2 }});""")
     now = r["now"]
+    assert now["vIn"] == pytest.approx(2, rel=1e-12)
     assert now["cut"] == pytest.approx(0, abs=1e-6)
     assert now["predicted"]["leftover"] == pytest.approx(r["collide"], rel=1e-9)
     assert now["predicted"]["leftover"] == pytest.approx((1 - 0.852) / 2, abs=0.005)
@@ -893,3 +923,54 @@ def test_direct_compare_head_on_matches_collide():
         assert now["measured"][k] == pytest.approx(now["predicted"][k], rel=1e-9)
     assert now["predicted"]["drag"] > 0
     assert r["later"]["predicted"]["leftover"] < now["predicted"]["leftover"] - 0.01
+
+
+@needs_node
+def test_direct_compare_carries_the_incoming_velocity_to_the_touch():
+    """The incoming line is the shooter's velocity 0.4 s before the touch: carried on the ice to the
+    touch it is slower, and collide's input and every fraction's denominator are the carried speed."""
+    r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ collide }} from {CONTACT!r};
+        import {{ compareRow }} from {DIRECT_COMPARE!r};
+        const P = {{ ...SEED, contact: {{ eFull: 0.852, eThin: 0.85, kappa: 0.7, mu: 1 }} }};
+        const d = {{ sid: "g", touch: {{ id: 0, dt: 0.05, x: 0, y: 0.284 }}, shooter_at: {{ x: 0, y: 0.384 }},
+          shooter_v_before: {{ vx: 0, vy: -2, t: -0.35, n: 5 }}, shooter_v_after: {{ vx: 0, vy: -0.1, t: 0, n: 5 }},
+          struck: [{{ id: 0, at: {{ x: 0, y: 0 }}, v_after: {{ vx: 0, vy: -1.8, t: 0, n: 5 }} }}] }};
+        const c = compareRow(d, {{ curl: "right", rpm: 0 }}, P);
+        const a = {{ x: 0, y: 0.284, vx: 0, vy: -c.vIn, w: 0 }}, b = {{ x: 0, y: 0, vx: 0, vy: 0, w: 0 }};
+        collide(a, b, P);
+        out({{ c, leftover: Math.hypot(a.vx, a.vy) / c.vIn, struck: Math.hypot(b.vx, b.vy) / c.vIn }});""")
+    c = r["c"]
+    decel = 0.075 + 0.012 / (2 + 0.05)                     # the seed ice's slowing at 2 m/s
+    assert c["vIn"] == pytest.approx(2 - 0.4 * decel, abs=0.001) and c["vIn"] < 1.97
+    assert c["measured"]["leftover"] == pytest.approx(0.1 / c["vIn"], rel=1e-9)
+    assert c["measured"]["struck"] == pytest.approx(1.8 / c["vIn"], rel=1e-9)
+    assert c["predicted"]["leftover"] == pytest.approx(r["leftover"], rel=1e-6)
+    assert c["predicted"]["struck"] == pytest.approx(r["struck"], rel=1e-6)
+
+
+@needs_node
+def test_drag_is_signed_by_the_slide():
+    """With no spin, a 30-degree cut from either side drags the struck stone toward the side the
+    shooter slides past it: positive drag both ways, whatever the turn."""
+    r = run_mjs(f"""import {{ SEED }} from {SEED_MJS!r};
+        import {{ collide }} from {CONTACT!r};
+        import {{ compareRow }} from {DIRECT_COMPARE!r};
+        const P = {{ ...SEED, contact: {{ eFull: 0.852, eThin: 0.85, kappa: 0.7, mu: 1 }} }};
+        const cut = Math.PI / 6;
+        // a stone at the tee; the shooter touches it from straight up-sheet (n = (0, -1), t = (1, 0))
+        const row = side => {{
+          const v = {{ vx: side * 2 * Math.sin(cut), vy: -2 * Math.cos(cut) }};
+          const a = {{ x: 0, y: 0.284, ...v, w: 0 }}, b = {{ x: 0, y: 0, vx: 0, vy: 0, w: 0 }};
+          collide(a, b, P);
+          return {{ sid: "g", touch: {{ id: 0, dt: 0, x: 0, y: 0.284 }}, shooter_at: {{ x: 0, y: 0.384 }},
+            shooter_v_before: {{ ...v, t: 0, n: 5 }}, shooter_v_after: {{ vx: a.vx, vy: a.vy, t: 0, n: 5 }},
+            struck: [{{ id: 0, at: {{ x: 0, y: 0 }}, v_after: {{ vx: b.vx, vy: b.vy, t: 0, n: 5 }} }}] }};
+        }};
+        const hit = {{ curl: "left", rpm: 0 }};
+        out({{ plus: compareRow(row(1), hit, P), minus: compareRow(row(-1), hit, P) }});""")
+    for c in (r["plus"], r["minus"]):
+        assert c["cut"] == pytest.approx(30, abs=1e-9)
+        assert c["predicted"]["drag"] > 2
+        assert c["measured"]["drag"] == pytest.approx(c["predicted"]["drag"], rel=1e-9)
+    assert r["plus"]["predicted"]["drag"] == pytest.approx(r["minus"]["predicted"]["drag"], rel=1e-9)

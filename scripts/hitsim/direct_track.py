@@ -11,31 +11,49 @@ recording's clock when the document has one, matches the .npz in which at least 
 its samples have a detection of the shooter's colour within 0.02 m at the nearest frame
 (within 0.06 s). Of several, the best fraction wins.
 
+A game none of whose hits matches so, and dated within the caches' write dates (from the
+day before the first file was written to the day the last was), is searched for a
+constant clock offset: per hit, every file's detections of the shooter's colour within
+0.02 m of the track's first samples propose offsets (frame time - sample time), and each
+offset two of those samples agree on (to 0.1 s) is tried under the same 80% rule. The
+game is matched at an offset when at least 3 of its hits match within 0.1 s of it; those
+hits are measured on the shifted track.
+
 Measuring: every stone within 1.5 m of the shooter at contact_t is followed 0.5 s back
 and 1.2 s on, linked frame to frame nearest first, each to a detection of its colour
 within 0.25 m of where its last two links put it. The shooter is the stone of its colour
 within 0.02 m of its track at contact_t; a struck stone is the one of its colour within
 0.10 m of its place before the throw. The first-struck stone is the struck stone whose
-place before the throw is nearest the shooter at contact_t. The shooter's incoming velocity is the least-squares line over 0.5 to
-0.05 s before contact_t; carried along it, the shooter touches the first-struck stone
-(centres 2R apart) at the touch. Each stone's outgoing velocity is the line over 0.1 to
-0.6 s after the touch -- contact_t is only the first track sample within reach, up to
-0.2 s before the stones meet. A velocity is {vx, vy, t, n}: t is the samples' mean time
-(from contact_t before, from the touch after), n their count; it needs 3 samples.
+place before the throw is nearest the shooter at contact_t. The shooter's incoming
+velocity is the least-squares line over its samples 0.5 to 0.05 s before contact_t that
+lie in the speed zone (y <= 1.0 m: above it overhead speeds read low); carried along it,
+the shooter touches the first-struck stone (centres 2R apart) at the touch. Each stone's
+outgoing velocity is the line over 0.1 to 0.6 s after the touch -- contact_t is only the
+first track sample within reach, up to 0.2 s before the stones meet. A velocity is
+{vx, vy, t, n}: t is the samples' mean time (from contact_t before, from the touch
+after), n their count; it needs 3 samples.
 
 One row per hit, in hits.jsonl order:
-    {sid, end, rock, contact_t, file, match, touch: {id, dt, x, y}, shooter_at,
+    {sid, end, rock, contact_t, file, match, offset, touch: {id, dt, x, y}, shooter_at,
      shooter_v_before, shooter_v_after, struck: [{id, at, v_after}]}
-or, for a hit that could not be measured, {sid, end, rock, contact_t, match, skip}.
-`struck` lists the struck stones followed (within 1.5 m); a stone not found, or found
-twice, or with under 3 samples after the touch, has a null `at` or `v_after`. Skips:
+or, for a hit that could not be measured, {sid, end, rock, contact_t, match, skip}
+(a searched game's unmatched hit adds `search: {file, offset, match}`, its best try).
+`file` is "<cache dir>/<name>.npz"; `match` is the fraction at zero offset, or at
+`offset` (s, camera minus track time) for a game matched at one. `struck` lists the
+struck stones followed (within 1.5 m); a stone not found, or found twice, or with under
+3 samples after the touch, has a null `at` or `v_after`. Skips:
     no-file            no cache file matches the track
     shooter-not-seen   no shooter detection at contact_t
     struck-not-seen    no detection of the first-struck stone at contact_t
     ambiguous          more than one candidate for the shooter or the first-struck stone
-    few-before         under 3 shooter samples before contact
+    few-before         under 3 shooter samples 0.5..0.05 s before contact_t
+    above-speed-zone   3 or more there, but under 3 of them at y <= 1.0 m
     misses             the incoming line does not reach the first-struck stone
     few-after          under 3 samples of the shooter or the first-struck stone after the touch
+
+Beside it, <out stem>.meta.json: the caches' write dates and the range searched, every
+cache file ({file, written, t0, t1, frames, detections}) and every game ({date, live,
+in_range, searched, offset, best: the best try {file, offset, match} of a searched game}).
 
 Reads the arrays directly: it never runs the detector or loads a model.
 """
@@ -43,11 +61,14 @@ Reads the arrays directly: it never runs the detector or loads a model.
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import math
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
@@ -66,6 +87,11 @@ STRUCK_M = 0.10         # a struck stone's detection against its place before th
 BEFORE_S = (-0.5, -0.05)   # the incoming window, from contact_t
 AFTER_S = (0.1, 0.6)       # the outgoing window, from the touch
 MIN_SAMPLES = 3
+SPEED_Y = 1.0           # hitsim-throw.mjs's SPEED_Y: overhead speeds are trusted at y <= 1.0 m
+ANCHORS = 5             # a track's first samples, which propose a game's clock offsets
+OFFSET_BIN_S = 0.1      # proposals this close are one offset
+OFFSET_HITS = 3         # hits that must agree on a game's offset
+SEATTLE = ZoneInfo("America/Los_Angeles")
 
 
 @dataclass
@@ -134,6 +160,76 @@ def best_file(files: dict, track, color):
         if f > best_f:
             best, best_f = key, f
     return (best, best_f) if best_f >= MATCH_FRACTION else (None, best_f)
+
+
+@dataclass
+class Grid:
+    """One file's detections sorted by (colour, MATCH_M cell): where a stone was seen, when."""
+    keys: np.ndarray
+    t: np.ndarray
+    xy: np.ndarray
+
+
+def _cell_key(ci, cx, cy):
+    return (ci * 100_000 + cx + 50_000) * 100_000 + cy + 50_000
+
+
+def index_frames(frames: Frames) -> Grid:
+    cell = np.floor(frames.xy / MATCH_M).astype(np.int64)
+    keys = _cell_key(frames.color.astype(np.int64), cell[:, 0], cell[:, 1])
+    order = np.argsort(keys, kind="stable")
+    t = np.repeat(frames.ts, np.diff(frames.first))
+    return Grid(keys[order], t[order], frames.xy[order])
+
+
+def _times_near(grid: Grid, ci, x, y):
+    """The frame times of the detections of colour ci within MATCH_M of (x, y)."""
+    cx, cy = math.floor(x / MATCH_M), math.floor(y / MATCH_M)
+    out = []
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            k = _cell_key(ci, cx + dx, cy + dy)
+            lo, hi = np.searchsorted(grid.keys, (k, k + 1))
+            if hi > lo:
+                near = np.hypot(grid.xy[lo:hi, 0] - x, grid.xy[lo:hi, 1] - y) <= MATCH_M
+                out.append(grid.t[lo:hi][near])
+    return np.concatenate(out) if out else np.empty(0)
+
+
+def shifted(track, offset):
+    return [(t + offset, x, y) for t, x, y in track]
+
+
+def search_offset(files: dict, grids: dict, track, color):
+    """The best clock offset for the track over the files ({key: Frames}, {key: Grid}):
+    (key, offset, fraction) with the fraction at that offset, or (None, None, 0.0) when no
+    offset is proposed. Each detection of the colour within MATCH_M of one of the track's
+    first ANCHORS samples proposes its frame time minus the sample's; proposals from two or
+    more of those samples within OFFSET_BIN_S of each other are tried, at their median."""
+    ci = COLORS.index(color)
+    best = (None, None, 0.0)
+    for key, grid in grids.items():
+        bins = {}
+        for i, (t, x, y) in enumerate(track[:ANCHORS]):
+            for T in _times_near(grid, ci, x, y):
+                bins.setdefault(round(float(T - t) / OFFSET_BIN_S), []).append((i, float(T - t)))
+        for votes in bins.values():
+            if len({i for i, _ in votes}) < 2:
+                continue
+            offset = float(np.median([d for _, d in votes]))
+            f = match_fraction(files[key], shifted(track, offset), color)
+            if f > best[2]:
+                best = (key, round(offset, 3), f)
+    return best
+
+
+def game_offset(found):
+    """The clock offset of a game from its hits' searches ([(offset, fraction)]): the median
+    of the largest set of offsets, of hits matching at MATCH_FRACTION, within OFFSET_BIN_S of
+    one of them, if it holds at least OFFSET_HITS; else None."""
+    good = sorted(o for o, f in found if o is not None and f >= MATCH_FRACTION)
+    agree = max(([p for p in good if abs(p - o) <= OFFSET_BIN_S] for o in good), key=len, default=[])
+    return float(np.median(agree)) if len(agree) >= OFFSET_HITS else None
 
 
 def _link(frames: Frames, k, tracks):
@@ -240,9 +336,9 @@ def measure(frames: Frames, hit, track, contact_t):
         return {"skip": "ambiguous" if found[first["id"]] else "struck-not-seen"}
     target = found[first["id"]][0]["seed"]
 
-    v_before = fit_velocity(shooter["pts"], contact_t, BEFORE_S)
+    v_before = fit_velocity([p for p in shooter["pts"] if p[2] <= SPEED_Y], contact_t, BEFORE_S)
     if v_before is None:
-        return {"skip": "few-before"}
+        return {"skip": "above-speed-zone" if fit_velocity(shooter["pts"], contact_t, BEFORE_S) else "few-before"}
     # Carried along its incoming line, the shooter is 2R from the struck stone's centre at
     # distance s on: the entering root of |at + u s - target| = 2R.
     at = shooter["seed"]
@@ -287,49 +383,98 @@ def _read_jsonl(path):
         return [json.loads(line) for line in f if line.strip()]
 
 
+def _name(p):
+    return f"{Path(p).parent.name}/{Path(p).name}"
+
+
+def _seattle_date(timestamp):
+    return datetime.datetime.fromtimestamp(timestamp, SEATTLE).date().isoformat()
+
+
 def run(hits_path, tl_dir, caches, out_path, log=lambda m: print(m, file=sys.stderr)):
     rows = [r for r in _read_jsonl(hits_path) if replayable(r) and r.get("contact_t") is not None]
     paths = sorted(p for c in caches for p in Path(c).glob("*.npz"))
-    spans = {}
+    spans, files = {}, []
     for p in paths:
         with np.load(p) as z:
-            ts = z["ts"]
+            ts, n = z["ts"], int(z["counts"].sum())
+        files.append({"file": _name(p), "written": _seattle_date(os.stat(p).st_mtime), "frames": len(ts),
+                      "detections": n, "t0": round(float(ts[0]), 2) if len(ts) else None,
+                      "t1": round(float(ts[-1]), 2) if len(ts) else None})
         if len(ts):
             spans[p] = (float(ts[0]), float(ts[-1]))
-    log(f"{len(rows)} rows; {len(spans)} cache files")
-    loaded, docs, counts = {}, {}, {}
+    written = sorted(f["written"] for f in files)
+    in_dates = ((datetime.date.fromisoformat(written[0]) - datetime.timedelta(days=1)).isoformat(), written[-1])
+    log(f"{len(rows)} rows; {len(spans)} cache files written {written[0]}..{written[-1]}")
+    loaded, grids = {}, {}
 
     def frames_of(p):
         if p not in loaded:
             loaded[p] = load_frames(p)
         return loaded[p]
 
+    # Each hit's track on the camera's clock, matched at zero offset.
+    hits, games, docs = [], {}, {}
+    for hit in rows:
+        sid = hit["sid"]
+        if sid not in docs:
+            docs.clear()
+            docs[sid] = json.loads((Path(tl_dir) / f"{sid}.json").read_text())
+        doc = docs[sid]
+        games.setdefault(sid, {"date": hit["date"], "live": bool(doc.get("live")),
+                               "in_range": in_dates[0] <= hit["date"] <= in_dates[1],
+                               "searched": False, "offset": None, "best": None})
+        shot = find_shot(doc, hit)
+        if shot is None:
+            raise ValueError(f"{sid} end {hit['end']}: no shot with a track sample at {hit['contact_t']}")
+        clock = (doc.get("source") or {}).get("clock")
+        track = camera_track(shot["track"], clock)
+        t_lo, t_hi = track[0][0] - FRAME_S, track[-1][0] + FRAME_S
+        near = {p: frames_of(p) for p, (a, b) in spans.items() if a <= t_hi and b >= t_lo}
+        key, frac = best_file(near, track, hit["color"])
+        hits.append({"hit": hit, "track": track, "t_contact": camera_track([[hit["contact_t"], 0, 0]], clock)[0][0],
+                     "key": key, "match": frac, "offset": 0.0})
+
+    # A game none of whose hits matched, in the caches' dates: a constant clock offset.
+    by_game = {}
+    for i, h in enumerate(hits):
+        by_game.setdefault(h["hit"]["sid"], []).append(i)
+    for sid, idx in by_game.items():
+        g = games[sid]
+        if not g["in_range"] or any(hits[i]["key"] for i in idx):
+            continue
+        if not grids:
+            grids.update({p: index_frames(frames_of(p)) for p in spans})
+        g["searched"] = True
+        found = []
+        for i in idx:
+            h = hits[i]
+            key, offset, frac = search_offset(loaded, grids, h["track"], h["hit"]["color"])
+            h["search"] = {"file": _name(key) if key else None, "offset": offset, "match": round(frac, 3)}
+            found.append((key, offset, frac))
+        g["best"] = max((hits[i]["search"] for i in idx), key=lambda s: s["match"])
+        g["offset"] = game_offset([(o, f) for _, o, f in found])
+        if g["offset"] is not None:
+            for i, (key, offset, frac) in zip(idx, found):
+                if frac >= MATCH_FRACTION and abs(offset - g["offset"]) <= OFFSET_BIN_S:
+                    hits[i].update(key=key, match=frac, offset=offset)
+        log(f"searched {sid} ({g['date']}, {'live' if g['live'] else 'vod'}): best {g['best']}, game offset {g['offset']}")
+
+    counts = {}
     with open(out_path, "w") as out:
-        for i, hit in enumerate(rows):
-            sid = hit["sid"]
-            if sid not in docs:
-                docs.clear()
-                docs[sid] = json.loads((Path(tl_dir) / f"{sid}.json").read_text())
-            doc = docs[sid]
-            shot = find_shot(doc, hit)
-            if shot is None:
-                raise ValueError(f"{sid} end {hit['end']}: no shot with a track sample at {hit['contact_t']}")
-            clock = (doc.get("source") or {}).get("clock")
-            track = camera_track(shot["track"], clock)
-            t_contact = camera_track([[hit["contact_t"], 0, 0]], clock)[0][0]
-            t_lo, t_hi = track[0][0] - FRAME_S, track[-1][0] + FRAME_S
-            near = {p: frames_of(p) for p, (a, b) in spans.items() if a <= t_hi and b >= t_lo}
-            key, frac = best_file(near, track, hit["color"])
-            row = {"sid": sid, "end": hit["end"], "rock": hit["rock"], "contact_t": hit["contact_t"]}
-            if key is None:
-                m = {"match": round(frac, 3), "skip": "no-file"}
+        for h in hits:
+            hit = h["hit"]
+            row = {"sid": hit["sid"], "end": hit["end"], "rock": hit["rock"], "contact_t": hit["contact_t"]}
+            if h["key"] is None:
+                row.update(match=round(h["match"], 3), skip="no-file", **({"search": h["search"]} if "search" in h else {}))
             else:
-                m = {"file": key.name, "match": round(frac, 3), **measure(loaded[key], hit, track, t_contact)}
-            row.update(m)
-            counts[m.get("skip", "measured")] = counts.get(m.get("skip", "measured"), 0) + 1
+                off = h["offset"]
+                row.update(file=_name(h["key"]), match=round(h["match"], 3), offset=off,
+                           **measure(frames_of(h["key"]), hit, shifted(h["track"], off), h["t_contact"] + off))
+            counts[row.get("skip", "measured")] = counts.get(row.get("skip", "measured"), 0) + 1
             out.write(json.dumps(row) + "\n")
-            if (i + 1) % 200 == 0:
-                log(f"{i + 1}/{len(rows)} {counts}")
+    meta = {"written": [written[0], written[-1]], "in_range": list(in_dates), "files": files, "games": games}
+    Path(out_path).with_suffix(".meta.json").write_text(json.dumps(meta, indent=1) + "\n")
     log(f"done: {counts}")
     return counts
 
