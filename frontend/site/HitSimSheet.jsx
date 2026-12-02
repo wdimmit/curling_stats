@@ -27,6 +27,10 @@ const SLOP = 0.12;                    // m past a stone's edge that still picks 
 // viewer's DRAG_MIN_M (3 cm) is 2-3 px of this sheet on a phone, which a tap drifts past.
 const TAP_PX = 10;
 const AROUND = 2 * R.stone + 0.15;    // a tap this near the target's centre picks the impact point
+// In set-up a swipe on the sheet pans the page up and down, and two fingers may zoom it where the
+// browser knows that keyword. Safari doesn't, and would drop the whole value, leaving double-tap zoom
+// on for taps around a target.
+const PAN = globalThis.CSS?.supports?.("touch-action", "pan-y pinch-zoom") ? "pan-y pinch-zoom" : "pan-y";
 
 function sheetPoint(evt, svg) {
   const p = new DOMPoint(evt.clientX, evt.clientY)
@@ -310,7 +314,7 @@ export function HitSimSheet({ stones, mode = "hit", targetId, impactAngle, plan,
   return (
     <svg ref={svgRef} viewBox={VIEWBOX} aria-label="The sheet, from the back boards to the hog line"
          style={{ width: "100%", height: "auto", maxHeight, display: "block",
-                  touchAction: result ? "auto" : "pan-y pinch-zoom",
+                  touchAction: result ? "auto" : PAN,
                   // A double click selects the drawing, and a drag that starts on a selection
                   // becomes the browser's own drag and cancels ours.
                   userSelect: "none", WebkitUserSelect: "none" }}

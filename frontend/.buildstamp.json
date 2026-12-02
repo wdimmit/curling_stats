@@ -56,8 +56,8 @@
     "frontend/runtime/teams.mjs": "9014e2f9b40520a21e2e3a5c8b3a2f6fab153a6818a1d485ce00a0cedb1b23df",
     "frontend/runtime/wide.mjs": "e48d3c8e7d2d74f9b04574501128588f932c0486fe022b3b3c7c39a82f37994e",
     "frontend/site/Games.jsx": "619ade702f70a33f16a7d2a65525000af97276935c2b55536aa3eb07160c2b54",
-    "frontend/site/HitSim.jsx": "3f27a0d847c581bd7c7213658fc5e5a2d2675c36bf2816d3531fde193c8f3e63",
-    "frontend/site/HitSimSheet.jsx": "a89870db10b9b6cebb9e3ff934c57734f7d259c6c70f24a4eefb1f6bf073fbfa",
+    "frontend/site/HitSim.jsx": "22549e9e9bd013b1135c49a77e6004d7849d00f62bcb46f4b3c3720a286f8d82",
+    "frontend/site/HitSimSheet.jsx": "1669bce3138003febfecce247ceb995fb8f985535d90f549141e59a53c8d9a26",
     "frontend/site/Ice.jsx": "0c6ba9668b63f7591063278c00fcfef9b489e206b100d85cadbdf19531e41ee9",
     "frontend/site/IceWeekChart.jsx": "c29e3152802e4f8540e6e6c9271e333e3e501d404bd44b59cd5fea18b638433a",
     "frontend/site/IceWeekly.jsx": "08673a7bd0048517ae605b62e0e1b583c5ecda87b9bc11efad2e2fa84480fd37",
@@ -109,7 +109,7 @@
     "frontend/viewer/main.jsx": "1e45734803d6687722c9109e2cf44d17017e4c70e5300eca42e4ea36f6c3bf22"
   },
   "outputs": {
-    "src/curling_score/service/static/site.js": "3c07b6e050884cda705dde491387c84c6c8f877bbf8340e3d732de23b4c4fe08",
+    "src/curling_score/service/static/site.js": "69df1d44647ed19ae304b6c2918f5cdba736eab5e66cd04bc0978f77381f9415",
     "src/curling_score/viewer/app.js": "2ed762a7d4f05450cfbd1cab4355b1f3756a4011b9ae4d7bd04db3d16438fe77"
   }
 }

@@ -179,19 +179,21 @@ function barDraw(plan, split) {
 }
 
 /* On a phone: what the throw will do (or did), the rock slider and Throw, pinned to the bottom of
- * the screen so they're there wherever the page is scrolled (spec 2026-12-02). With a slider, the
- * line takes the whole width and the slider sits beside the buttons. */
-function PhoneBar({ barRef, text, slider, buttons }) {
+ * the screen so they're there wherever the page is scrolled (spec 2026-12-02). The line takes the
+ * whole width and the slider (or nothing) and the buttons the row below, in every state, so the bar
+ * keeps about the same height. `layout` is "aim" (a hit's set-up, the height the sheet is sized
+ * for), "draw" or "run". */
+function PhoneBar({ barRef, layout, text, slider, buttons }) {
   return (
-    <div ref={barRef} data-bar=""
+    <div ref={barRef} data-bar="" data-layout={layout}
          style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 5, background: "var(--panel)",
                   borderTop: "1px solid var(--line)", boxShadow: "0 -4px 14px rgb(0 0 0 / 0.09)",
                   paddingTop: 10, paddingBottom: "calc(10px + env(safe-area-inset-bottom, 0px))",
                   paddingLeft: "max(16px, env(safe-area-inset-left, 0px))",
                   paddingRight: "max(16px, env(safe-area-inset-right, 0px))",
                   display: "grid", gridTemplateColumns: "1fr auto", gap: "6px 10px", alignItems: "center" }}>
-      <div style={{ gridColumn: slider ? "1 / -1" : undefined, minWidth: 0 }}>{text}</div>
-      {slider ? <div style={{ minWidth: 0 }}>{slider}</div> : null}
+      <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>{text}</div>
+      <div style={{ minWidth: 0 }}>{slider}</div>
       <div style={{ ...row, flexWrap: "nowrap", justifyContent: "flex-end" }}>{buttons}</div>
     </div>
   );
@@ -245,14 +247,30 @@ function Simulator({ opened }) {
   // rock is still coming in from the hog line.
   const [playedId, setPlayedId] = useState(0);
   const played = !!run && playedId === playId;
-  // The phone bar's height: the sheet is capped to fit above it, Throw scrolls the sheet clear of
-  // it, and the page ends with that much room so the bar never covers the controls.
+  // The phone bar's height: Throw scrolls the sheet clear of it, and the page ends with that much
+  // room so the bar never covers the controls. The sheet is capped to fit above the bar as a hit's
+  // set-up draws it (`capH`, the first such height this bar shows), not its height of the moment:
+  // the bar is shorter for a draw and can be taller with an outcome and the guard note, and the
+  // sheet mustn't resize under a throw.
   const [barH, setBarH] = useState(0);
+  const [capH, setCapH] = useState(null);
   const barRef = useCallback(el => {
     if (!el) return undefined;
-    const ro = new ResizeObserver(() => setBarH(el.offsetHeight));
+    setCapH(null);
+    const ro = new ResizeObserver(() => {
+      setBarH(el.offsetHeight);
+      if (el.dataset.layout === "aim") setCapH(c => c ?? el.offsetHeight);
+    });
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+  const barRoom = Math.max(capH ?? 0, barH);
+  // The set-up lives only in this page, so a pull-to-refresh started on the sheet (where a swipe now
+  // scrolls) would wipe it: the page doesn't overscroll into one while the simulator is open.
+  useEffect(() => {
+    const root = document.documentElement, was = root.style.overscrollBehaviorY;
+    root.style.overscrollBehaviorY = "contain";
+    return () => { root.style.overscrollBehaviorY = was; };
   }, []);
 
   const draw = mode === "draw";
@@ -286,7 +304,9 @@ function Simulator({ opened }) {
     setStones(next);
     if (!next.some(s => s.id === targetId)) setTargetId(null);
   };
-  const pick = id => { setTargetId(id); setImpactAngle(FULL); };
+  // A freshly picked target starts at a full hit along the line the stone comes in on (100%, the
+  // slider on its "full" tick), on the side facing the hog line.
+  const pick = id => { setTargetId(id); setImpactAngle(impactFor(0, line, PARAMS)); };
   const aim = p => {
     const d = drawFromTarget(p, turn, rpm, PARAMS, [SPLIT.min, SPLIT.max]);
     setLineX(d.lineX);
@@ -339,11 +359,11 @@ function Simulator({ opened }) {
           </p>
           {/* On a phone the slider is in the bar. */}
           {draw || phone ? null : <div style={{ marginBottom: 10 }}>{rockSlider}</div>}
-          <div ref={sheetRef} style={phone ? { scrollMarginBottom: barH + 8 } : undefined}>
+          <div ref={sheetRef} style={phone ? { scrollMarginBottom: barRoom + 8 } : undefined}>
             <HitSimSheet stones={run ? run.before : stones} mode={run ? run.mode : mode} targetId={targetId}
                          impactAngle={impactAngle} plan={shown} result={run ? run.result : null} playId={playId}
                          color={color} ghosts={game ? game.ghosts : []}
-                         maxHeight={phone ? `calc(100svh - ${barH + 16}px)` : "85vh"}
+                         maxHeight={phone ? `calc(100svh - ${(capH ?? barH) + 16}px)` : "85vh"}
                          onEdit={edit} onTarget={pick} onImpact={setImpactAngle} onDrawTarget={aim}
                          onPlayed={setPlayedId} />
           </div>
@@ -364,8 +384,9 @@ function Simulator({ opened }) {
       </div>
       {phone ? (
         <>
-          <div style={{ height: barH }} />
-          <PhoneBar barRef={barRef} buttons={throwButtons} slider={run || draw ? null : rockSlider}
+          <div style={{ height: barRoom }} />
+          <PhoneBar barRef={barRef} layout={run ? "run" : draw ? "draw" : "aim"}
+                    buttons={throwButtons} slider={run || draw ? null : rockSlider}
                     text={run ? (played ? <>{outcome}{guardNote ? <> {guardNote}</> : null}</> : "Coming in from the hog line…")
                       : draw ? barDraw(plan, split) : <BarAim stones={stones} target={target} plan={plan} aim={rockAim} />} />
         </>
