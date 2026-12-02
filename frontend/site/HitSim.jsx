@@ -27,8 +27,8 @@ import { PHONE_QUERY, R } from "../core/constants.mjs";
 import { PARAMS } from "../core/hitsim.mjs";
 import { drawFromTarget, planDraw, throwDraw } from "../core/hitsim-draw.mjs";
 import { planThrow, throwAndRun } from "../core/hitsim-throw.mjs";
-import { GUARD_NOTE, WEIGHT_MARKS, accuracyNote, editHouse, needsNote, setupFromTry }
-  from "../core/hitsim-ui.mjs";
+import { AIM_MAX, GUARD_NOTE, WEIGHT_MARKS, accuracyNote, aimOf, editHouse, impactFor, keepCut, needsNote,
+  setupFromTry } from "../core/hitsim-ui.mjs";
 import { decodeTry } from "../core/tryshot.mjs";
 
 // From a little heavier than Peel (the fits saw hits down to about 7 s) to a guard's weight:
@@ -101,10 +101,31 @@ function Weight({ split, onChange }) {
   );
 }
 
+/* How much rock, and on which side: thin on the target's left at the left end, a full hit in the
+ * middle, thin on its right at the right end, in 1 % steps (spec 2026-12-02). ‹ and › step it; on a
+ * desktop the arrow keys do too, as for any range input. */
+function RockSlider({ value, disabled, onChange }) {
+  const to = v => onChange(Math.max(-AIM_MAX, Math.min(AIM_MAX, v)));
+  const words = value ? `${100 - Math.abs(value)}% of the rock, on its ${value < 0 ? "left" : "right"} side` : "full";
+  const step = { width: 44, height: 40, padding: 0, fontSize: 22, lineHeight: 1 };
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "auto 1fr auto", gap: "2px 8px", alignItems: "center" }}>
+      <button type="button" style={step} disabled={disabled} aria-label="Step 1% left" onClick={() => to(value - 1)}>‹</button>
+      <input id="hs-rock" type="range" min={-AIM_MAX} max={AIM_MAX} step={1} value={value} disabled={disabled}
+             aria-label="How much rock, and on which side" aria-valuetext={words}
+             onChange={e => to(+e.target.value)} style={{ padding: 0 }} />
+      <button type="button" style={step} disabled={disabled} aria-label="Step 1% right" onClick={() => to(value + 1)}>›</button>
+      <div className="muted" style={{ gridColumn: 2, display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+        <span>thin · left</span><span>full</span><span>right · thin</span>
+      </div>
+    </div>
+  );
+}
+
 const nameOf = s => (s.id === "shooter" ? `the thrown ${s.color}` : s.color);
 
 /* What the set-up says before a throw: what to tap next, or what's wrong with the hit. */
-function Prompt({ stones, target, plan }) {
+function Prompt({ stones, target, plan, aim }) {
   if (!stones.length) {
     return "Tap the ice to place a stone. Drag a stone to move it, or off the sheet to remove it.";
   }
@@ -116,11 +137,11 @@ function Prompt({ stones, target, plan }) {
   if (plan.invalid === "off-sheet") {
     return "To hit it there it would have to start off the sheet. Try the other turn, or tap a point facing the hog line more squarely.";
   }
-  const rock = `How much rock: ${Math.round(plan.rockCovered * 100)}%.`;
+  const rock = aim.value ? `How much rock: ${aim.pct}%, on its ${aim.side} side.` : "How much rock: 100% (full).";
   if (plan.blockedBy !== null) {
     return `${rock} Another stone is in the way (ringed): thrown, it hits that stone first.`;
   }
-  return `${rock} Tap around the target to change where it's struck.`;
+  return `${rock} Tap around the target for a rough pick, then fine-tune with ‹ ›.`;
 }
 
 /* The same for a draw: where its target is, or that it can't be thrown. */
@@ -186,6 +207,19 @@ function Simulator({ opened }) {
 
   const draw = mode === "draw";
   const target = draw ? null : stones.find(s => s.id === targetId) ?? null;
+  // The strike point as the rock slider says it (null with no target, or on the target's far side,
+  // where the slider shows a full hit), and the line that sets it.
+  const line = { split, turn, rpm };
+  const rockAim = target ? aimOf({ impactAngle, ...line }, PARAMS) : null;
+  const rockValue = rockAim ? Math.max(-AIM_MAX, Math.min(AIM_MAX, rockAim.value)) : 0;
+  const setRock = v => setImpactAngle(impactFor(v, line, PARAMS));
+  // A new weight, turn or spin keeps the rock and side: the strike point turns with the line.
+  const setLine = patch => {
+    setImpactAngle(a => keepCut(a, line, { ...line, ...patch }, PARAMS));
+    if (patch.split !== undefined) setSplit(patch.split);
+    if (patch.turn !== undefined) setTurn(patch.turn);
+    if (patch.rpm !== undefined) setRpm(patch.rpm);
+  };
   const plan = useMemo(() => {
     if (draw) return planDraw({ color, lineX, split, turn, rpm }, PARAMS);
     return target ? planThrow({ color, targetId, impactAngle, split, turn, rpm }, stones, PARAMS) : null;
@@ -206,7 +240,7 @@ function Simulator({ opened }) {
   const aim = p => {
     const d = drawFromTarget(p, turn, rpm, PARAMS, [SPLIT.min, SPLIT.max]);
     setLineX(d.lineX);
-    setSplit(d.split);
+    setLine({ split: d.split });
   };
   // Hits and draws alike are played from the hog line.
   const fire = () => {
@@ -254,10 +288,15 @@ function Simulator({ opened }) {
           <p style={{ margin: "10px 0", minHeight: phone ? "6em" : "4.5em" }}>
             {run ? (!played ? null : run.result.removed.length
               ? `Left play: ${run.result.removed.map(nameOf).join(", ")}.` : "Nothing left play.")
-              : draw ? <DrawPrompt plan={plan} /> : <Prompt stones={stones} target={target} plan={plan} />}
+              : draw ? <DrawPrompt plan={plan} /> : <Prompt stones={stones} target={target} plan={plan} aim={rockAim} />}
             {note ? <> <span role="note" style={{ color: "var(--warn)", fontWeight: 600 }}>{GUARD_NOTE}</span></>
               : null}
           </p>
+          {draw ? null : (
+            <div style={{ marginBottom: 10 }}>
+              <RockSlider value={rockValue} disabled={!target || !!run} onChange={setRock} />
+            </div>
+          )}
           <div ref={sheetRef}>
             <HitSimSheet stones={run ? run.before : stones} mode={run ? run.mode : mode} targetId={targetId}
                          impactAngle={impactAngle} plan={shown} result={run ? run.result : null} playId={playId}
@@ -269,12 +308,12 @@ function Simulator({ opened }) {
         <div style={phone ? { marginTop: 8 } : { flex: "1 1 260px", minWidth: 220 }}>
           <label>Colour, for stones you place and the one you throw</label>
           <Toggle options={[["red", "Red"], ["yellow", "Yellow"]]} value={color} onChange={setColor} />
-          <Weight split={split} onChange={setSplit} />
+          <Weight split={split} onChange={v => setLine({ split: v })} />
           <label>Turn, for a right-handed thrower</label>
-          <Toggle options={[["in", "In-turn ↻"], ["out", "Out-turn ↺"]]} value={turn} onChange={setTurn} />
+          <Toggle options={[["in", "In-turn ↻"], ["out", "Out-turn ↺"]]} value={turn} onChange={v => setLine({ turn: v })} />
           <label htmlFor="hs-rpm">Spin: {Math.round(rpm * 10) / 10} rpm</label>
           <input id="hs-rpm" type="range" min={0} max={20} step={1} value={rpm}
-                 onChange={e => setRpm(+e.target.value)} style={{ padding: 0 }} />
+                 onChange={e => setLine({ rpm: +e.target.value })} style={{ padding: 0 }} />
           <p className="muted" style={{ fontSize: 13 }}>{accuracy}</p>
           <p className="muted" style={{ fontSize: 13 }}>One outcome per throw: where the stones most
           likely finish on our ice, swept the way people normally sweep.</p>
