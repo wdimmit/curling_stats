@@ -1339,3 +1339,58 @@ def test_try_back_link_never_carries_edit_access():
       ]);""")
     assert out == ["/s/def/#e=3&s=6", "/s/def/#e=3&s=6", None, None, "/s/def/",
                    "/g/s_1/#e=3&s=6", "/s/def/#e=3&s=6"]
+
+
+# ---- The rock slider (spec 2026-12-02): the strike point as a signed rock value (hitsim-ui.mjs) ----
+# 100 - |value| is how much rock; a negative value strikes the target's left side.
+
+AIM_LINES = "const LINES = [{split: 9.5, turn: 'in', rpm: 10}, {split: 7.5, turn: 'out', rpm: 10}, {split: 12.5, turn: 'in', rpm: 0}];\n"
+
+
+def test_aim_round_trips_every_step():
+    out = run_js(UI, AIM_LINES + """
+      let bad = 0;
+      for (const line of LINES) for (let v = -99; v <= 99; v++) {
+        if (aimOf({impactAngle: impactFor(v, line, SEED), ...line}, SEED).value !== v) bad++;
+      }
+      out(bad);""")
+    assert out == 0
+
+
+def test_aim_agrees_with_plan_throw():
+    out = run_js(UI, """
+      const line = {split: 9.5, turn: 'in', rpm: 10}, T = [{id: 'T', color: 'yellow', x: 0.2, y: 0.3}];
+      out([-99, -50, -26, -1, 0, 1, 26, 50, 99].map(v => {
+        const p = planThrow({color: 'red', targetId: 'T', impactAngle: impactFor(v, line, SEED), ...line}, T, SEED);
+        return {v, invalid: p.invalid ?? null, rock: p.invalid ? null : Math.round(p.rockCovered * 100)};
+      }));""")
+    for r in out:
+        assert r["invalid"] is None, r
+        assert r["rock"] == 100 - abs(r["v"]), r
+
+
+def test_aim_sides():
+    out = run_js(UI, AIM_LINES + """
+      const line = LINES[0], at = v => impactFor(v, line, SEED), aim = v => aimOf({impactAngle: at(v), ...line}, SEED);
+      out({left: Math.cos(at(-40)), right: Math.cos(at(40)), l: aim(-40), r: aim(40), full: aim(0), AIM_MAX});""")
+    assert out["left"] < 0 < out["right"]
+    assert out["l"] == {"value": -40, "pct": 60, "side": "left"}
+    assert out["r"] == {"value": 40, "pct": 60, "side": "right"}
+    assert out["full"] == {"value": 0, "pct": 100, "side": None}
+    assert out["AIM_MAX"] == 99
+
+
+def test_aim_of_the_far_side_is_null():
+    out = run_js(UI, AIM_LINES + "out(aimOf({impactAngle: -Math.PI / 2, ...LINES[0]}, SEED));")
+    assert out is None
+
+
+def test_keep_cut_keeps_rock_and_side():
+    out = run_js(UI, """
+      const from = {split: 9.5, turn: 'in', rpm: 10}, to = {split: 12.5, turn: 'out', rpm: 15};
+      const kept = [-80, -26, 0, 26, 80].map(v =>
+        aimOf({impactAngle: keepCut(impactFor(v, from, SEED), from, to, SEED), ...to}, SEED).value);
+      const a = impactFor(-26, from, SEED);
+      out({kept, moved: Math.abs(keepCut(a, from, to, SEED) - a)});""")
+    assert out["kept"] == [-80, -26, 0, 26, 80]
+    assert out["moved"] > 0.01          # in-turn to out-turn flips the heading: the point turns

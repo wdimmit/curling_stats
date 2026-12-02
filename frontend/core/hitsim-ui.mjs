@@ -8,7 +8,7 @@ import { LIMIT, R } from "./constants.mjs";
 import { onSheet } from "./house.mjs";
 import { outOfPlay } from "./hitsim.mjs";
 import { lineXFrom } from "./hitsim-draw.mjs";
-import { SPEED_Y } from "./hitsim-throw.mjs";
+import { SPEED_Y, headingAt, spinAt } from "./hitsim-throw.mjs";
 import { LINE_NOTE, SPLIT_NOTES, TRY_NOTES, leftHandedNote } from "./tryshot.mjs";
 
 // Where the check on real hits stops (Ruling R22): its hits all make contact below the speed
@@ -17,6 +17,43 @@ import { LINE_NOTE, SPLIT_NOTES, TRY_NOTES, leftHandedNote } from "./tryshot.mjs
 export const CHECKED_Y = SPEED_Y;
 export const GUARD_NOTE = "Hits this far up the house aren't checked against real ones yet.";
 const NOT_CHECKED = "Not yet checked against real hits.";
+
+// ---- The rock slider (spec 2026-12-02): the strike point as a signed rock value ----
+// A hit's strike point is `impactAngle` (atan2 from the target's centre to where they touch). The
+// slider says it the way players do: how much of the target the thrown stone covers, and on which
+// side. Its value runs -AIM_MAX..AIM_MAX: 100 - |value| is the rock %, a negative value strikes the
+// target's left side and a positive one its right (as the thrower sees it, and as the page draws
+// it), 0 a full hit. `line` is {split, turn, rpm}, which sets the direction the stone comes in on.
+export const AIM_MAX = 99;
+
+// The direction (radians, sheet frame) the thrown stone travels at contact: planThrow's.
+export function lineAngle({ split, turn, rpm }, P) {
+  const h = headingAt(split, spinAt(turn, rpm, P), P);
+  return Math.atan2(-Math.cos(h), Math.sin(h));
+}
+
+// The strike point as {value, pct, side}, side "left", "right" or null for a full hit; null on the
+// target's far side, which the thrown stone can't reach. The cut c is planThrow's, so pct is its
+// rockCovered to the whole %.
+export function aimOf({ impactAngle, ...line }, P) {
+  let c = impactAngle - Math.PI - lineAngle(line, P);
+  c = Math.atan2(Math.sin(c), Math.cos(c));
+  if (Math.cos(c) <= 0) return null;
+  const k = Math.round(100 * Math.abs(Math.sin(c)));
+  const value = c > 0 ? -k : k;
+  return { value, pct: 100 - k, side: value < 0 ? "left" : value > 0 ? "right" : null };
+}
+
+// The strike point for a slider value, along this line.
+export function impactFor(value, line, P) {
+  return lineAngle(line, P) + Math.PI - Math.sign(value) * Math.asin(Math.min(1, Math.abs(value) / 100));
+}
+
+// The strike point after the line changes from `from` to `to` (a new weight, turn or spin): it
+// turns with the line, so the rock % and side stay (the user's slider doesn't move on its own).
+export function keepCut(impactAngle, from, to, P) {
+  return impactAngle + lineAngle(to, P) - lineAngle(from, P);
+}
 
 // Named weights beside the split slider, heaviest first: the user's hog-to-hog times (12/01).
 export const WEIGHT_MARKS = [
