@@ -17,7 +17,7 @@
  *
  * Laid out by the site's PHONE_QUERY, as the viewer is: on a phone everything stacks under
  * the sheet; elsewhere the controls sit beside it. */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { signIn } from "./auth.js";
 import { HitSimSheet } from "./HitSimSheet.jsx";
 import { signInTrouble } from "./signinState.mjs";
@@ -156,6 +156,47 @@ function DrawPrompt({ plan }) {
   return `The ringed cross is where it stops if nothing is in its way. ${how}`;
 }
 
+/* The phone bar's one line before a hit: the rock and side, or why it can't be thrown (spec 2026-12-02). */
+function BarAim({ stones, target, plan, aim }) {
+  if (!stones.length) return "Tap the ice to place a stone.";
+  if (!target) return "Tap a stone to hit it.";
+  if (plan.invalid === "behind") return "It can't reach that side.";
+  if (plan.invalid === "too-light") return "Too light to get there.";
+  if (plan.invalid === "off-sheet") return "It would start off the sheet.";
+  return (
+    <>
+      <b style={{ fontSize: 18 }}>{aim.pct}%</b> rock · {aim.side ? `${aim.side} side` : "full"}
+      {plan.blockedBy !== null
+        ? <span style={{ color: "var(--warn)", fontWeight: 600 }}> · a stone is in the way</span> : null}
+    </>
+  );
+}
+
+/* And before a draw. */
+function barDraw(plan, split) {
+  if (plan.invalid) return "Too light to reach the hog line.";
+  return plan.out ? "Untouched, it goes out of play." : `Draw: ${split.toFixed(1)} s hog to hog.`;
+}
+
+/* On a phone: what the throw will do (or did), the rock slider and Throw, pinned to the bottom of
+ * the screen so they're there wherever the page is scrolled (spec 2026-12-02). With a slider, the
+ * line takes the whole width and the slider sits beside the buttons. */
+function PhoneBar({ barRef, text, slider, buttons }) {
+  return (
+    <div ref={barRef} data-bar=""
+         style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 5, background: "var(--panel)",
+                  borderTop: "1px solid var(--line)", boxShadow: "0 -4px 14px rgb(0 0 0 / 0.09)",
+                  paddingTop: 10, paddingBottom: "calc(10px + env(safe-area-inset-bottom, 0px))",
+                  paddingLeft: "max(16px, env(safe-area-inset-left, 0px))",
+                  paddingRight: "max(16px, env(safe-area-inset-right, 0px))",
+                  display: "grid", gridTemplateColumns: "1fr auto", gap: "6px 10px", alignItems: "center" }}>
+      <div style={{ gridColumn: slider ? "1 / -1" : undefined, minWidth: 0 }}>{text}</div>
+      {slider ? <div style={{ minWidth: 0 }}>{slider}</div> : null}
+      <div style={{ ...row, flexWrap: "nowrap", justifyContent: "flex-end" }}>{buttons}</div>
+    </div>
+  );
+}
+
 /* Opened from a game: the way back, what was really played, and the hand-over's notes. */
 function FromGame({ game }) {
   return (
@@ -204,6 +245,15 @@ function Simulator({ opened }) {
   // rock is still coming in from the hog line.
   const [playedId, setPlayedId] = useState(0);
   const played = !!run && playedId === playId;
+  // The phone bar's height: the sheet is capped to fit above it, Throw scrolls the sheet clear of
+  // it, and the page ends with that much room so the bar never covers the controls.
+  const [barH, setBarH] = useState(0);
+  const barRef = useCallback(el => {
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setBarH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const draw = mode === "draw";
   const target = draw ? null : stones.find(s => s.id === targetId) ?? null;
@@ -257,50 +307,43 @@ function Simulator({ opened }) {
   };
 
   const ready = plan && !plan.invalid;
-  // On a phone Replay and Back to set-up, the switch and Clear don't fit on one line, so the
-  // switch has a line of its own there (kept before a run too, so the sheet doesn't move when you
-  // throw).
   const modeSwitch = <ModeSwitch value={run ? run.mode : mode} onChange={setMode} disabled={!!run} />;
+  const throwButtons = run ? (
+    <>
+      <button type="button" className="primary" onClick={() => setPlayId(n => n + 1)}>Replay</button>
+      <button type="button" onClick={() => setRun(null)}>Back to set-up</button>
+    </>
+  ) : <button type="button" className="primary" disabled={!ready} onClick={fire}>Throw</button>;
+  const outcome = run && played ? (run.result.removed.length
+    ? `Left play: ${run.result.removed.map(nameOf).join(", ")}.` : "Nothing left play.") : null;
+  const guardNote = note ? <span role="note" style={{ color: "var(--warn)", fontWeight: 600 }}>{GUARD_NOTE}</span> : null;
+  const rockSlider = <RockSlider value={rockValue} disabled={!target || !!run} onChange={setRock} />;
+  // On a phone Throw (or Replay and Back to set-up) is in the bar, so the switch and Clear share the
+  // top row; elsewhere all of them do.
   return (
     <>
       {game ? <FromGame game={game} /> : null}
       <div style={phone ? undefined : { display: "flex", gap: 24, alignItems: "flex-start" }}>
         <div style={phone ? undefined : { flex: "0 1 440px", minWidth: 0 }}>
-          {phone ? <div style={{ marginBottom: 8 }}>{modeSwitch}</div> : null}
           <div style={row}>
-            {run ? (
-              <>
-                <button type="button" className="primary" onClick={() => setPlayId(n => n + 1)}>Replay</button>
-                <button type="button" onClick={() => setRun(null)}>Back to set-up</button>
-              </>
-            ) : (
-              <>
-                <button type="button" className="primary" disabled={!ready}
-                        onClick={fire}>Throw</button>
-              </>
-            )}
-            {phone ? null : <><span style={{ flex: 1 }} />{modeSwitch}</>}
+            {phone ? modeSwitch : <>{throwButtons}<span style={{ flex: 1 }} />{modeSwitch}</>}
             <span style={{ flex: 1 }} />
             <button type="button" onClick={clear}>Clear</button>
           </div>
           {/* Tall enough for the longest prompt and the guard note (4 lines on a phone, 3 beside
               the controls), so the sheet doesn't jump when the note comes and goes. */}
           <p style={{ margin: "10px 0", minHeight: phone ? "6em" : "4.5em" }}>
-            {run ? (!played ? null : run.result.removed.length
-              ? `Left play: ${run.result.removed.map(nameOf).join(", ")}.` : "Nothing left play.")
+            {run ? outcome
               : draw ? <DrawPrompt plan={plan} /> : <Prompt stones={stones} target={target} plan={plan} aim={rockAim} />}
-            {note ? <> <span role="note" style={{ color: "var(--warn)", fontWeight: 600 }}>{GUARD_NOTE}</span></>
-              : null}
+            {guardNote ? <> {guardNote}</> : null}
           </p>
-          {draw ? null : (
-            <div style={{ marginBottom: 10 }}>
-              <RockSlider value={rockValue} disabled={!target || !!run} onChange={setRock} />
-            </div>
-          )}
-          <div ref={sheetRef}>
+          {/* On a phone the slider is in the bar. */}
+          {draw || phone ? null : <div style={{ marginBottom: 10 }}>{rockSlider}</div>}
+          <div ref={sheetRef} style={phone ? { scrollMarginBottom: barH + 8 } : undefined}>
             <HitSimSheet stones={run ? run.before : stones} mode={run ? run.mode : mode} targetId={targetId}
                          impactAngle={impactAngle} plan={shown} result={run ? run.result : null} playId={playId}
                          color={color} ghosts={game ? game.ghosts : []}
+                         maxHeight={phone ? `calc(100svh - ${barH + 16}px)` : "85vh"}
                          onEdit={edit} onTarget={pick} onImpact={setImpactAngle} onDrawTarget={aim}
                          onPlayed={setPlayedId} />
           </div>
@@ -319,6 +362,14 @@ function Simulator({ opened }) {
           likely finish on our ice, swept the way people normally sweep.</p>
         </div>
       </div>
+      {phone ? (
+        <>
+          <div style={{ height: barH }} />
+          <PhoneBar barRef={barRef} buttons={throwButtons} slider={run || draw ? null : rockSlider}
+                    text={run ? (played ? <>{outcome}{guardNote ? <> {guardNote}</> : null}</> : "Coming in from the hog line…")
+                      : draw ? barDraw(plan, split) : <BarAim stones={stones} target={target} plan={plan} aim={rockAim} />} />
+        </>
+      ) : null}
     </>
   );
 }

@@ -9,9 +9,11 @@
  * one (off the sheet removes it), a tap on a stone makes it the target, and a tap around the
  * target picks where the thrown stone strikes it. For a draw: a tap anywhere on the ice (a stone
  * included) puts the target there, a drag that starts on the target marker moves it, and a stone
- * dragged still moves; a swipe that starts on bare ice is ignored, as for a hit, so scrolling
- * past the sheet never moves a queued draw. A tap is a press that moves less than TAP_PX on the
- * screen. Given a result, it plays the frames in real time and takes no gestures.
+ * dragged still moves. A swipe that starts on bare ice is the page's: on a phone it scrolls the
+ * page (spec 2026-12-02), and it never edits the set-up or moves a queued draw. Only a press that
+ * starts on a stone or the draw target is grabbed, and that one never scrolls. A tap is a press
+ * that moves less than TAP_PX on the screen. Given a result, it plays the frames in real time and
+ * takes no gestures.
  *
  * `ghosts`, the real house after a played rock, are drawn over everything as faded stones. */
 import { useEffect, useRef, useState } from "react";
@@ -184,7 +186,8 @@ function Ghosts({ ghosts }) {
  * `onPlayed(playId)` at its end) and the set-up is not editable. In draw mode
  * `onDrawTarget({x, y})` is where the ice was touched. */
 export function HitSimSheet({ stones, mode = "hit", targetId, impactAngle, plan, result, playId, color,
-                              ghosts = [], onEdit, onTarget, onImpact, onDrawTarget, onPlayed }) {
+                              ghosts = [], maxHeight = "85vh",
+                              onEdit, onTarget, onImpact, onDrawTarget, onPlayed }) {
   const svgRef = useRef(null);
   const gesture = useRef(null);
   const aim = useRef({ raf: 0, p: null });      // a draw target dragged: one update per frame
@@ -195,6 +198,26 @@ export function HitSimSheet({ stones, mode = "hit", targetId, impactAngle, plan,
   const drawAt = draw && plan && !plan.invalid ? plan.target : null;
 
   useEffect(() => () => cancelAnimationFrame(aim.current.raf), []);
+
+  // Whether a press at p is the sheet's: on the draw target (drawn over the stones) or on a stone.
+  // Any other press is the page's to scroll.
+  const onDrawAt = p => !!drawAt && Math.hypot(p.x - drawAt.x, p.y - drawAt.y) <= R.stone + SLOP;
+  const grabs = p => onDrawAt(p) || !!nearest(stones, p, R.stone + SLOP);
+  // The sheet lets a touch pan the page (touch-action pan-y), so a press it grabs has to cancel
+  // that scroll as it starts. React's touch listeners are passive, so this one is the DOM's own;
+  // it reads this render's set-up through `live`. Two fingers are always the page's (pinch zoom).
+  const live = useRef(null);
+  live.current = { grabs, result };
+  useEffect(() => {
+    const svg = svgRef.current;
+    const onTouchStart = ev => {
+      const { grabs: takes, result: playing } = live.current;
+      if (playing || ev.touches.length !== 1) return;
+      if (takes(sheetPoint(ev.touches[0], svg))) ev.preventDefault();
+    };
+    svg.addEventListener("touchstart", onTouchStart, { passive: false });
+    return () => svg.removeEventListener("touchstart", onTouchStart);
+  }, []);
   const aimAt = p => {
     aim.current.p = p;
     if (!aim.current.raf) {
@@ -217,7 +240,7 @@ export function HitSimSheet({ stones, mode = "hit", targetId, impactAngle, plan,
     // In draw mode the target marker, drawn over the stones, is picked before them (as near as a
     // stone is), and only a drag that starts on it moves it. Anything else is a tap or a swipe,
     // settled on the way up.
-    if (drawAt && Math.hypot(p.x - drawAt.x, p.y - drawAt.y) <= R.stone + SLOP) {
+    if (onDrawAt(p)) {
       gesture.current = { aim: true };
       svgRef.current.setPointerCapture(ev.pointerId);
       return;
@@ -286,8 +309,8 @@ export function HitSimSheet({ stones, mode = "hit", targetId, impactAngle, plan,
 
   return (
     <svg ref={svgRef} viewBox={VIEWBOX} aria-label="The sheet, from the back boards to the hog line"
-         style={{ width: "100%", height: "auto", maxHeight: "85vh", display: "block",
-                  touchAction: result ? "auto" : "none",
+         style={{ width: "100%", height: "auto", maxHeight, display: "block",
+                  touchAction: result ? "auto" : "pan-y pinch-zoom",
                   // A double click selects the drawing, and a drag that starts on a selection
                   // becomes the browser's own drag and cancels ours.
                   userSelect: "none", WebkitUserSelect: "none" }}
