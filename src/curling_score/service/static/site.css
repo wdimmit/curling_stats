@@ -573,8 +573,79 @@ body[data-page="shots"] main { max-width:980px; }
 }
 /* The slide, release and final lines' colours (spec 2026-12-04): on My shots
    only, so the root tokens stay in step with viewer/style.css. */
-#shots { --l-slide:#257de0; --l-release:#f47230; --l-final:#00a383; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #shots { --l-slide:#338ced; --l-release:#e76624; --l-final:#00a888; } }
+#shots, .rockview { --l-slide:#257de0; --l-release:#f47230; --l-final:#00a383; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(#shots, .rockview) { --l-slide:#338ced; --l-release:#e76624; --l-final:#00a888; } }
+/* A rock row's Lines button: a small picture of the three lines, then the word. */
+#shots table.rocks td.actions button.lines { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+button.lines .lg-broom { stroke:var(--muted); stroke-dasharray:2 2; }
+button.lines .lg-join { stroke:var(--muted); }
+/* One rock's three lines (RockLines.jsx): full-screen on a phone, a panel
+   over the dimmed page from 640 px with both pictures side by side. */
+.rockview { position:fixed; inset:0; z-index:20; display:flex; justify-content:center; align-items:flex-start;
+  background:var(--bg); padding:env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+  env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+.rockview .rv-sheet { display:flex; flex-direction:column; width:100%; height:100%; background:var(--bg); }
+.rockview .rv-bar { flex:none; display:flex; justify-content:space-between; align-items:center; padding:4px 8px;
+  border-bottom:1px solid var(--line); background:var(--panel); }
+.rockview .rv-bar button { min-height:44px; min-width:44px; padding:0 8px; border:0; background:none;
+  font-size:16px; font-weight:600; cursor:pointer; }
+.rockview .rv-nav { display:flex; align-items:center; color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums; }
+.rockview .rv-nav button { font-size:22px; color:var(--ink); }
+.rockview .rv-body { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:10px;
+  padding:12px 16px 18px; touch-action:pan-y; animation:rv-in .18s ease-out; }
+.rockview .rv-body[data-dir="-1"] { animation-name:rv-in-back; }
+@keyframes rv-in { from { transform:translateX(24px); opacity:.4; } }
+@keyframes rv-in-back { from { transform:translateX(-24px); opacity:.4; } }
+@media (prefers-reduced-motion: reduce) { .rockview .rv-body { animation:none; } }
+.rockview h2 { margin:0; font:700 22px/1.15 var(--display); }
+.rockview .rv-head p { margin:0; font-size:14px; }
+.rockview .rv-story { margin:0; font-size:15.5px; line-height:1.42; }
+.rockview .rv-story .k { font-weight:650; text-decoration:underline 3px; text-underline-offset:3px;
+  text-decoration-skip-ink:none; }
+.rockview .rv-story .slide { text-decoration-color:var(--l-slide); }
+.rockview .rv-story .release { text-decoration-color:var(--l-release); }
+.rockview .rv-story .final { text-decoration-color:var(--l-final); }
+.rockview .rv-three { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; }
+.rockview .rv-three button { display:grid; gap:1px; min-height:44px; padding:7px 8px; text-align:left;
+  border:1px solid var(--line); border-radius:8px; background:var(--panel); cursor:pointer; }
+.rockview .rv-three button[aria-pressed="true"] { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
+.rockview .rv-tl { display:flex; align-items:center; gap:5px; color:var(--muted);
+  font:700 11px var(--display); letter-spacing:.08em; text-transform:uppercase; }
+.rockview .rv-tl i { flex:none; width:9px; height:9px; border-radius:50%; }
+.rockview .rv-tv { font:700 16px/1.15 var(--display); font-variant-numeric:tabular-nums; }
+.rockview .rv-ts { color:var(--muted); font:600 12px/1.2 var(--display); }
+.rockview .chart-switch { margin:0; }
+.rv-panels[data-show="ice"] > :nth-child(2), .rv-panels[data-show="steps"] > :nth-child(1) { display:none; }
+.rockview .rv-fig { margin:0; padding:4px; background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+.rockview .rv-fig svg { display:block; width:100%; height:auto; }
+.rockview .rv-fig figcaption { padding:4px 6px 2px; color:var(--muted); font-size:12.5px; }
+.rockview svg text { fill:var(--muted); font-family:inherit; font-size:11.5px; }
+.rockview svg .rv-lab { fill:var(--ink); font-weight:600; }
+.rockview svg .rv-name { fill:var(--ink); font-weight:700; }
+.rockview .rv-rung { stroke:var(--line); }
+.rockview .rv-zero, .rockview .rv-aim { stroke:var(--muted); stroke-dasharray:3 4; }
+.rockview .rv-broom { fill:none; stroke:var(--ink); stroke-width:2; }
+.rockview .rv-dot { stroke:var(--panel); stroke-width:1.5; }
+.rockview .rv-path { fill:none; stroke:var(--ink); stroke-opacity:.45; stroke-width:3; stroke-linecap:round; }
+.rockview .rv-join { stroke:var(--muted); stroke-dasharray:2 3; }
+.rockview .rv-turn { display:grid; gap:8px; margin-top:8px; padding-top:14px; border-top:1px solid var(--line); }
+.rockview .rv-turn h3 { margin:0; font:700 18px var(--display); }
+.rockview .rv-lead { margin:0; font-size:15px; }
+.rockview .rv-cap { margin:0; color:var(--muted); font-size:12.5px; }
+.rockview .rv-turn .shotchart svg { display:block; width:100%; height:auto; }
+.rockview .rv-actions { flex:none; display:flex; gap:8px; padding:10px 16px 12px; border-top:1px solid var(--line);
+  background:var(--panel); }
+.rockview .rv-actions > * { flex:1 1 0; min-height:44px; display:flex; align-items:center; justify-content:center;
+  font-weight:600; }
+.rockview .rv-actions a.btn.watch { border:2px solid var(--ink); }
+@media (min-width: 640px) {
+  .rockview { background:rgba(0,0,0,.4); padding:24px; }
+  .rockview .rv-sheet { max-width:880px; height:auto; max-height:100%; border-radius:12px; overflow:hidden;
+    box-shadow:0 8px 30px rgba(0,0,0,.3); }
+  .rockview .rv-body > .chart-switch { display:none; }
+  .rv-panels { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; align-items:start; }
+  .rv-panels[data-show] > * { display:block; }
+}
 /* A row of choices, one pressed: which chart, which line. */
 .chart-switch { display:flex; gap:3px; padding:3px; margin:0 0 10px; border-radius:9px; background:var(--line); }
 .chart-switch button { flex:1 1 0; min-height:44px; padding:4px 8px; border:0; border-radius:7px; background:none;

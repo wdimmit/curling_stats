@@ -195,7 +195,7 @@ export function stepsGeometry(row, box = STEPS) {
   const bars = words.steps.map((s, i) => {
     const [a, b] = chain[i], end = X(b), x1 = Math.min(X(a), end), x2 = Math.max(X(a), end);
     const start = end < w / 2;
-    return { key: s.key, x1, x2, y: 40 + i * gap, end, faint: i === 1 && words.faintSet,
+    return { key: s.key, x1, x2, width: r1(Math.max(3, x2 - x1)), y: 40 + i * gap, end, faint: i === 1 && words.faintSet,
              label: s.label, words: s.words, anchor: start ? "start" : "end", tx: start ? x2 + 10 : x1 - 10 };
   });
   const se = num(n.set_se_m) ? 2 * n.set_se_m : null;

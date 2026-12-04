@@ -6449,8 +6449,6 @@ class TestTheShotsPage:
 
     def test_the_page_does_no_arithmetic_of_its_own(self):
         for rel in ("frontend/site/Shots.jsx", "frontend/site/ShotCharts.jsx", "frontend/site/RockLines.jsx"):
-            if not (self.ROOT / rel).exists():
-                continue
             page = self.src(rel)
             assert "toFixed" not in page and "Math." not in page, rel
 
@@ -6472,10 +6470,32 @@ class TestTheShotsPage:
         assert "g.place(" in charts
         assert "export function ChartSwitch({ value, onChange, options, label })" in charts
 
+    def test_the_rock_view_uses_core_for_every_word(self):
+        view = self.src("frontend/site/RockLines.jsx")
+        for name in ("rockWords(", "iceGeometry(", "stepsGeometry(", "turnSpread(", "groupNoun(",
+                     "sideSwipe(", "stepKey(", "lineGlyph("):
+            assert name in view, name
+
+    def test_the_rock_opens_and_closes_through_the_hash(self):
+        page = self.src("frontend/site/Shots.jsx")
+        assert 'history.pushState(null, "", rockHash(' in page and "history.replaceState(" in page
+        assert "rockFromHash(location.hash)" in page and 'addEventListener("popstate"' in page
+        assert "findRock(groups, " in page
+
+    def test_only_drawable_rocks_get_lines(self):
+        page = self.src("frontend/site/Shots.jsx")
+        assert "{drawable(r) && <LinesButton row={r} onOpen={onLines} />}" in page
+
+    def test_the_rock_view_is_full_screen_on_a_phone_and_a_panel_beside(self):
+        css = self.src("src/curling_score/service/static/site.css")
+        assert ".rockview { position:fixed; inset:0;" in css
+        assert "@media (min-width: 640px) {\n  .rockview" in css
+        assert "@media (prefers-reduced-motion: reduce) { .rockview .rv-body { animation:none; } }" in css
+
     def test_the_line_colours_live_on_the_page_not_the_root(self):
         css = self.src("src/curling_score/service/static/site.css")
-        assert "#shots { --l-slide:#257de0; --l-release:#f47230; --l-final:#00a383; }" in css
-        assert "#shots { --l-slide:#338ced; --l-release:#e76624; --l-final:#00a888; }" in css
+        assert "#shots, .rockview { --l-slide:#257de0; --l-release:#f47230; --l-final:#00a383; }" in css
+        assert ":is(#shots, .rockview) { --l-slide:#338ced; --l-release:#e76624; --l-final:#00a888; }" in css
 
     def test_the_overlay_marks_each_rock_s_release_unnamed(self):
         page = self.src("frontend/site/ShotCharts.jsx")

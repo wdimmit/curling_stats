@@ -31,6 +31,8 @@ import { useAuthUser, useResource } from "./useAuth.js";
 import { Card, Header, Warn } from "./ui.jsx";
 import { ClipPlayer } from "./clip.jsx";
 import { ChartSwitch, DeliveryOverlay, MissScatter } from "./ShotCharts.jsx";
+import { drawable, findRock, rockFromHash, rockHash } from "../core/rocklines.mjs";
+import { LinesButton, RockView } from "./RockLines.jsx";
 
 const AT_ONCE = 3;
 // While a game's clips are on their way, ask after them this often.
@@ -236,7 +238,7 @@ function Star({ row, stars, onStar }) {
   );
 }
 
-function RockTable({ rows, clips, open, setOpen, player, stars, onStar }) {
+function RockTable({ rows, clips, open, setOpen, player, stars, onStar, onLines }) {
   const cols = tableColumns(rows);
   return (
     <table className="rocks">
@@ -265,6 +267,7 @@ function RockTable({ rows, clips, open, setOpen, player, stars, onStar }) {
                   );
                 })}
                 <td className="actions">
+                  {drawable(r) && <LinesButton row={r} onOpen={onLines} />}
                   {clip && (
                     <button className="primary" aria-expanded={shown}
                             onClick={() => setOpen(shown ? null : r.key)}>▶ Clip</button>
@@ -288,7 +291,7 @@ function RockTable({ rows, clips, open, setOpen, player, stars, onStar }) {
   );
 }
 
-function Group({ group, clips, openClip, setOpenClip, player, stars, onStar, chartShow, setChartShow }) {
+function Group({ group, clips, openClip, setOpenClip, player, stars, onStar, chartShow, setChartShow, onLines }) {
   // Open to begin with when short, then the reader's: a group that grows
   // past twelve as games arrive must not snap shut under them.
   const [open, setOpen] = useState(group.rows.length <= 12);
@@ -306,7 +309,7 @@ function Group({ group, clips, openClip, setOpenClip, player, stars, onStar, cha
       <details open={open} onToggle={e => setOpen(e.currentTarget.open)}>
         <summary>Every rock ({group.rows.length})</summary>
         <RockTable rows={group.rows} clips={clips} open={openClip} setOpen={setOpenClip}
-                   player={player} stars={stars} onStar={onStar} />
+                   player={player} stars={stars} onStar={onStar} onLines={onLines} />
       </details>
     </section>
   );
@@ -429,6 +432,9 @@ function ShareSwitch({ sharing, onChanged }) {
   );
 }
 
+/* The address without a #rock=, in place. */
+const dropHash = () => history.replaceState(null, "", location.pathname + location.search);
+
 export function Shots() {
   const { user, ready, accounts } = useAuthUser();
   const [asked] = useState(() => new URL(location.href).searchParams.get("player"));
@@ -447,6 +453,37 @@ export function Shots() {
   const [openClip, setOpenClip] = useState(null);
   // Which of a group's two charts a phone shows, for every group at once.
   const [chartShow, setChartShow] = useState("dots");
+  // The rock open over the page, by row key: the address's #rock=, so Back
+  // closes it and a link opens it. `pushed` is whether this page added that
+  // history entry (then close goes back); `opener` the Lines button to return
+  // focus to; `dir` the last step's way, for its slide-in.
+  const [rockKey, setRockKey] = useState(() => rockFromHash(location.hash));
+  const [dir, setDir] = useState(0);
+  const pushed = useRef(false);
+  const opener = useRef(null);
+  useEffect(() => {
+    const onNav = () => { setRockKey(rockFromHash(location.hash)); setDir(0); };
+    addEventListener("popstate", onNav);
+    addEventListener("hashchange", onNav);
+    return () => { removeEventListener("popstate", onNav); removeEventListener("hashchange", onNav); };
+  }, []);
+  const openRock = (key, el) => {
+    opener.current = el || null;
+    history.pushState(null, "", rockHash(key));
+    pushed.current = true;
+    setDir(0);
+    setRockKey(key);
+  };
+  const moveRock = (key, d) => {
+    history.replaceState(null, "", rockHash(key));
+    setDir(d);
+    setRockKey(key);
+  };
+  const closeRock = () => {
+    if (pushed.current) { pushed.current = false; history.back(); } else dropHash();
+    setRockKey(null);
+    opener.current?.focus();
+  };
   const [err, setErr] = useState("");
   const [off, setOffState] = useState(() => loadOff(offKey(asked)));
   const [onlyStarred, setOnlyStarredState] = useState(() => loadStarred(starredKey(asked)));
@@ -491,13 +528,25 @@ export function Shots() {
   const groups = useMemo(() => shotGroups(onlyStarred ? starredPicked : pickedRows),
                          [onlyStarred, starredPicked, pickedRows]);
   const picked = pickedText(plays || [], off, undefined, owner, onlyStarred);
+  const rockAt = rockKey ? findRock(groups, rockKey) : null;
+  const rockGroup = rockAt && groups.find(g => g.id === rockAt.groupId);
+  // A rock the list no longer has (its game unticked, Starred on): once every
+  // game is in, the address stops naming it.
+  const allIn = plays != null && loaded === live.length;
+  useEffect(() => {
+    if (rockKey && !rockAt && allIn) { pushed.current = false; dropHash(); setRockKey(null); }
+  }, [rockKey, rockAt, allIn]);
   const starWords = starredText(starredPicked.length, owner);
 
   return (
     <>
+      {rockGroup && (
+        <RockView group={rockGroup} rowKey={rockKey} dir={dir} onMove={moveRock} onClose={closeRock}
+                  clips={clipsBy} player={theirs} />
+      )}
       <Header links={[["/", "All games"], ["/mine", "My games"], ["/thinking", "Thinking time"], ["/ice", "Ice report"],
                        ["/shots", "My shots", true], ["/practice/shots", "Practice shots"]]} />
-      <main id="shots">
+      <main id="shots" inert={rockGroup ? true : undefined}>
         {ready && !user && (
           <Card>
             <h2 style={{ marginTop: 0 }}>Your shots, across games</h2>
@@ -551,7 +600,7 @@ export function Shots() {
                     <Group key={`${g.id}${onlyStarred ? ".starred" : ""}`} group={g} clips={clipsBy}
                            openClip={openClip} setOpenClip={setOpenClip} player={theirs}
                            stars={stars} onStar={theirs ? null : star}
-                           chartShow={chartShow} setChartShow={setChartShow} />))
+                           chartShow={chartShow} setChartShow={setChartShow} onLines={openRock} />))
                    : picked.on && loaded === live.length
                      ? <Card>{onlyStarred ? starWords.empty
                               : `None of ${theirs ? `${owner}'s` : "your"} rocks in these games were seen.`}</Card>

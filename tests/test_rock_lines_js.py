@@ -346,6 +346,7 @@ def test_steps_bars_chain():
     assert {b[2]["x1"], b[2]["x2"]} == {min(rl, fi), max(rl, fi)}
     assert sl < rl < fi < zero          # thrower's frame: wide is left on a right turn
     assert [x["faint"] for x in b] == [False, False, False]
+    assert all(x["width"] == pytest.approx(max(3, x["x2"] - x["x1"])) for x in b)
     # the band spans the release figure ± 2 se
     px_per_m = (rl - sl) / (ROW_SHOWN["nums"]["release_m"] - ROW_SHOWN["nums"]["slide_m"])
     assert g["band"]["x2"] - g["band"]["x1"] == pytest.approx(4 * 0.0889 * px_per_m, rel=1e-3)
