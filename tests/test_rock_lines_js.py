@@ -432,3 +432,46 @@ def test_step_labels_stay_inside_the_picture(sl, rl, fi):
     r = row("k", "right", sl=sl * IN, rl=rl * IN, fi=fi * IN)
     for t, lo, hi in boxes(js(f"R.stepsGeometry({json.dumps(r)})")):
         assert 0 <= lo and hi <= 358, (t, lo, hi)
+
+
+# ---------- second review fixes ----------
+
+def test_far_hog_stays_put_when_the_broom_is_short():
+    r = {**ROW_SHOWN, "lines": {**ROW_SHOWN["lines"], "broomYp": 30.75}}
+    g = js(f"R.iceGeometry({json.dumps(r)})")
+    k = (286 - 50) / (30.75 + 3.8)
+    far = next(x for x in g["rungs"] if x["label"] == "far hog")
+    assert far["y"] == pytest.approx(286 - (TEE_Y - 6.401 + 3.8) * k, abs=0.1)
+
+
+def test_an_unread_release_point_is_not_drawn():
+    s = shot()
+    s["line"]["release"] = [1.5, float("nan"), -0.1]        # read as no release point
+    got = js(f"D.aimLines({json.dumps(s).replace('NaN', 'null')}, {D_})")
+    assert got["release"]["estimated"] is True and got["slide"].get("estimated") is not True
+    r = {**ROW_SHOWN, "lines": {**ROW_SHOWN["lines"], "release": {**ROW_SHOWN["lines"]["release"], "estimated": True}}}
+    assert js(f"R.iceGeometry({json.dumps(r)}).release") is None
+    rows = [r, row("b", "right", sl=-0.4, rl=-0.3, fi=-0.2), {**row("c", "left", sl=0.5, rl=0.4, fi=0.1, hack="right"),
+            "lines": r["lines"]}]
+    m = js(f"M.shotGroups({json.dumps(rows)})[0].drawn.find(r => r.mirrored).lines.release.estimated")
+    assert m is True
+
+
+def test_on_the_scatter_needs_a_split():
+    assert js(f"R.onScatter({json.dumps(ROW_SHOWN)})") is True
+    nosplit = {**ROW_SHOWN, "nums": {**ROW_SHOWN["nums"], "split_s": None}}
+    assert js(f"R.onScatter({json.dumps(nosplit)})") is False
+
+
+def test_step_bars_use_the_figures_as_shown():
+    r = row("k", "right", sl=0.03, rl=-6 * IN, fi=-2.6 * IN)       # slide reads "on the broom"
+    g = js(f"R.stepsGeometry({json.dumps(r)})")
+    zero = next(t["x"] for t in g["ticks"] if t["label"] == "broom")
+    assert g["bars"][0]["end"] == pytest.approx(zero)
+    assert g["bars"][1]["x2"] == pytest.approx(zero)
+
+
+def test_rocklines_shares_the_sheet_distances():
+    src = (CORE / "rocklines.mjs").read_text()
+    assert "const HACK_PAST" not in src and "HOG_PAST" in src
+    assert 'from "./delivery.mjs"' in src

@@ -289,13 +289,6 @@ export function dotEvery(perSecond) {
   return { short: `1/${perSecond} s`, words: `1/${perSecond} of a second` };
 }
 
-/* One rock's delivery in the frame every rock can share: along, metres past
- * the throwing tee, as above; across, `dx`, metres off this rock's own line
- * from its foothold to its broom (+ to the thrower's right). Raw x cannot be
- * overlaid -- the brooms sit metres apart and the footholds 30 cm -- but off
- * its own aim line a perfect delivery is dx 0 all the way, whatever it was
- * aimed at. The release, when one was read, is in the same frame. null when
- * there is no delivery, or no broom or hack to aim from. */
 /* `x` at `yp` metres past the throwing tee, off this rock's own line from its
  * foothold to its broom (+ right); null with no hack or broom to aim from. */
 function offAim(shot, x, yp) {
@@ -303,6 +296,13 @@ function offAim(shot, x, yp) {
   return aim == null ? null : x - aim;
 }
 
+/* One rock's delivery in the frame every rock can share: along, metres past
+ * the throwing tee, as above; across, `dx`, metres off this rock's own line
+ * from its foothold to its broom (+ to the thrower's right). Raw x cannot be
+ * overlaid -- the brooms sit metres apart and the footholds 30 cm -- but off
+ * its own aim line a perfect delivery is dx 0 all the way, whatever it was
+ * aimed at. The release, when one was read, is in the same frame. null when
+ * there is no delivery, or no broom or hack to aim from. */
 export function aimFrame(shot, doc) {
   if (deliveryReason(shot, doc)) return null;
   const off = (x, yp) => offAim(shot, x, yp);
@@ -326,8 +326,10 @@ export const SLIDE_FROM_PAST = -(3.658 + 1.829) / 2;
  * the path, the release from the release point, the final from the hog line.
  * {broomYp, slide, release, final}, each line {from: {yp, dx}, to: {yp, dx}}
  * or null when lineNumbers has no figure for it. A start the path or the
- * release point cannot give sits on the aim line (dx 0). null without a
- * broom, or a hack to aim from. */
+ * release point cannot give sits on the aim line (dx 0). A release line whose
+ * release point was not read starts on the path 2.2 m out and is marked
+ * `estimated`, so nothing draws a "let go" there. null without a broom, or a
+ * hack to aim from. */
 export function aimLines(shot, doc) {
   const n = lineNumbers(shot, doc);
   const b = shot?.target_broom;
@@ -351,7 +353,8 @@ export function aimLines(shot, doc) {
   return {
     broomYp,
     slide: line(n.slide_m, SLIDE_FROM_PAST, onPath(SLIDE_FROM_PAST)),
-    release: line(n.release_m, rel ? rel.yp : 2.2, rel ? offAim(shot, rel.x, rel.yp) : 0),
+    release: rel ? line(n.release_m, rel.yp, offAim(shot, rel.x, rel.yp))
+      : n.release_m == null ? null : { ...line(n.release_m, 2.2, onPath(2.2)), estimated: true },
     final: line(n.miss_m, HOG_PAST, typeof hogX === "number" ? offAim(shot, hogX, HOG_PAST) : 0),
   };
 }

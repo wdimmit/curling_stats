@@ -7,7 +7,8 @@
  * by the rock's own turn, so a row mirrored into its group's frame reads the
  * same. Every amount is worked out from the rounded figures as shown, so a
  * screenshot adds up. */
-import { ON_M, broomWords, feetInches, median, narrowOf, sideNames, signedInches } from "./line.mjs";
+import { ON_M, TEE_Y, broomWords, feetInches, median, narrowOf, sideNames, signedInches } from "./line.mjs";
+import { HACK_PAST, HOG_PAST } from "./delivery.mjs";
 import { SHOT_GROUPS } from "./myshots.mjs";
 
 const IN = 0.0254;
@@ -119,6 +120,9 @@ export function findRock(groups, key) {
   return null;
 }
 
+/* Whether the dot chart can put this rock on its row: it needs a hog-to-hog time. */
+export const onScatter = row => Number.isFinite(row?.nums?.split_s);
+
 export const rockHash = key => `#rock=${encodeURIComponent(key)}`;
 
 export function rockFromHash(hash) {
@@ -139,7 +143,9 @@ export function sideSwipe(dx, dy) {
 export const ICE = { w: 358, h: 300 };
 export const STEPS = { w: 358, h: 220 };
 
-const HACK_PAST = -3.658, HOG_PAST = 6.401;
+// The far hog line, metres past the throwing tee: fixed on the sheet,
+// wherever the skip holds the broom.
+const FAR_HOG_PAST = TEE_Y - HOG_PAST;
 // A Step by step label's width per character at 11.5 px, a little over what
 // Chrome measures (5.25), so the estimate errs toward room to spare.
 const CHAR_PX = 5.6;
@@ -169,12 +175,12 @@ export function iceGeometry(row, box = ICE) {
   const path = pts.length >= 2 ? pts.map(p => `${X(p.dx)},${Y(p.yp)}`).join(" ") : null;
   return {
     stretch,
-    rungs: [[HACK_PAST, "hack"], [0, "tee"], [HOG_PAST, "hog"], [A1 - HOG_PAST, "far hog"]].map(([yp, label]) => ({ label, y: Y(yp) })),
+    rungs: [[HACK_PAST, "hack"], [0, "tee"], [HOG_PAST, "hog"], [FAR_HOG_PAST, "far hog"]].map(([yp, label]) => ({ label, y: Y(yp) })),
     aim: { x1: cx, y1: Y(HACK_PAST), x2: cx, y2: Y(A1) },
     broom: { x: cx, y: Y(A1) },
     path,
     lines,
-    release: L.release ? { x: X(L.release.from.dx), y: Y(L.release.from.yp) } : null,
+    release: L.release && !L.release.estimated ? { x: X(L.release.from.dx), y: Y(L.release.from.yp) } : null,
     labels: ends.map(e => ({ key: e.key, text: e.text, x: r1(e.x - back + on), y: r1(Y(A1) - 12) })),
     sides: sideNames(row.turn),
     caption: `From above, as you see it from the hack: hack at the foot, broom at the top. Across is stretched ${stretch}×`
@@ -188,8 +194,12 @@ export function iceGeometry(row, box = ICE) {
 export function stepsGeometry(row, box = STEPS) {
   const { w, h } = box;
   const n = row.nums, words = rockWords(row);
+  // The figures as the words say them (whole inches, 0 on the broom), back in
+  // metres + right, so a bar labelled "on the broom" ends on the broom.
+  const shown = k => narrowOf(words.amounts[k] * IN, row.turn);
+  const sl = shown("sl"), rl = shown("rl"), fi = shown("fi");
   const L0 = 14, R0 = 14, axisY = h - 34;
-  const vals = [0, n.slide_m, n.release_m, n.miss_m];
+  const vals = [0, sl, rl, fi];
   const lo = Math.min(-12 * IN, ...vals) - 4 * IN, hi = Math.max(12 * IN, ...vals) + 4 * IN;
   const X = v => r1(L0 + (v - lo) / (hi - lo) * (w - L0 - R0));
   const ticks = [];
@@ -197,7 +207,7 @@ export function stepsGeometry(row, box = STEPS) {
     ticks.push({ x: X(t * 6 * IN), label: t === 0 ? "broom" : t % 2 === 0 ? `${Math.abs(t) / 2} ft` : "" });
   }
   const gap = (axisY - 56) / 2;
-  const chain = [[0, n.slide_m], [n.slide_m, n.release_m], [n.release_m, n.miss_m]];
+  const chain = [[0, sl], [sl, rl], [rl, fi]];
   const bars = words.steps.map((s, i) => {
     const [a, b] = chain[i], end = X(b), x1 = Math.min(X(a), end), x2 = Math.max(X(a), end);
     // The words go beside the bar on whichever side they fit, by an estimate of
@@ -212,7 +222,7 @@ export function stepsGeometry(row, box = STEPS) {
   const se = num(n.set_se_m) ? 2 * n.set_se_m : null;
   return {
     ticks, bars, axisY,
-    band: se == null ? null : { x1: X(n.release_m - se), x2: X(n.release_m + se), y: bars[1].y },
+    band: se == null ? null : { x1: X(rl - se), x2: X(rl + se), y: bars[1].y },
     sides: sideNames(row.turn),
   };
 }

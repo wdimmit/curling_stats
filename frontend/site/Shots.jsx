@@ -540,7 +540,10 @@ export function Shots() {
   // game is in, the address stops naming it.
   const allIn = plays != null && loaded === live.length;
   useEffect(() => {
-    if (rockKey && !rockAt && allIn) { pushed.current = false; dropHash(); setRockKey(null); }
+    if (rockKey && !rockAt && allIn) {
+      if (pushed.current) { pushed.current = false; history.back(); } else dropHash();
+      setRockKey(null);
+    }
   }, [rockKey, rockAt, allIn]);
   const starWords = starredText(starredPicked.length, owner);
 
@@ -550,9 +553,11 @@ export function Shots() {
         <RockView group={rockGroup} rowKey={rockKey} dir={dir} onMove={moveRock} onClose={closeRock}
                   clips={clipsBy} player={theirs} />
       )}
+      {/* Everything behind an open rock is out of reach, header and footer too. */}
+      <div className="behind-rock" inert={rockGroup ? true : undefined}>
       <Header links={[["/", "All games"], ["/mine", "My games"], ["/thinking", "Thinking time"], ["/ice", "Ice report"],
                        ["/shots", "My shots", true], ["/practice/shots", "Practice shots"]]} />
-      <main id="shots" inert={rockGroup ? true : undefined}>
+      <main id="shots">
         {ready && !user && (
           <Card>
             <h2 style={{ marginTop: 0 }}>Your shots, across games</h2>
@@ -634,6 +639,7 @@ export function Shots() {
       <footer>{denied ? null
                : theirs ? `${owner} shares this page with their teams. Only they can change it.`
                : sharingText(sharing.data).footer}</footer>
+      </div>
     </>
   );
 }

@@ -304,16 +304,16 @@ function frameOf(rows, name) {
   return right > left ? "right" : left > right ? "left" : name === "in-turn" ? "right" : "left";
 }
 
-/* A rock as its group draws it: one that curled against the group's way --
- * thrown from the other hack -- mirrored, so its wide side lands on the
- * others' wide side. */
 /* A rock's three lines (aimLines'), mirrored across its aim line. */
 function flipLines(ls) {
   const end = e => ({ ...e, dx: -e.dx });
-  const one = l => l && { from: end(l.from), to: end(l.to) };
+  const one = l => l && { ...l, from: end(l.from), to: end(l.to) };
   return { ...ls, slide: one(ls.slide), release: one(ls.release), final: one(ls.final) };
 }
 
+/* A rock as its group draws it: one that curled against the group's way --
+ * thrown from the other hack -- mirrored, so its wide side lands on the
+ * others' wide side. */
 function framed(r, turn) {
   if (!turn || !r.turn || r.turn === turn) return r;
   const flip = v => (typeof v === "number" ? -v : v);

@@ -8,7 +8,7 @@
  * over the page with both pictures side by side (site.css). */
 import { useEffect, useRef, useState } from "react";
 import {
-  ICE, STEPS, drawable, groupNoun, iceGeometry, lineGlyph, rockWords, sideSwipe, stepKey, stepsGeometry,
+  ICE, STEPS, drawable, groupNoun, iceGeometry, lineGlyph, onScatter, rockWords, sideSwipe, stepKey, stepsGeometry,
   turnSpread,
 } from "../core/rocklines.mjs";
 import { rockClip } from "../core/myshots.mjs";
@@ -210,9 +210,11 @@ export function RockView({ group, rowKey, dir = 0, onMove, onClose, clips, playe
                              options={[["final", "Final"], ["release", "Release"], ["slide", "Slide"]]} />
                 <p className="rv-lead">{spread.words}</p>
                 <MissScatter rows={group.drawn} turn={group.turn} which={FIELD[which]} sel={row} />
-                <p className="rv-cap">Each grey dot is one of {yours ? "your" : "their"} {noun}, where
+                <p className="rv-cap">{onScatter(row) ? <>Each grey dot is one of {yours ? "your" : "their"} {noun}, where
                 its {which} line crossed the broom, heavier at the top (hog to hog, s). This rock is in colour on
-                its own row: slide, release and final, the {which} ringed. The band is on the broom.</p>
+                its own row: slide, release and final, the {which} ringed. The band is on the broom.</>
+                  : <>This rock wasn't timed hog to hog, so it has no row on this chart. Each grey dot is one of
+                  {yours ? " your" : " their"} {noun}, where its {which} line crossed the broom.</>}</p>
               </>
             )}
             {form === "lines" && (

@@ -6518,6 +6518,28 @@ class TestTheShotsPage:
         rock = charts[charts.index("function ScatterRock("):charts.index("export function MissScatter(")]
         assert 'stroke="var(--ink)"' not in rock and rock.count("stroke={PAINT.accent} strokeWidth={1.5}") == 2
 
+    def test_a_rock_with_no_split_is_not_claimed_on_the_dot_chart(self):
+        view = self.src("frontend/site/RockLines.jsx")
+        assert "onScatter(row) ?" in view and "wasn't timed hog to hog" in view
+        charts = self.src("frontend/site/ShotCharts.jsx")
+        assert "if (!Number.isFinite(sel.nums.split_s)) return null;" in charts
+
+    def test_an_unread_release_gets_no_dot_on_the_deliveries(self):
+        charts = self.src("frontend/site/ShotCharts.jsx")
+        assert "L?.release && !L.release.estimated" in charts
+
+    def test_the_whole_page_behind_the_rock_is_inert(self):
+        page = self.src("frontend/site/Shots.jsx")
+        assert '<div className="behind-rock" inert={rockGroup ? true : undefined}>' in page
+        assert '<main id="shots">' in page
+        css = self.src("src/curling_score/service/static/site.css")
+        assert ".behind-rock { display:contents; }" in css
+
+    def test_a_rock_leaving_the_list_goes_back_if_this_page_opened_it(self):
+        page = self.src("frontend/site/Shots.jsx")
+        assert "if (pushed.current) { pushed.current = false; history.back(); } else dropHash();" in page
+        assert page.count("if (pushed.current) { pushed.current = false; history.back(); } else dropHash();") == 2
+
     def test_the_line_colours_live_on_the_page_not_the_root(self):
         css = self.src("src/curling_score/service/static/site.css")
         assert "#shots, .rockview { --l-slide:#257de0; --l-release:#f47230; --l-final:#00a383; }" in css

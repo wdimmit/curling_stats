@@ -40,7 +40,7 @@ const LINE_KEYS = [["slide", "slide_m"], ["release", "release_m"], ["final", "mi
 /* One rock on the dot chart: its slide, release and final on its own split's
  * row, joined, the line the chart shows ringed. */
 function ScatterRock({ g, sel, which }) {
-  if (typeof sel.nums.split_s !== "number") return null;
+  if (!Number.isFinite(sel.nums.split_s)) return null;
   const at = LINE_KEYS.map(([key, k]) => ({ key, k, ...g.place(sel.nums[k], sel.nums.split_s) }));
   const [s, r, f] = at;
   return (
@@ -123,7 +123,7 @@ function OverlayRock({ g, sel }) {
       })}
       {pts.length > 1 && <polyline points={pts.map(p => { const q = pt(p); return `${q.x},${q.y}`; }).join(" ")}
                                    fill="none" stroke={PAINT.accent} strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" />}
-      {L?.release && (() => { const q = pt(L.release.from);
+      {L?.release && !L.release.estimated && (() => { const q = pt(L.release.from);
         return <circle cx={q.x} cy={q.y} r={5} style={{ fill: "var(--l-release)" }} stroke={PAINT.ice} strokeWidth={2} />; })()}
     </g>
   );

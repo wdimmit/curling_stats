@@ -580,6 +580,8 @@ body[data-page="shots"] main { max-width:980px; }
 #shots table.rocks td.actions button.lines { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
 button.lines .lg-broom { stroke:var(--muted); stroke-dasharray:2 2; }
 button.lines .lg-join { stroke:var(--muted); }
+/* The page behind an open rock: a wrapper for `inert` only, no box of its own. */
+.behind-rock { display:contents; }
 /* One rock's three lines (RockLines.jsx): full-screen on a phone, a panel
    over the dimmed page from 640 px with both pictures side by side. */
 .rockview { position:fixed; inset:0; z-index:20; display:flex; justify-content:center; align-items:flex-start;
