@@ -563,9 +563,23 @@ body[data-page="shots"] main { max-width:980px; }
 .shotsum dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; }
 .shotsum p { flex:1 1 100%; margin:0; font-size:13px; }
 .shotgrp-charts { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; }
+/* On a phone a group shows one chart at a time, picked by the switch above it. */
+.shotgrp-charts[data-show="dots"] > :nth-child(2) { display:none; }
+.shotgrp-charts[data-show="lines"] > :nth-child(1) { display:none; }
 @media (min-width: 700px) {
   .shotgrp-charts { grid-template-columns:repeat(2, minmax(0,1fr)); align-items:start; }
+  .shotgrp-charts[data-show] > * { display:block; }
+  .shotgrp .chart-switch { display:none; }
 }
+/* The slide, release and final lines' colours (spec 2026-12-04): on My shots
+   only, so the root tokens stay in step with viewer/style.css. */
+#shots { --l-slide:#257de0; --l-release:#f47230; --l-final:#00a383; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #shots { --l-slide:#338ced; --l-release:#e76624; --l-final:#00a888; } }
+/* A row of choices, one pressed: which chart, which line. */
+.chart-switch { display:flex; gap:3px; padding:3px; margin:0 0 10px; border-radius:9px; background:var(--line); }
+.chart-switch button { flex:1 1 0; min-height:44px; padding:4px 8px; border:0; border-radius:7px; background:none;
+                       color:var(--muted); font-weight:600; font-size:14px; cursor:pointer; }
+.chart-switch button[aria-pressed="true"] { background:var(--panel); color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.12); }
 .shotchart { margin:0; }
 .shotchart svg { display:block; width:100%; height:auto; }
 .shotchart text { fill:var(--muted); font:11px var(--display); }

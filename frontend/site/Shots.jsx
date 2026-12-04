@@ -30,7 +30,7 @@ import { day } from "./fmt.js";
 import { useAuthUser, useResource } from "./useAuth.js";
 import { Card, Header, Warn } from "./ui.jsx";
 import { ClipPlayer } from "./clip.jsx";
-import { DeliveryOverlay, MissScatter } from "./ShotCharts.jsx";
+import { ChartSwitch, DeliveryOverlay, MissScatter } from "./ShotCharts.jsx";
 
 const AT_ONCE = 3;
 // While a game's clips are on their way, ask after them this often.
@@ -288,7 +288,7 @@ function RockTable({ rows, clips, open, setOpen, player, stars, onStar }) {
   );
 }
 
-function Group({ group, clips, openClip, setOpenClip, player, stars, onStar }) {
+function Group({ group, clips, openClip, setOpenClip, player, stars, onStar, chartShow, setChartShow }) {
   // Open to begin with when short, then the reader's: a group that grows
   // past twelve as games arrive must not snap shut under them.
   const [open, setOpen] = useState(group.rows.length <= 12);
@@ -296,7 +296,10 @@ function Group({ group, clips, openClip, setOpenClip, player, stars, onStar }) {
     <section className="card shotgrp" id={group.id}>
       <h3>{group.label} <span className="muted">{summaryText(group.summary, group.turn).count}</span></h3>
       <Summary group={group} />
-      <div className="shotgrp-charts">
+      {/* On a phone one chart at a time; from 700 px both, and no switch (site.css). */}
+      <ChartSwitch value={chartShow} onChange={setChartShow} label="Chart"
+                   options={[["dots", "At the broom"], ["lines", "Deliveries"]]} />
+      <div className="shotgrp-charts" data-show={chartShow}>
         <MissScatter rows={group.drawn} turn={group.turn} />
         <DeliveryOverlay rows={group.drawn} turn={group.turn} />
       </div>
@@ -442,6 +445,8 @@ export function Shots() {
   useClipPoll(plays, rocks, setRocks, theirs);
   // The one clip that is open, by row key: another rock's Clip closes it, in any group.
   const [openClip, setOpenClip] = useState(null);
+  // Which of a group's two charts a phone shows, for every group at once.
+  const [chartShow, setChartShow] = useState("dots");
   const [err, setErr] = useState("");
   const [off, setOffState] = useState(() => loadOff(offKey(asked)));
   const [onlyStarred, setOnlyStarredState] = useState(() => loadStarred(starredKey(asked)));
@@ -545,7 +550,8 @@ export function Shots() {
                   {groups.length ? groups.map(g => (
                     <Group key={`${g.id}${onlyStarred ? ".starred" : ""}`} group={g} clips={clipsBy}
                            openClip={openClip} setOpenClip={setOpenClip} player={theirs}
-                           stars={stars} onStar={theirs ? null : star} />))
+                           stars={stars} onStar={theirs ? null : star}
+                           chartShow={chartShow} setChartShow={setChartShow} />))
                    : picked.on && loaded === live.length
                      ? <Card>{onlyStarred ? starWords.empty
                               : `None of ${theirs ? `${owner}'s` : "your"} rocks in these games were seen.`}</Card>

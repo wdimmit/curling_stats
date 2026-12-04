@@ -6448,9 +6448,34 @@ class TestTheShotsPage:
         return (self.ROOT / rel).read_text()
 
     def test_the_page_does_no_arithmetic_of_its_own(self):
-        for rel in ("frontend/site/Shots.jsx", "frontend/site/ShotCharts.jsx"):
+        for rel in ("frontend/site/Shots.jsx", "frontend/site/ShotCharts.jsx", "frontend/site/RockLines.jsx"):
+            if not (self.ROOT / rel).exists():
+                continue
             page = self.src(rel)
             assert "toFixed" not in page and "Math." not in page, rel
+
+    def test_the_group_charts_share_a_switch(self):
+        page = self.src("frontend/site/Shots.jsx")
+        assert "data-show={chartShow}" in page and '["lines", "Deliveries"]' in page
+        assert 'const [chartShow, setChartShow] = useState("dots");' in page
+        css = self.src("src/curling_score/service/static/site.css")
+        assert '.shotgrp-charts[data-show="dots"] > :nth-child(2) { display:none; }' in css
+        assert '.shotgrp-charts[data-show="lines"] > :nth-child(1) { display:none; }' in css
+        wide = css[css.index("@media (min-width: 700px) {\n  .shotgrp-charts"):]
+        assert ".shotgrp .chart-switch { display:none; }" in wide[:wide.index("}\n}") + 3]
+
+    def test_the_charts_take_a_selected_rock(self):
+        charts = self.src("frontend/site/ShotCharts.jsx")
+        assert 'export function MissScatter({ rows, turn, which = "miss_m", sel = null })' in charts
+        assert "export function DeliveryOverlay({ rows, turn, sel = null })" in charts
+        assert "missScatter(rows, turn, undefined, which)" in charts
+        assert "g.place(" in charts
+        assert "export function ChartSwitch({ value, onChange, options, label })" in charts
+
+    def test_the_line_colours_live_on_the_page_not_the_root(self):
+        css = self.src("src/curling_score/service/static/site.css")
+        assert "#shots { --l-slide:#257de0; --l-release:#f47230; --l-final:#00a383; }" in css
+        assert "#shots { --l-slide:#338ced; --l-release:#e76624; --l-final:#00a888; }" in css
 
     def test_the_overlay_marks_each_rock_s_release_unnamed(self):
         page = self.src("frontend/site/ShotCharts.jsx")

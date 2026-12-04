@@ -24,8 +24,43 @@ function Sides({ sides }) {
   ));
 }
 
-export function MissScatter({ rows, turn }) {
-  const g = missScatter(rows, turn);
+/* Two or three choices in a row, one pressed: which chart, which line. */
+export function ChartSwitch({ value, onChange, options, label }) {
+  return (
+    <div className="chart-switch" role="group" aria-label={label}>
+      {options.map(([v, text]) => (
+        <button type="button" key={v} aria-pressed={v === value} onClick={() => onChange(v)}>{text}</button>
+      ))}
+    </div>
+  );
+}
+
+const LINE_KEYS = [["slide", "slide_m"], ["release", "release_m"], ["final", "miss_m"]];
+
+/* One rock on the dot chart: its slide, release and final on its own split's
+ * row, joined, the line the chart shows ringed. */
+function ScatterRock({ g, sel, which }) {
+  if (typeof sel.nums.split_s !== "number") return null;
+  const at = LINE_KEYS.map(([key, k]) => ({ key, k, ...g.place(sel.nums[k], sel.nums.split_s) }));
+  const [s, r, f] = at;
+  return (
+    <g className="sc-rock">
+      <line x1={s.x} y1={s.y} x2={r.x} y2={r.y} stroke="var(--ink)" strokeWidth={1.5} />
+      <line x1={r.x} y1={r.y} x2={f.x} y2={f.y} stroke="var(--ink)" strokeWidth={1.5} strokeDasharray="3 2" />
+      {at.map(p => (
+        <circle key={p.key} cx={p.x} cy={p.y} r={p.k === which ? 7.5 : 6} style={{ fill: `var(--l-${p.key})` }}
+                stroke={p.k === which ? PAINT.accent : PAINT.ice} strokeWidth={2}
+                strokeDasharray={p.clipped ? "2 2" : undefined} />
+      ))}
+    </g>
+  );
+}
+
+/* The group's dots. `which` picks the line every dot shows (today's chart is
+ * the final, `miss_m`); with `sel`, a drawn row, the others fade and that rock
+ * is drawn on top, and the rock view writes its own caption. */
+export function MissScatter({ rows, turn, which = "miss_m", sel = null }) {
+  const g = missScatter(rows, turn, undefined, which);
   if (!g.points.length) {
     return <p className="muted shotchart-none">No rock here was both measured at the broom and timed.</p>;
   }
@@ -59,21 +94,44 @@ export function MissScatter({ rows, turn }) {
             <circle cx={p.cx} cy={p.cy} r={p.clipped ? 6 : 4.5}
                     fill={p.clipped || p.hollow ? PAINT.ice : PAINT.accent} stroke={PAINT.accent}
                     strokeWidth={1.5} strokeDasharray={p.clipped ? "2 2" : undefined}
-                    opacity={0.8} />
+                    opacity={sel ? 0.28 : 0.8} />
           </a>
         ))}
+        {sel && <ScatterRock g={g} sel={sel} which={which} />}
       </svg>
-      <figcaption>
+      {!sel && <figcaption>
         Where each rock crossed the broom, by its weight: heavier at the top, {g.yLabel} down
         the side. The band is on the broom. Hollow: the split is estimated.
         {g.clipped ? ` Dashed: further out than the edge.` : ""}
         {g.skipped ? ` ${g.skipped} not plotted.` : ""}
-      </figcaption>
+      </figcaption>}
     </figure>
   );
 }
 
-export function DeliveryOverlay({ rows, turn }) {
+/* One rock on the deliveries: its path in ink, where it let go, and its three
+ * lines heading off toward the broom as far as the chart reaches. */
+function OverlayRock({ g, sel }) {
+  const pt = p => g.place(p.dx, p.yp);
+  const pts = sel.path?.pts || [];
+  const L = sel.lines;
+  return (
+    <g className="sc-rock">
+      {L && LINE_KEYS.filter(([key]) => L[key]).map(([key]) => {
+        const a = pt(L[key].from), b = pt(L[key].to);
+        return <line key={key} x1={a.x} y1={a.y} x2={b.x} y2={b.y} style={{ stroke: `var(--l-${key})` }} strokeWidth={2} />;
+      })}
+      {pts.length > 1 && <polyline points={pts.map(p => { const q = pt(p); return `${q.x},${q.y}`; }).join(" ")}
+                                   fill="none" stroke={PAINT.accent} strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" />}
+      {L?.release && (() => { const q = pt(L.release.from);
+        return <circle cx={q.x} cy={q.y} r={5} style={{ fill: "var(--l-release)" }} stroke={PAINT.ice} strokeWidth={2} />; })()}
+    </g>
+  );
+}
+
+/* The group's deliveries. With `sel`, a drawn row, the others fade and that
+ * rock is drawn over them, and the rock view writes its own caption. */
+export function DeliveryOverlay({ rows, turn, sel = null }) {
   const clip = useClipId();
   const paths = rows.filter(r => r.path).map(r => ({
     key: r.key, pts: r.path.pts, start: r.path.start, release: r.path.release }));
@@ -96,7 +154,7 @@ export function DeliveryOverlay({ rows, turn }) {
                 stroke={PAINT.rail} strokeDasharray="4 3" />
           {g.rocks.map(r => (
             <g key={r.key}>
-              <polyline points={r.d} fill="none" stroke={PAINT.accent} strokeOpacity={0.28}
+              <polyline points={r.d} fill="none" stroke={PAINT.accent} strokeOpacity={sel ? 0.18 : 0.28}
                         strokeWidth={1.3} strokeLinejoin="round" />
               {r.start && <circle cx={r.start.x} cy={r.start.y} r={2.2} fill={PAINT.accent} fillOpacity={0.5} />}
               {/* Where the hand let go: a tick across the path, as the
@@ -109,6 +167,7 @@ export function DeliveryOverlay({ rows, turn }) {
           ))}
           {g.median && <polyline points={g.median} fill="none" stroke={PAINT.four} strokeWidth={2.5}
                                  strokeLinejoin="round" />}
+          {sel && <OverlayRock g={g} sel={sel} />}
         </g>
         {g.labels.map(l => <text key={l.kind} x={l.x} y={l.y} textAnchor={l.anchor}>{l.text}</text>)}
         {/* A tick every 3 in, a figure every 6 or 12. */}
@@ -120,12 +179,12 @@ export function DeliveryOverlay({ rows, turn }) {
         ))}
         <Sides sides={g.sides} />
       </svg>
-      <figcaption>
+      {!sel && <figcaption>
         Every delivery, hack to past the hog line, in inches off its own line from the
         foothold to the broom: straight up the dashed line is dead on. Blue is the
         median. Across is stretched ×{g.stretch}.
         {released ? " A tick across a path is where the hand let go." : ""}
-      </figcaption>
+      </figcaption>}
     </figure>
   );
 }
