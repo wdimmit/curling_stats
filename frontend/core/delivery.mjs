@@ -8,7 +8,7 @@
  *
  * Pure -- core/** may not touch the DOM. */
 import { DELIVERY_COLORS, OVERLAYBOX, R, STRIPE_HALF_M } from "./constants.mjs";
-import { HACK_X_M, HACK_Y, TEE_Y, hackAimX, hackOf, lineReason, median, sideNames } from "./line.mjs";
+import { HACK_X_M, HACK_Y, TEE_Y, hackAimX, hackOf, lineNumbers, lineReason, median, sideNames } from "./line.mjs";
 
 export const DELIVERY_SCHEMA = 8;
 // Fail closed, as LINE_SCHEMA does: undefined >= 8 is false.
@@ -296,12 +296,16 @@ export function dotEvery(perSecond) {
  * its own aim line a perfect delivery is dx 0 all the way, whatever it was
  * aimed at. The release, when one was read, is in the same frame. null when
  * there is no delivery, or no broom or hack to aim from. */
+/* `x` at `yp` metres past the throwing tee, off this rock's own line from its
+ * foothold to its broom (+ right); null with no hack or broom to aim from. */
+function offAim(shot, x, yp) {
+  const aim = hackAimX(shot, TEE_Y - yp);
+  return aim == null ? null : x - aim;
+}
+
 export function aimFrame(shot, doc) {
   if (deliveryReason(shot, doc)) return null;
-  const off = (x, yp) => {
-    const aim = hackAimX(shot, TEE_Y - yp);
-    return aim == null ? null : x - aim;
-  };
+  const off = (x, yp) => offAim(shot, x, yp);
   const pts = deliveryPoints(shot).map(p => ({ t: p.t, yp: p.yp, dx: off(p.x, p.yp) }));
   if (pts.some(p => p.dx == null)) return null;
   const st = shot.line?.start;
@@ -311,6 +315,45 @@ export function aimFrame(shot, doc) {
   const relDx = rel && off(rel.x, rel.yp);
   return { pts, start: start && start.dx != null ? start : null,
            release: relDx != null ? { yp: rel.yp, dx: relDx } : null };
+}
+
+// Where the slide line starts, metres past the throwing tee: halfway between
+// the hack line and the back line (game/aimlines.py SLIDE_FROM_M).
+export const SLIDE_FROM_PAST = -(3.658 + 1.829) / 2;
+
+/* A rock's slide, release and final lines in aimFrame's frame, each from where
+ * it was measured to its point at the broom: the slide from SLIDE_FROM_PAST on
+ * the path, the release from the release point, the final from the hog line.
+ * {broomYp, slide, release, final}, each line {from: {yp, dx}, to: {yp, dx}}
+ * or null when lineNumbers has no figure for it. A start the path or the
+ * release point cannot give sits on the aim line (dx 0). null without a
+ * broom, or a hack to aim from. */
+export function aimLines(shot, doc) {
+  const n = lineNumbers(shot, doc);
+  const b = shot?.target_broom;
+  if (!b || n.reason || n.broomless || hackAimX(shot, b.y) == null) return null;
+  const broomYp = TEE_Y - b.y;
+  const pts = deliveryPoints(shot).map(p => ({ yp: p.yp, dx: offAim(shot, p.x, p.yp) }))
+    .sort((p, q) => p.yp - q.yp);
+  const onPath = yp => {
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i - 1], q = pts[i];
+      if (p.yp <= yp && yp <= q.yp) {
+        return q.yp === p.yp ? p.dx : p.dx + (q.dx - p.dx) * (yp - p.yp) / (q.yp - p.yp);
+      }
+    }
+    return 0;
+  };
+  const line = (m, yp, dx) => (m == null ? null
+    : { from: { yp, dx: dx ?? 0 }, to: { yp: broomYp, dx: m } });
+  const rel = deliveryRelease(shot);
+  const hogX = shot.line?.at_hog?.x;
+  return {
+    broomYp,
+    slide: line(n.slide_m, SLIDE_FROM_PAST, onPath(SLIDE_FROM_PAST)),
+    release: line(n.release_m, rel ? rel.yp : 2.2, rel ? offAim(shot, rel.x, rel.yp) : 0),
+    final: line(n.miss_m, HOG_PAST, typeof hogX === "number" ? offAim(shot, hogX, HOG_PAST) : 0),
+  };
 }
 
 const OVERLAY_BIN_M = 0.25;

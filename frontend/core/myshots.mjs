@@ -10,7 +10,7 @@
  * Pure -- core/** may not touch the DOM. */
 import { SCATTERBOX, TYPE } from "./constants.mjs";
 import { roleText } from "./format.mjs";
-import { aimFrame } from "./delivery.mjs";
+import { aimFrame, aimLines } from "./delivery.mjs";
 import {
   ON_M, feetInches, formatHash, lineFigures, lineNumbers, median, narrowOf, sideNames, turnName, withHash,
 } from "./line.mjs";
@@ -218,7 +218,7 @@ export function playerRocks(play, doc, day = shortDay) {
         end: end.number, number: s.number,
         type, typeName: TYPE[type]?.name ?? type, group: groupOf(type),
         turn: nums.turn, turnName: turnName(s, nums.turn), nums, figures: lineFigures(s, doc, nums).figures,
-        path: aimFrame(s, doc),
+        path: aimFrame(s, doc), lines: aimLines(s, doc),
         href: play.view_path ? withHash(play.view_path, formatHash({ e: end.number, s: s.number })) : null,
       });
     }
@@ -307,13 +307,22 @@ function frameOf(rows, name) {
 /* A rock as its group draws it: one that curled against the group's way --
  * thrown from the other hack -- mirrored, so its wide side lands on the
  * others' wide side. */
+/* A rock's three lines (aimLines'), mirrored across its aim line. */
+function flipLines(ls) {
+  const end = e => ({ ...e, dx: -e.dx });
+  const one = l => l && { from: end(l.from), to: end(l.to) };
+  return { ...ls, slide: one(ls.slide), release: one(ls.release), final: one(ls.final) };
+}
+
 function framed(r, turn) {
   if (!turn || !r.turn || r.turn === turn) return r;
   const flip = v => (typeof v === "number" ? -v : v);
   const p = r.path;
   return {
     ...r, turn, mirrored: true,
-    nums: { ...r.nums, miss_m: flip(r.nums.miss_m), turn },
+    nums: { ...r.nums, miss_m: flip(r.nums.miss_m), slide_m: flip(r.nums.slide_m),
+            release_m: flip(r.nums.release_m), turn },
+    lines: r.lines && flipLines(r.lines),
     path: p && { ...p, pts: p.pts.map(q => ({ ...q, dx: -q.dx })),
                  start: p.start && { ...p.start, dx: -p.start.dx },
                  release: p.release && { ...p.release, dx: -p.release.dx } },

@@ -364,7 +364,7 @@ export function lineNumbers(shot, doc) {
     split_s: split, split_estimated: split != null && isSplitEstimated(shot),
     rest: restOf(shot), hack: hackOf(shot),
     miss_m: null, on_broom: null, hog_off_m: null, curl: null, turn: null,
-    slide_m: null, release_m: null, set_m: null, set_shown: false, final_refused: false,
+    slide_m: null, release_m: null, set_m: null, set_shown: false, set_se_m: null, final_refused: false,
   };
   if (!l) return out;
   out.curl = curlOf(shot);
@@ -374,6 +374,8 @@ export function lineNumbers(shot, doc) {
   out.slide_m = aimMiss(l.slide);
   out.release_m = aimMiss(l.release_line);
   out.set_shown = l.set?.shown === true;
+  // The set's own standard error, which it must clear twice over to be shown.
+  out.set_se_m = typeof l.set?.se_m === "number" ? l.set.se_m : null;
   // Stored + wide by the pipeline's curl, read to where the rock rested; the
   // figures' wide follows `turn`, which a hit reads at the contact and a
   // hit-and-roll flips. Back to + right, then into turn's frame.
@@ -403,7 +405,7 @@ export const sideNames = turn =>
   (turn === "right" ? ["wide", "narrow"] : turn === "left" ? ["narrow", "wide"] : ["left", "right"]);
 
 /* A miss at the broom in words: "On the broom", "2 ft 4 in wide". */
-const atBroom = (v, turn) => (Math.abs(v) <= ON_M ? "On the broom" : `${feetInches(v)} ${sideWord(v, turn)}`);
+export const broomWords = (v, turn) => (Math.abs(v) <= ON_M ? "On the broom" : `${feetInches(v)} ${sideWord(v, turn)}`);
 
 /* The slide or release figure (`key`), from its stored line `a`: why it is a
  * dash, or its miss and `note`. */
@@ -461,12 +463,12 @@ export function lineFigures(shot, doc, n = lineNumbers(shot, doc), { slide = SLI
       weight, curlFig(n.curl), restFig]) };
   }
   const l = shot.line;
-  const worded = f => (f.miss == null ? f : { ...fig(f.key, f.label, atBroom(f.miss, n.turn), f.note) });
+  const worded = f => (f.miss == null ? f : { ...fig(f.key, f.label, broomWords(f.miss, n.turn), f.note) });
   const aimFigs = !aims ? [] : [
     ...(slide ? [worded(aimFig("slide", "Slide", l, l.slide, "the slide, to the broom"))] : []),
     worded(aimFig("release", "Release", l, l.release_line, setNote(n, slide)))];
   const broom = n.miss_m == null ? fig("broom", finalLabel, "–", FINAL_THIN)
-    : fig("broom", finalLabel, atBroom(n.miss_m, n.turn),
+    : fig("broom", finalLabel, broomWords(n.miss_m, n.turn),
           aims ? "9 ft past the hog line" : "the thrown line, at the broom");
   const off = n.hog_off_m;
   const hog = n.final_refused ? fig("hog", "At the hog line", "–", FINAL_THIN)
