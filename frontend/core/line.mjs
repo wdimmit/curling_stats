@@ -27,10 +27,16 @@ export const HACK_X_M = 0.152;
 /* An offset as a curler says it: feet and inches, to the nearest inch. The
  * sign is the caller's business -- it says which side in words. */
 export function feetInches(m) {
-  const all = Math.round(Math.abs(m) * 100 / 2.54);
+  const all = Math.abs(signedInches(m));
   const ft = Math.floor(all / 12), inch = all % 12;
   if (!ft) return `${inch} in`;
   return inch ? `${ft} ft ${inch} in` : `${ft} ft`;
+}
+
+/* Metres as whole inches, keeping the sign, rounded as feetInches says them:
+ * half an inch away from zero either side, so the words and the sums agree. */
+export function signedInches(m) {
+  return Math.sign(m) * Math.round(Math.abs(m) * 100 / 2.54);
 }
 
 /* Where this rock came to rest, when the house says which stone it was. */

@@ -130,6 +130,9 @@ export function RockView({ group, rowKey, dir = 0, onMove, onClose, clips, playe
   useEffect(() => { closeRef.current?.focus(); }, []);
   useEffect(() => {
     const onKey = e => {
+      // Not a key the clip's player or a field is using, nor a browser shortcut.
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (/^(INPUT|TEXTAREA|SELECT|VIDEO|AUDIO)$/.test(e.target?.tagName)) return;
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowRight") stepRef.current(1);
       else if (e.key === "ArrowLeft") stepRef.current(-1);
@@ -159,7 +162,11 @@ export function RockView({ group, rowKey, dir = 0, onMove, onClose, clips, playe
           </div>
         </div>
         <div className="rv-body" key={rowKey} data-dir={dir}
-             onPointerDown={e => { start.current = { x: e.clientX, y: e.clientY }; }}
+             onPointerDown={e => {
+               // A finger swipes; a mouse drag is selecting the words.
+               if (e.pointerType === "mouse") return;
+               start.current = { x: e.clientX, y: e.clientY };
+             }}
              onPointerUp={e => {
                const s = start.current;
                start.current = null;

@@ -6503,6 +6503,21 @@ class TestTheShotsPage:
         page = self.src("frontend/site/Shots.jsx")
         assert "if (wasOpen.current && !rockGroup) opener.current?.focus();" in page
 
+    def test_only_a_finger_swipes_between_rocks(self):
+        """A mouse drag selects the sentence to paste to a teammate; it must not step."""
+        view = self.src("frontend/site/RockLines.jsx")
+        assert 'if (e.pointerType === "mouse") return;' in view
+
+    def test_arrow_keys_in_the_clip_or_with_a_modifier_are_not_steps(self):
+        view = self.src("frontend/site/RockLines.jsx")
+        assert "if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;" in view
+        assert "/^(INPUT|TEXTAREA|SELECT|VIDEO|AUDIO)$/.test(e.target?.tagName)" in view
+
+    def test_the_rock_s_dots_are_joined_in_ink_that_reads_on_the_ice(self):
+        charts = self.src("frontend/site/ShotCharts.jsx")
+        rock = charts[charts.index("function ScatterRock("):charts.index("export function MissScatter(")]
+        assert 'stroke="var(--ink)"' not in rock and rock.count("stroke={PAINT.accent} strokeWidth={1.5}") == 2
+
     def test_the_line_colours_live_on_the_page_not_the_root(self):
         css = self.src("src/curling_score/service/static/site.css")
         assert "#shots, .rockview { --l-slide:#257de0; --l-release:#f47230; --l-final:#00a383; }" in css

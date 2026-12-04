@@ -45,8 +45,8 @@ function ScatterRock({ g, sel, which }) {
   const [s, r, f] = at;
   return (
     <g className="sc-rock">
-      <line x1={s.x} y1={s.y} x2={r.x} y2={r.y} stroke="var(--ink)" strokeWidth={1.5} />
-      <line x1={r.x} y1={r.y} x2={f.x} y2={f.y} stroke="var(--ink)" strokeWidth={1.5} strokeDasharray="3 2" />
+      <line x1={s.x} y1={s.y} x2={r.x} y2={r.y} stroke={PAINT.accent} strokeWidth={1.5} />
+      <line x1={r.x} y1={r.y} x2={f.x} y2={f.y} stroke={PAINT.accent} strokeWidth={1.5} strokeDasharray="3 2" />
       {at.map(p => (
         <circle key={p.key} cx={p.x} cy={p.y} r={p.k === which ? 7.5 : 6} style={{ fill: `var(--l-${p.key})` }}
                 stroke={p.k === which ? PAINT.accent : PAINT.ice} strokeWidth={2}

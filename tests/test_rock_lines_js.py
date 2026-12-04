@@ -395,3 +395,40 @@ def test_line_glyph():
     assert g["x1"] == min(xs) and g["x2"] == max(xs)
     small = row("k", "right", sl=-4 * IN, rl=-2 * IN, fi=3 * IN)
     assert js(f"R.lineGlyph({json.dumps(small)}).dots.map(d => d.x)") == pytest.approx([23 - 2.2, 23 - 1.1, 23 + 1.65], abs=0.06)
+
+
+# ---------- final review fixes ----------
+
+def test_half_inches_round_the_way_the_words_do():
+    r = row("k", "right", sl=-1.4859, rl=-0.71, fi=-0.279)          # 58.5 in: the words say 4 ft 11 in
+    w = js(f"R.rockWords({json.dumps(r)})")
+    assert w["amounts"]["sl"] == -59
+    assert "aimed 4 ft 11 in wide. Your release moved it 2 ft 7 in narrower (± 7 in)" in text(w)
+    assert js("L.signedInches(-0.0127 * 117)") == -59 and js("L.signedInches(0.0127 * 117)") == 59
+
+
+def test_a_release_onto_the_broom():
+    r = row("k", "right", sl=-6 * IN, rl=0.5 * IN, fi=3 * IN)
+    assert "Your release moved it 6 in narrower (± 7 in), onto the broom. " in text(js(f"R.rockWords({json.dumps(r)})"))
+
+
+def test_a_malformed_hash_is_no_rock():
+    assert js("R.rockFromHash('#rock=%E0')") is None
+
+
+CHAR_PX = 5.6        # rocklines.mjs's estimate of an 11.5 px label's width per character
+
+
+def boxes(g):
+    for b in g["bars"]:
+        for t in (b["label"], b["words"]):
+            wpx = len(t) * CHAR_PX
+            lo = b["tx"] if b["anchor"] == "start" else b["tx"] - wpx
+            yield t, lo, lo + wpx
+
+
+@pytest.mark.parametrize("sl,rl,fi", [(-54, -28, -11), (-42, -20, -6), (-6, -36, -20), (20, -20, -10), (-60, 40, 12)])
+def test_step_labels_stay_inside_the_picture(sl, rl, fi):
+    r = row("k", "right", sl=sl * IN, rl=rl * IN, fi=fi * IN)
+    for t, lo, hi in boxes(js(f"R.stepsGeometry({json.dumps(r)})")):
+        assert 0 <= lo and hi <= 358, (t, lo, hi)

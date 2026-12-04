@@ -7,7 +7,7 @@
  * by the rock's own turn, so a row mirrored into its group's frame reads the
  * same. Every amount is worked out from the rounded figures as shown, so a
  * screenshot adds up. */
-import { ON_M, broomWords, feetInches, median, narrowOf, sideNames } from "./line.mjs";
+import { ON_M, broomWords, feetInches, median, narrowOf, sideNames, signedInches } from "./line.mjs";
 import { SHOT_GROUPS } from "./myshots.mjs";
 
 const IN = 0.0254;
@@ -23,7 +23,7 @@ export function drawable(row) {
 }
 
 /* A figure in inches as shown, + narrow: 0 on the broom (within ON_M). */
-const shownIn = (v, turn) => (Math.abs(v) <= ON_M ? 0 : Math.round(narrowOf(v, turn) / IN));
+const shownIn = (v, turn) => (Math.abs(v) <= ON_M ? 0 : signedInches(narrowOf(v, turn)));
 const lower = s => s[0].toLowerCase() + s.slice(1);
 const fig = (v, turn) => lower(broomWords(v, turn));
 const move = d => (d === 0 ? "nothing" : `${feetInches(Math.abs(d) * IN)} ${d > 0 ? "narrower" : "wider"}`);
@@ -42,7 +42,10 @@ export function rockWords(row, { yours = true } = {}) {
     : Math.abs(a.rl) > Math.abs(a.sl) + 2 ? ", further from the broom" : "";
   const sentence = [
     { text: "The slide was aimed " }, { text: fig(n.slide_m, turn), line: "slide" }, { text: ". " },
-    ...(shown
+    ...(shown && a.rl === 0
+      ? [{ text: `${yours ? "Your release" : "The release"} moved it ${move(a.hand)}${err ? ` (± ${err})` : ""}, ` },
+         { text: "onto the broom", line: "release" }, { text: ". " }]
+      : shown
       ? [{ text: `${yours ? "Your release" : "The release"} moved it ${move(a.hand)}${err ? ` (± ${err})` : ""}${closer}, to ` },
          { text: fig(n.release_m, turn), line: "release" }, { text: ". " }]
       : [{ text: "The release read " }, { text: fig(n.release_m, turn), line: "release" },
@@ -94,7 +97,7 @@ export function turnSpread(drawn, row, which, { yours = true, noun = "rocks" } =
   const mean = vs.reduce((s, v) => s + v, 0) / n;
   const sd = Math.sqrt(vs.reduce((s, v) => s + (v - mean) ** 2, 0) / (n - 1));
   const mine = shownIn(row.nums[k], turn);
-  const wider = vs.filter(v => (Math.abs(v) <= ON_M ? 0 : Math.round(v / IN)) < mine).length;
+  const wider = vs.filter(v => (Math.abs(v) <= ON_M ? 0 : signedInches(v)) < mine).length;
   // Back to + right for broomWords, which says the side by the turn.
   const words = `${yours ? "Your" : "Their"} ${which} line on ${noun} sits ${fig(narrowOf(mid, turn), turn)} in the middle, `
     + `two-thirds within ± ${feetInches(sd)}. This rock's: ${fig(row.nums[k], turn)}. `
@@ -120,7 +123,7 @@ export const rockHash = key => `#rock=${encodeURIComponent(key)}`;
 
 export function rockFromHash(hash) {
   const m = /^#rock=(.+)$/.exec(hash || "");
-  return m ? decodeURIComponent(m[1]) : null;
+  try { return m ? decodeURIComponent(m[1]) : null; } catch { return null; }   // a hand-mangled address
 }
 
 /* A finger's move as a step through the rocks: 1 for the next (a swipe to
@@ -137,6 +140,9 @@ export const ICE = { w: 358, h: 300 };
 export const STEPS = { w: 358, h: 220 };
 
 const HACK_PAST = -3.658, HOG_PAST = 6.401;
+// A Step by step label's width per character at 11.5 px, a little over what
+// Chrome measures (5.25), so the estimate errs toward room to spare.
+const CHAR_PX = 5.6;
 const r1 = v => +v.toFixed(1);
 
 /* The rock from above, as the thrower sees it from the hack: hack at the
@@ -194,9 +200,14 @@ export function stepsGeometry(row, box = STEPS) {
   const chain = [[0, n.slide_m], [n.slide_m, n.release_m], [n.release_m, n.miss_m]];
   const bars = words.steps.map((s, i) => {
     const [a, b] = chain[i], end = X(b), x1 = Math.min(X(a), end), x2 = Math.max(X(a), end);
-    const start = end < w / 2;
+    // The words go beside the bar on whichever side they fit, by an estimate of
+    // their width; where neither does, on the roomier side, kept inside.
+    const tw = Math.max(s.label.length, s.words.length) * CHAR_PX;
+    const fitsRight = x2 + 10 + tw <= w, fitsLeft = x1 - 10 - tw >= 0;
+    const start = end < w / 2 ? fitsRight || !fitsLeft && w - x2 >= x1 : !(fitsLeft || !fitsRight && x1 >= w - x2);
+    const tx = start ? r1(Math.min(x2 + 10, w - tw)) : r1(Math.max(x1 - 10, tw));
     return { key: s.key, x1, x2, width: r1(Math.max(3, x2 - x1)), y: 40 + i * gap, end, faint: i === 1 && words.faintSet,
-             label: s.label, words: s.words, anchor: start ? "start" : "end", tx: start ? x2 + 10 : x1 - 10 };
+             label: s.label, words: s.words, anchor: start ? "start" : "end", tx };
   });
   const se = num(n.set_se_m) ? 2 * n.set_se_m : null;
   return {
