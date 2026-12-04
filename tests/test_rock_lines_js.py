@@ -137,3 +137,146 @@ def test_framed_flips_all_three_lines():
         for end in ("from", "to"):
             assert m["lines"][k][end]["dx"] == -raw["lines"][k][end]["dx"]
             assert m["lines"][k][end]["yp"] == raw["lines"][k][end]["yp"]
+
+
+# ---------- Task 2: words, spread, stepping, hash ----------
+
+ROW_SHOWN = row("s.2.13", "right", sl=-1.372, rl=-0.711, fi=-0.279, shown=True)
+ROW_UNSHOWN = row("s.2.14", "right", sl=-14 * IN, rl=-9 * IN, fi=-4 * IN, shown=False)
+
+
+def text(w):
+    return "".join(s["text"] for s in w["sentence"])
+
+
+def test_words_for_a_shown_set():
+    w = js(f"R.rockWords({json.dumps(ROW_SHOWN)})")
+    assert w["title"] == "End 2 · Rock 13"
+    assert w["sub"] == "11-29 v Hartung · Draw, in-turn"
+    assert text(w) == (
+        "The slide was aimed 4 ft 6 in wide. Your release moved it 2 ft 2 in narrower (± 7 in), "
+        "closer to the broom, to 2 ft 4 in wide. Past the hog it read 11 in wide: the early curl moved it 1 ft 5 in narrower.")
+    assert [(s["text"], s["line"]) for s in w["sentence"] if s.get("line")] == [
+        ("4 ft 6 in wide", "slide"), ("2 ft 4 in wide", "release"), ("11 in wide", "final")]
+    assert [(t["key"], t["label"], t["value"], t["sub"]) for t in w["three"]] == [
+        ("slide", "Slide", "4 ft 6 in wide", "where you aimed"),
+        ("release", "Release", "2 ft 4 in wide", "hand 2 ft 2 in narrower ± 7 in"),
+        ("final", "Final", "11 in wide", "curl 1 ft 5 in narrower")]
+    assert [(s["key"], s["label"], s["words"]) for s in w["steps"]] == [
+        ("slide", "Slide", "aimed 4 ft 6 in wide"), ("release", "Set", "hand: 2 ft 2 in narrower ± 7 in"),
+        ("final", "After release", "curl: 1 ft 5 in narrower")]
+    assert w["faintSet"] is False
+
+
+def test_words_for_a_set_not_shown():
+    w = js(f"R.rockWords({json.dumps(ROW_UNSHOWN)})")
+    assert text(w) == (
+        "The slide was aimed 1 ft 2 in wide. The release read 9 in wide, too close to the slide's to tell apart "
+        "(the cameras' error here is ± 7 in). Past the hog it read 4 in wide: the early curl moved it 5 in narrower.")
+    assert w["three"][1]["sub"] == "within ± 7 in of the slide"
+    assert w["steps"][1]["words"] == "hand: within ± 7 in, can't tell"
+    assert w["faintSet"] is True
+
+
+def test_further_from_the_broom():
+    w = js(f"R.rockWords({json.dumps(row('k', 'right', sl=-4 * IN, rl=-12 * IN, fi=-6 * IN))})")
+    assert "Your release moved it 8 in wider (± 7 in), further from the broom, to 1 ft wide. " in text(w)
+
+
+def test_the_amounts_add_up_from_the_shown_figures():
+    rnd = random.Random(4)
+    rows = [row(f"k{i}", rnd.choice(["right", "left"]), sl=rnd.uniform(-1.5, 1.5), rl=rnd.uniform(-1, 1),
+                fi=rnd.uniform(-0.6, 0.6)) for i in range(50)]
+    got = js(f"{json.dumps(rows)}.map(r => R.rockWords(r).amounts)")
+    for a in got:
+        assert a["sl"] + a["hand"] == a["rl"] and a["rl"] + a["curl"] == a["fi"]
+
+
+def test_on_the_broom_counts_as_zero():
+    w = js(f"R.rockWords({json.dumps(row('k', 'right', sl=0.04, rl=-6 * IN, fi=-3 * IN))})")
+    assert w["amounts"]["sl"] == 0 and w["amounts"]["hand"] == -6
+    assert text(w).startswith("The slide was aimed on the broom. Your release moved it 6 in wider (± 7 in), "
+                              "further from the broom, to 6 in wide.")
+
+
+def test_no_error_figure():
+    shown = js(f"R.rockWords({json.dumps({**ROW_SHOWN, 'nums': {**ROW_SHOWN['nums'], 'set_se_m': None}})})")
+    unshown = js(f"R.rockWords({json.dumps({**ROW_UNSHOWN, 'nums': {**ROW_UNSHOWN['nums'], 'set_se_m': None}})})")
+    assert "Your release moved it 2 ft 2 in narrower, closer to the broom" in text(shown)
+    assert "too close to the slide's to tell apart. Past the hog" in text(unshown)
+    assert shown["three"][1]["sub"] == "hand 2 ft 2 in narrower"
+    assert unshown["three"][1]["sub"] == "can't tell from the slide"
+    assert shown["steps"][1]["words"] == "hand: 2 ft 2 in narrower"
+    assert unshown["steps"][1]["words"] == "hand: can't tell"
+    blob = json.dumps([shown, unshown])
+    assert "NaN" not in blob and "±" not in blob and "null" not in text(shown) + text(unshown)
+
+
+def test_a_teammates_words():
+    w = js(f"R.rockWords({json.dumps(ROW_SHOWN)}, {{yours: false}})")
+    assert "The release moved it 2 ft 2 in narrower" in text(w)
+    assert w["three"][0]["sub"] == "where they aimed"
+
+
+def test_words_survive_framing():
+    rows = [row("a", "right", sl=-0.3, rl=-0.2, fi=-0.1), row("b", "right", sl=-0.4, rl=-0.3, fi=-0.2),
+            row("c", "left", sl=0.5, rl=0.4, fi=0.1, hack="right")]
+    got = js(f"(() => {{ const g = M.shotGroups({json.dumps(rows)}).find(g => g.id === 'Draw-in-turn');"
+             f" const m = g.drawn.find(r => r.mirrored); const raw = g.rows.find(r => r.key === m.key);"
+             f" return [R.rockWords(raw), R.rockWords(m)]; }})()")
+    assert got[0] == got[1]
+
+
+def test_drawable():
+    assert js(f"R.drawable({json.dumps(ROW_SHOWN)})") is True
+    no_release = {**ROW_SHOWN, "nums": {**ROW_SHOWN["nums"], "release_m": None}}
+    assert js(f"R.drawable({json.dumps(no_release)})") is False
+    assert js(f"R.drawable({json.dumps({**ROW_SHOWN, 'turn': None})})") is False
+    assert js(f"R.drawable({json.dumps({**ROW_SHOWN, 'lines': None})})") is False
+
+
+def test_group_noun():
+    rows = [row("a", "right", sl=-0.3, rl=-0.2, fi=-0.1)]
+    assert js(f"R.groupNoun(M.shotGroups({json.dumps(rows)})[0])") == "in-turn draws & guards"
+
+
+def test_turn_spread():
+    import statistics
+    ins = [-10, -6, -3, 4, 8]
+    rows = [row(f"k{i}", "right", sl=-0.3, rl=-0.2, fi=v * IN) for i, v in enumerate(ins)]
+    got = js(f"R.turnSpread({json.dumps(rows)}, {json.dumps(rows[1])}, 'final', {{noun: 'in-turn draws & guards'}})")
+    assert got["n"] == 5 and got["wider"] == 1
+    assert got["median_m"] == pytest.approx(-3 * IN)
+    assert got["sd_m"] == pytest.approx(statistics.stdev(ins) * IN)
+    sd = round(statistics.stdev(ins))
+    assert got["words"] == (f"Your final line on in-turn draws & guards sits 3 in wide in the middle, two-thirds "
+                            f"within ± {sd} in. This rock's: 6 in wide. 1 of your 5 were wider.")
+    two = js(f"R.turnSpread({json.dumps(rows[:2])}, {json.dumps(rows[0])}, 'slide', {{noun: 'x', yours: false}})")
+    assert two["words"] == "Too few rocks with this line to show a spread."
+    rel = js(f"R.turnSpread({json.dumps(rows)}, {json.dumps(rows[0])}, 'release', {{noun: 'x', yours: false}})")
+    assert rel["words"].startswith("Their release line on x sits 8 in wide")
+
+
+def test_step_key_wraps():
+    assert js("R.stepKey(['a', 'b', 'c'], 'c', 1)") == "a"
+    assert js("R.stepKey(['a', 'b', 'c'], 'a', -1)") == "c"
+    assert js("R.stepKey(['a', 'b', 'c'], 'b', 1)") == "c"
+
+
+def test_find_rock():
+    rows = [ROW_SHOWN, {**ROW_UNSHOWN, "nums": {**ROW_UNSHOWN["nums"], "slide_m": None}}]
+    groups = f"M.shotGroups({json.dumps(rows)})"
+    assert js(f"R.findRock({groups}, 's.2.13')") == {"groupId": "Draw-in-turn", "key": "s.2.13"}
+    assert js(f"R.findRock({groups}, 's.2.14')") is None
+    assert js(f"R.findRock({groups}, 'gone')") is None
+
+
+def test_hash_round_trip():
+    assert js("R.rockHash('s_x.2.13')") == "#rock=s_x.2.13"
+    assert js("R.rockFromHash(R.rockHash('s_x.2.13'))") == "s_x.2.13"
+    assert js("R.rockFromHash('#e=1&s=2')") is None
+    assert js("R.rockFromHash('')") is None
+
+
+def test_side_swipe():
+    assert js("[R.sideSwipe(-60, 10), R.sideSwipe(60, 10), R.sideSwipe(-60, 40), R.sideSwipe(-40, 0)]") == [1, -1, 0, 0]
