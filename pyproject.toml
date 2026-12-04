@@ -18,6 +18,10 @@ gpu = ["torch>=2.4", "ultralytics>=8.3"]
 # The hosted service: API, Firestore, blob storage.
 service = [
     "fastapi>=0.115",
+    # opentelemetry-api 1.46.0 (2026-12-04) changed _logs.get_logger, and
+    # FastAPI's built-in telemetry still calls it the old way: every request
+    # 500s with a TypeError. Lift this once FastAPI is fixed.
+    "opentelemetry-api<1.46",
     "uvicorn[standard]>=0.30",
     "google-cloud-firestore>=2.19",
     "google-cloud-storage>=2.18",
