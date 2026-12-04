@@ -6492,6 +6492,17 @@ class TestTheShotsPage:
         assert "@media (min-width: 640px) {\n  .rockview" in css
         assert "@media (prefers-reduced-motion: reduce) { .rockview .rv-body { animation:none; } }" in css
 
+    def test_a_desktop_shows_both_charts_and_both_pictures(self):
+        """The phone's hide rules are [data-show] + :nth-child; the desktop's
+        show-both rules have to be as specific, or the hide still wins."""
+        css = self.src("src/curling_score/service/static/site.css")
+        assert ".shotgrp-charts[data-show] > :nth-child(n) { display:block; }" in css
+        assert ".rv-panels[data-show] > :nth-child(n) { display:block; }" in css
+
+    def test_closing_the_rock_returns_focus_once_the_page_is_live(self):
+        page = self.src("frontend/site/Shots.jsx")
+        assert "if (wasOpen.current && !rockGroup) opener.current?.focus();" in page
+
     def test_the_line_colours_live_on_the_page_not_the_root(self):
         css = self.src("src/curling_score/service/static/site.css")
         assert "#shots, .rockview { --l-slide:#257de0; --l-release:#f47230; --l-final:#00a383; }" in css

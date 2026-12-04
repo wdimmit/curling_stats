@@ -482,7 +482,6 @@ export function Shots() {
   const closeRock = () => {
     if (pushed.current) { pushed.current = false; history.back(); } else dropHash();
     setRockKey(null);
-    opener.current?.focus();
   };
   const [err, setErr] = useState("");
   const [off, setOffState] = useState(() => loadOff(offKey(asked)));
@@ -530,6 +529,13 @@ export function Shots() {
   const picked = pickedText(plays || [], off, undefined, owner, onlyStarred);
   const rockAt = rockKey ? findRock(groups, rockKey) : null;
   const rockGroup = rockAt && groups.find(g => g.id === rockAt.groupId);
+  // Focus goes back to the Lines button that opened the rock once the view has
+  // gone and the page behind it is no longer inert.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !rockGroup) opener.current?.focus();
+    wasOpen.current = Boolean(rockGroup);
+  }, [rockGroup]);
   // A rock the list no longer has (its game unticked, Starred on): once every
   // game is in, the address stops naming it.
   const allIn = plays != null && loaded === live.length;

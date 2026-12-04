@@ -568,7 +568,8 @@ body[data-page="shots"] main { max-width:980px; }
 .shotgrp-charts[data-show="lines"] > :nth-child(1) { display:none; }
 @media (min-width: 700px) {
   .shotgrp-charts { grid-template-columns:repeat(2, minmax(0,1fr)); align-items:start; }
-  .shotgrp-charts[data-show] > * { display:block; }
+  /* as specific as the phone's hide rules above, and later, so both show */
+  .shotgrp-charts[data-show] > :nth-child(n) { display:block; }
   .shotgrp .chart-switch { display:none; }
 }
 /* The slide, release and final lines' colours (spec 2026-12-04): on My shots
@@ -597,7 +598,7 @@ button.lines .lg-join { stroke:var(--muted); }
 @keyframes rv-in { from { transform:translateX(24px); opacity:.4; } }
 @keyframes rv-in-back { from { transform:translateX(-24px); opacity:.4; } }
 @media (prefers-reduced-motion: reduce) { .rockview .rv-body { animation:none; } }
-.rockview h2 { margin:0; font:700 22px/1.15 var(--display); }
+.rockview h2 { margin:0; font:700 22px/1.15 var(--display); text-transform:none; letter-spacing:0; }
 .rockview .rv-head p { margin:0; font-size:14px; }
 .rockview .rv-story { margin:0; font-size:15.5px; line-height:1.42; }
 .rockview .rv-story .k { font-weight:650; text-decoration:underline 3px; text-underline-offset:3px;
@@ -644,7 +645,7 @@ button.lines .lg-join { stroke:var(--muted); }
     box-shadow:0 8px 30px rgba(0,0,0,.3); }
   .rockview .rv-body > .chart-switch { display:none; }
   .rv-panels { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; align-items:start; }
-  .rv-panels[data-show] > * { display:block; }
+  .rv-panels[data-show] > :nth-child(n) { display:block; }
 }
 /* A row of choices, one pressed: which chart, which line. */
 .chart-switch { display:flex; gap:3px; padding:3px; margin:0 0 10px; border-radius:9px; background:var(--line); }
