@@ -280,3 +280,117 @@ def test_hash_round_trip():
 
 def test_side_swipe():
     assert js("[R.sideSwipe(-60, 10), R.sideSwipe(60, 10), R.sideSwipe(-60, 40), R.sideSwipe(-40, 0)]") == [1, -1, 0, 0]
+
+
+# ---------- Task 3: geometry ----------
+
+def finite(blob):
+    s = json.dumps(blob)
+    return "NaN" not in s and "Infinity" not in s
+
+
+def test_ice_lines_end_on_the_broom_row():
+    g = js(f"R.iceGeometry({json.dumps(ROW_SHOWN)})")
+    cx = 358 / 2
+    assert [l["key"] for l in g["lines"]] == ["slide", "release", "final"]
+    scales = []
+    for l, k in zip(g["lines"], ("slide", "release", "final")):
+        assert l["y2"] == pytest.approx(g["broom"]["y"])
+        scales.append((l["x2"] - cx) / ROW_SHOWN["lines"][k]["to"]["dx"])
+    # one scale across, to the 0.1 px the shapes are rounded to
+    for l, k in zip(g["lines"], ("slide", "release", "final")):
+        assert l["x2"] == pytest.approx(cx + ROW_SHOWN["lines"][k]["to"]["dx"] * scales[0], abs=0.15)
+    along = (286 - 50) / (TEE_Y + 3.8)
+    assert g["stretch"] == round(scales[0] / along)
+    assert g["broom"]["y"] == pytest.approx(50) and g["aim"]["x1"] == g["aim"]["x2"] == pytest.approx(cx)
+    assert [r["label"] for r in g["rungs"]] == ["hack", "tee", "hog", "far hog"]
+    assert g["caption"] == (f"From above, as you see it from the hack: hack at the foot, broom at the top. "
+                            f"Across is stretched {g['stretch']}× so the lines show apart. Grey is the rock's tracked path.")
+
+
+def test_ice_labels_never_touch():
+    close = row("k", "right", sl=-0.10, rl=-0.105, fi=-0.11)
+    g = js(f"R.iceGeometry({json.dumps(close)})")
+    xs = sorted(l["x"] for l in g["labels"])
+    assert [l["key"] for l in sorted(g["labels"], key=lambda l: l["x"])].count("broom") == 1
+    assert all(b - a >= 46 - 1e-6 for a, b in zip(xs, xs[1:]))
+    assert 24 <= xs[0] and xs[-1] <= 358 - 24
+
+
+def test_ice_without_a_path():
+    nopath = {**ROW_SHOWN, "path": None,
+              "lines": {**ROW_SHOWN["lines"], "slide": {**ROW_SHOWN["lines"]["slide"],
+                                                         "from": {"yp": -2.7435, "dx": 0}}}}
+    g = js(f"R.iceGeometry({json.dumps(nopath)})")
+    assert g["path"] is None and finite(g)
+    assert g["lines"][0]["x1"] == pytest.approx(358 / 2)
+    assert "Grey" not in g["caption"]
+
+
+def test_ice_sides_follow_the_turn():
+    assert js(f"R.iceGeometry({json.dumps(ROW_SHOWN)}).sides") == ["wide", "narrow"]
+    left = row("k", "left", sl=0.3, rl=0.2, fi=0.1, hack="right")
+    assert js(f"R.iceGeometry({json.dumps(left)}).sides") == ["narrow", "wide"]
+
+
+def test_steps_bars_chain():
+    g = js(f"R.stepsGeometry({json.dumps(ROW_SHOWN)})")
+    b = g["bars"]
+    assert [x["key"] for x in b] == ["slide", "release", "final"]
+    assert [x["label"] for x in b] == ["Slide", "Set", "After release"]
+    assert b[1]["words"] == "hand: 2 ft 2 in narrower ± 7 in"
+    zero = next(t["x"] for t in g["ticks"] if t["label"] == "broom")
+    sl, rl, fi = b[0]["end"], b[1]["end"], b[2]["end"]
+    assert {b[0]["x1"], b[0]["x2"]} == {min(zero, sl), max(zero, sl)}
+    assert {b[1]["x1"], b[1]["x2"]} == {min(sl, rl), max(sl, rl)}
+    assert {b[2]["x1"], b[2]["x2"]} == {min(rl, fi), max(rl, fi)}
+    assert sl < rl < fi < zero          # thrower's frame: wide is left on a right turn
+    assert [x["faint"] for x in b] == [False, False, False]
+    # the band spans the release figure ± 2 se
+    px_per_m = (rl - sl) / (ROW_SHOWN["nums"]["release_m"] - ROW_SHOWN["nums"]["slide_m"])
+    assert g["band"]["x2"] - g["band"]["x1"] == pytest.approx(4 * 0.0889 * px_per_m, rel=1e-3)
+    assert (g["band"]["x1"] + g["band"]["x2"]) / 2 == pytest.approx(rl, abs=0.2)
+    assert js(f"R.stepsGeometry({json.dumps(ROW_UNSHOWN)}).bars.map(b => b.faint)") == [False, True, False]
+    nose = {**ROW_SHOWN, "nums": {**ROW_SHOWN["nums"], "set_se_m": None}}
+    assert js(f"R.stepsGeometry({json.dumps(nose)}).band") is None
+
+
+def scatter_rows():
+    return [row(f"k{i}", "right", sl=s, rl=r, fi=f, split=sp) for i, (s, r, f, sp) in
+            enumerate([(-0.3, -0.2, -0.1, 13.6), (0.2, 0.1, 0.05, 14.1), (-0.5, -0.3, 0.2, 14.4)])]
+
+
+def test_scatter_by_key_and_place():
+    rows = json.dumps(scatter_rows())
+    g = js(f"(() => {{ const g = M.missScatter({rows}, 'right', undefined, 'slide_m');"
+           f" return {{points: g.points, placed: {rows}.map(r => g.place(r.nums.slide_m, r.nums.split_s))}}; }})()")
+    assert [(p["cx"], p["cy"]) for p in g["points"]] == [(q["x"], q["y"]) for q in g["placed"]]
+    today = js(f"M.missScatter({rows}, 'right').points.map(p => p.cx)")
+    assert today != [p["cx"] for p in g["points"]]       # slide, not the final line
+
+
+def test_place_clamps():
+    rows = json.dumps(scatter_rows())
+    got = js(f"(() => {{ const g = M.missScatter({rows}, 'right'); return [g.plot, g.place(3.0, 14.0), g.place(-3.0, 14.0)]; }})()")
+    plot, right, left = got
+    assert right["x"] == pytest.approx(plot["x"] + plot["w"]) and right["clipped"] is True
+    assert left["x"] == pytest.approx(plot["x"]) and left["clipped"] is True
+
+
+def test_overlay_place():
+    paths = [{"key": "a", "pts": [{"t": 0, "yp": -3.0, "dx": 0.0}, {"t": 1, "yp": 6.0, "dx": 0.05}]}]
+    got = js(f"(() => {{ const g = D.deliveryOverlay({json.dumps(paths)}, 'right'); return [g.aim, g.place(0, -4.0), g.place(0, 8.05)]; }})()")
+    aim, lo, hi = got
+    assert (lo["x"], lo["y"]) == pytest.approx((aim["x1"], aim["y1"]))
+    assert (hi["x"], hi["y"]) == pytest.approx((aim["x2"], aim["y2"]))
+
+
+def test_line_glyph():
+    g = js(f"R.lineGlyph({json.dumps(ROW_SHOWN)})")
+    assert (g["w"], g["h"], g["c"]) == (46, 14, 23)
+    xs = [d["x"] for d in g["dots"]]
+    assert [d["key"] for d in g["dots"]] == ["slide", "release", "final"]
+    assert xs[0] <= xs[1] <= xs[2] and all(4 <= x <= 42 for x in xs)
+    assert g["x1"] == min(xs) and g["x2"] == max(xs)
+    small = row("k", "right", sl=-4 * IN, rl=-2 * IN, fi=3 * IN)
+    assert js(f"R.lineGlyph({json.dumps(small)}).dots.map(d => d.x)") == pytest.approx([23 - 2.2, 23 - 1.1, 23 + 1.65], abs=0.06)

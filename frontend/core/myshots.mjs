@@ -360,11 +360,12 @@ const FOOT_M = 0.3048;
  * the miss in the thrower's frame, + right, so the sides read wide and narrow
  * by the group's turn as the overlay beside it does; down is the split, the
  * heavier (shorter) at the top. A rock past `maxFeet` sits on the edge,
- * marked clipped. */
-export function missScatter(rows, turn, box = SCATTERBOX) {
+ * marked clipped. `key` picks the line: the final (`miss_m`, today's chart),
+ * or `release_m` or `slide_m`. `place(m, split)` puts one more rock on it. */
+export function missScatter(rows, turn, box = SCATTERBOX, key = "miss_m") {
   const { w, h, maxFeet, pad } = box;
-  const plotted = rows.filter(r => typeof r.nums.miss_m === "number" && Number.isFinite(r.nums.split_s));
-  const reach = Math.max(FOOT_M, ...plotted.map(r => Math.abs(r.nums.miss_m)));
+  const plotted = rows.filter(r => typeof r.nums[key] === "number" && Number.isFinite(r.nums.split_s));
+  const reach = Math.max(FOOT_M, ...plotted.map(r => Math.abs(r.nums[key])));
   const feet = Math.min(maxFeet, Math.ceil(reach / FOOT_M - 1e-9));
   const half = feet * FOOT_M;
   const splits = plotted.map(r => r.nums.split_s);
@@ -402,12 +403,13 @@ export function missScatter(rows, turn, box = SCATTERBOX) {
             { x: pad.l + plotW - 2, y: pad.t - 8, text: sides[1], anchor: "end" }],
     xLabel: "at the broom", yLabel: "hog to hog, s",
     points: plotted.map(r => ({
-      key: r.key, href: r.href, cx: r1(X(r.nums.miss_m)), cy: r1(Y(r.nums.split_s)),
+      key: r.key, href: r.href, cx: r1(X(r.nums[key])), cy: r1(Y(r.nums.split_s)),
       hollow: !!r.nums.split_estimated,
-      clipped: Math.abs(r.nums.miss_m) > half,
+      clipped: Math.abs(r.nums[key]) > half,
     })),
+    place: (m, split) => ({ x: r1(X(m)), y: r1(Y(split)), clipped: Math.abs(m) > half }),
     skipped: rows.length - plotted.length,
-    clipped: plotted.filter(r => Math.abs(r.nums.miss_m) > half).length,
+    clipped: plotted.filter(r => Math.abs(r.nums[key]) > half).length,
   };
 }
 

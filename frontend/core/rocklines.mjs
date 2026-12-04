@@ -7,7 +7,7 @@
  * by the rock's own turn, so a row mirrored into its group's frame reads the
  * same. Every amount is worked out from the rounded figures as shown, so a
  * screenshot adds up. */
-import { ON_M, broomWords, feetInches, median, narrowOf } from "./line.mjs";
+import { ON_M, broomWords, feetInches, median, narrowOf, sideNames } from "./line.mjs";
 import { SHOT_GROUPS } from "./myshots.mjs";
 
 const IN = 0.0254;
@@ -128,4 +128,91 @@ export function rockFromHash(hash) {
 export function sideSwipe(dx, dy) {
   if (Math.abs(dx) <= 50 || Math.abs(dx) <= 2 * Math.abs(dy)) return 0;
   return dx < 0 ? 1 : -1;
+}
+
+/* ---------- shapes ---------- */
+
+// Fixed viewBoxes: the drawings fill their boxes and never size them.
+export const ICE = { w: 358, h: 300 };
+export const STEPS = { w: 358, h: 220 };
+
+const HACK_PAST = -3.658, HOG_PAST = 6.401;
+const r1 = v => +v.toFixed(1);
+
+/* The rock from above, as the thrower sees it from the hack: hack at the
+ * foot, the broom at the top, across stretched so the three lines show apart.
+ * Shapes in the box's pixels, + right. */
+export function iceGeometry(row, box = ICE) {
+  const { w, h } = box;
+  const L = row.lines, top = 50, bottom = h - 14, A0 = -3.8, A1 = L.broomYp;
+  const keys = ["slide", "release", "final"].filter(k => L[k]);
+  const pts = row.path?.pts || [];
+  const reach = Math.max(12 * IN, ...keys.flatMap(k => [Math.abs(L[k].from.dx), Math.abs(L[k].to.dx)]),
+                         ...pts.map(p => Math.abs(p.dx)));
+  const kAlong = (bottom - top) / (A1 - A0), kAcross = (w / 2 - 18) / reach;
+  const cx = w / 2;
+  const X = dx => r1(cx + Math.max(-(w / 2 - 6), Math.min(w / 2 - 6, dx * kAcross)));
+  const Y = yp => r1(bottom - (yp - A0) * kAlong);
+  const stretch = Math.round(kAcross / kAlong);
+  const lines = keys.map(k => ({ key: k, x1: X(L[k].from.dx), y1: Y(L[k].from.yp), x2: X(L[k].to.dx), y2: Y(L[k].to.yp) }));
+  const ends = [...lines.map(l => ({ key: l.key, text: l.key, x: l.x2 })), { key: "broom", text: "broom", x: cx }]
+    .sort((a, b) => a.x - b.x);
+  for (let i = 1; i < ends.length; i++) if (ends[i].x - ends[i - 1].x < 46) ends[i].x = ends[i - 1].x + 46;
+  const back = Math.max(0, ends[ends.length - 1].x - (w - 24));
+  const on = Math.max(0, 24 - (ends[0].x - back));
+  const path = pts.length >= 2 ? pts.map(p => `${X(p.dx)},${Y(p.yp)}`).join(" ") : null;
+  return {
+    stretch,
+    rungs: [[HACK_PAST, "hack"], [0, "tee"], [HOG_PAST, "hog"], [A1 - HOG_PAST, "far hog"]].map(([yp, label]) => ({ label, y: Y(yp) })),
+    aim: { x1: cx, y1: Y(HACK_PAST), x2: cx, y2: Y(A1) },
+    broom: { x: cx, y: Y(A1) },
+    path,
+    lines,
+    release: L.release ? { x: X(L.release.from.dx), y: Y(L.release.from.yp) } : null,
+    labels: ends.map(e => ({ key: e.key, text: e.text, x: r1(e.x - back + on), y: r1(Y(A1) - 12) })),
+    sides: sideNames(row.turn),
+    caption: `From above, as you see it from the hack: hack at the foot, broom at the top. Across is stretched ${stretch}×`
+      + (path ? " so the lines show apart. Grey is the rock's tracked path." : " so the lines show apart."),
+  };
+}
+
+/* The miss added up, down the page: the slide from the broom, the set (what
+ * the hand did) from the slide line to the release line, then what happened
+ * after the release. Thrower's frame, + right. */
+export function stepsGeometry(row, box = STEPS) {
+  const { w, h } = box;
+  const n = row.nums, words = rockWords(row);
+  const L0 = 14, R0 = 14, axisY = h - 34;
+  const vals = [0, n.slide_m, n.release_m, n.miss_m];
+  const lo = Math.min(-12 * IN, ...vals) - 4 * IN, hi = Math.max(12 * IN, ...vals) + 4 * IN;
+  const X = v => r1(L0 + (v - lo) / (hi - lo) * (w - L0 - R0));
+  const ticks = [];
+  for (let t = Math.ceil(lo / (6 * IN)); t * 6 * IN <= hi; t++) {
+    ticks.push({ x: X(t * 6 * IN), label: t === 0 ? "broom" : t % 2 === 0 ? `${Math.abs(t) / 2} ft` : "" });
+  }
+  const gap = (axisY - 56) / 2;
+  const chain = [[0, n.slide_m], [n.slide_m, n.release_m], [n.release_m, n.miss_m]];
+  const bars = words.steps.map((s, i) => {
+    const [a, b] = chain[i], end = X(b), x1 = Math.min(X(a), end), x2 = Math.max(X(a), end);
+    const start = end < w / 2;
+    return { key: s.key, x1, x2, y: 40 + i * gap, end, faint: i === 1 && words.faintSet,
+             label: s.label, words: s.words, anchor: start ? "start" : "end", tx: start ? x2 + 10 : x1 - 10 };
+  });
+  const se = num(n.set_se_m) ? 2 * n.set_se_m : null;
+  return {
+    ticks, bars, axisY,
+    band: se == null ? null : { x1: X(n.release_m - se), x2: X(n.release_m + se), y: bars[1].y },
+    sides: sideNames(row.turn),
+  };
+}
+
+/* The Lines button's picture: the three lines' points at the broom, at 0.55 px
+ * an inch either side of a broom tick, in the thrower's frame. */
+export function lineGlyph(row) {
+  const w = 46, c = 23;
+  const at = v => r1(Math.max(4, Math.min(42, c + v / IN * 0.55)));
+  const dots = [["slide", row.nums.slide_m], ["release", row.nums.release_m], ["final", row.nums.miss_m]]
+    .map(([key, v]) => ({ key, x: at(v) }));
+  const xs = dots.map(d => d.x);
+  return { w, h: 14, c, x1: Math.min(...xs), x2: Math.max(...xs), dots };
 }

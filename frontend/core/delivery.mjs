@@ -412,5 +412,7 @@ export function deliveryOverlay(paths, turn = null, box = OVERLAYBOX) {
     rocks: drawn,
     median: mid.length >= 2 ? poly(mid) : null,
     n: rocks.length,
+    // One more point in the chart's frame, unclamped: the caller clips to `plot`.
+    place: (dx, yp) => pt(dx, yp),
   };
 }
