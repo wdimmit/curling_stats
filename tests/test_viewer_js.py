@@ -6540,6 +6540,19 @@ class TestTheShotsPage:
         assert "if (pushed.current) { pushed.current = false; history.back(); } else dropHash();" in page
         assert page.count("if (pushed.current) { pushed.current = false; history.back(); } else dropHash();") == 2
 
+    def test_nothing_in_the_rock_view_s_scrolling_column_shrinks(self):
+        """The body is a flex column that scrolls. A clip box takes its height
+        from aspect-ratio alone (its video is absolutely placed), so as a
+        shrinkable flex item it collapsed to 0 px and Clip showed nothing."""
+        css = self.src("src/curling_score/service/static/site.css")
+        assert ".rockview .rv-body > * { flex-shrink:0; }" in css
+
+    def test_pressing_clip_brings_the_clip_into_view(self):
+        """On a phone the clip opens below the picture, past the first screen."""
+        view = self.src("frontend/site/RockLines.jsx")
+        assert 'clipRef.current?.scrollIntoView({ block: "start"' in view
+        assert '<div className="rv-clip" ref={clipRef}>' in view
+
     def test_the_line_colours_live_on_the_page_not_the_root(self):
         css = self.src("src/curling_score/service/static/site.css")
         assert "#shots, .rockview { --l-slide:#257de0; --l-release:#f47230; --l-final:#00a383; }" in css

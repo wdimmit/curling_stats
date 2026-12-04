@@ -597,6 +597,9 @@ button.lines .lg-join { stroke:var(--muted); }
 .rockview .rv-body { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:10px;
   padding:12px 16px 18px; touch-action:pan-y; animation:rv-in .18s ease-out; }
 .rockview .rv-body[data-dir="-1"] { animation-name:rv-in-back; }
+/* The body scrolls, so nothing in it gives up height: a clip box, sized by
+   aspect-ratio around an absolutely placed video, would shrink to nothing. */
+.rockview .rv-body > * { flex-shrink:0; }
 @keyframes rv-in { from { transform:translateX(24px); opacity:.4; } }
 @keyframes rv-in-back { from { transform:translateX(-24px); opacity:.4; } }
 @media (prefers-reduced-motion: reduce) { .rockview .rv-body { animation:none; } }

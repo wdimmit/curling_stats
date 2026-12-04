@@ -122,12 +122,19 @@ export function RockView({ group, rowKey, dir = 0, onMove, onClose, clips, playe
   const [form, setForm] = useState("dots");
   const [which, setWhich] = useState("final");
   const closeRef = useRef(null);
+  const clipRef = useRef(null);
   const start = useRef(null);
   const onStep = d => { if (keys.length) onMove(stepKey(keys, rowKey, d), d); };
   const stepRef = useRef(onStep);
   stepRef.current = onStep;
 
   useEffect(() => { closeRef.current?.focus(); }, []);
+  // ▶ Clip opens the clip under the picture, past a phone's first screen: bring it up.
+  useEffect(() => {
+    if (clipFor !== rowKey) return;
+    const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    clipRef.current?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+  }, [clipFor, rowKey]);
   useEffect(() => {
     const onKey = e => {
       // Not a key the clip's player or a field is using, nor a browser shortcut.
@@ -197,8 +204,10 @@ export function RockView({ group, rowKey, dir = 0, onMove, onClose, clips, playe
             <Steps row={row} hi={hi} />
           </div>
           {clipOpen && (
-            <ClipPlayer src={`${reportUrl(raw.sourceId, player)}/clips/${encodeURIComponent(raw.rock)}`}
-                        overlay={clip.overlay} burned={clip.burned} />
+            <div className="rv-clip" ref={clipRef}>
+              <ClipPlayer src={`${reportUrl(raw.sourceId, player)}/clips/${encodeURIComponent(raw.rock)}`}
+                          overlay={clip.overlay} burned={clip.burned} />
+            </div>
           )}
           <section className="rv-turn" aria-labelledby="rv-turn-h">
             <h3 id="rv-turn-h">Among {yours ? "your" : "their"} {noun}</h3>
