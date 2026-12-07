@@ -95,17 +95,38 @@ def install() -> bool:
                              provider_options=provider_options, **kwargs)
             self._ortbackend_name = (Path(str(path_or_bytes)).stem
                                      if isinstance(path_or_bytes, (str, os.PathLike)) else "model")
+            self._ortbackend_lock = _lock_for(self.get_providers()[0])
             log.info("onnx session on %s", self.get_providers()[0])
 
         def run(self, output_names, input_feed, run_options=None):
-            start = time.perf_counter()
-            try:
-                return super().run(output_names, input_feed, run_options)
-            finally:
-                _record(self._ortbackend_name, time.perf_counter() - start, input_feed)
+            with self._ortbackend_lock:
+                start = time.perf_counter()
+                try:
+                    return super().run(output_names, input_feed, run_options)
+                finally:
+                    _record(self._ortbackend_name, time.perf_counter() - start, input_feed)
 
     onnxruntime.InferenceSession = Session
     return True
+
+
+# DirectML runs one Run at a time across the process. ONNX Runtime documents
+# that a DirectML session takes no concurrent Run calls; an end's stone
+# detection runs two sessions of the same model on two threads
+# (`sequence._DetectBehind`), and on an RTX 4070 (2026-12-07, three times) the
+# app died of an access violation inside Run seconds into the first end's
+# detection -- the first place two sessions overlap. The letterbox and NMS
+# either side of Run still overlap; only the GPU work queues.
+_GPU_LOCK = threading.Lock()
+NO_LOCK_ENV_VAR = "CURLING_SCORE_ORT_NO_LOCK"     # for the crash repro only
+
+
+def _lock_for(provider: str):
+    import contextlib
+
+    if provider == DML and os.environ.get(NO_LOCK_ENV_VAR) != "1":
+        return _GPU_LOCK
+    return contextlib.nullcontext()
 
 
 # Per model: [calls, seconds, the input shapes seen]. A GPU provider can be

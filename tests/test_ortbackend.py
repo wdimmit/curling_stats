@@ -201,3 +201,47 @@ def test_sessions_count_their_calls_time_and_shapes(tmp_path, monkeypatch):
         assert ortbackend.stats().endswith(" 2 shapes")
     finally:
         ortbackend.install.cache_clear()
+
+
+def test_directml_runs_one_at_a_time_and_other_providers_do_not_wait():
+    assert ortbackend._lock_for(ortbackend.DML) is ortbackend._GPU_LOCK
+    with ortbackend._lock_for(CPU):          # a no-op context, not the GPU lock
+        assert not ortbackend._GPU_LOCK.locked()
+
+
+def test_the_lock_can_be_turned_off_for_the_crash_repro(monkeypatch):
+    monkeypatch.setenv(ortbackend.NO_LOCK_ENV_VAR, "1")
+    assert ortbackend._lock_for(ortbackend.DML) is not ortbackend._GPU_LOCK
+
+
+
+def test_a_session_holds_its_providers_lock_across_each_run(tmp_path, monkeypatch):
+    onnxruntime = pytest.importorskip("onnxruntime")
+    _tiny_release_onnx(tmp_path / "release1.onnx")
+
+    class Counting:
+        held = entered = 0
+
+        def __enter__(self):
+            Counting.entered += 1
+            Counting.held += 1
+
+        def __exit__(self, *_):
+            Counting.held -= 1
+
+    shipped = onnxruntime.InferenceSession
+    base = getattr(shipped, "_ortbackend_base", shipped)
+    monkeypatch.setattr(onnxruntime, "InferenceSession", base)
+    monkeypatch.setattr(ortbackend, "_lock_for", lambda provider: Counting())
+    seen = []
+    real_run = base.run
+    monkeypatch.setattr(base, "run", lambda self, *a, **k: seen.append(Counting.held) or real_run(self, *a, **k))
+    ortbackend.install.cache_clear()
+    try:
+        ortbackend.install()
+        session = onnxruntime.InferenceSession(str(tmp_path / "release1.onnx"), providers=[CPU])
+        session.run(None, {"x": np.zeros((1, 3, 64, 96), np.float32)})
+        session.run(None, {"x": np.zeros((2, 3, 64, 96), np.float32)})
+    finally:
+        ortbackend.install.cache_clear()
+    assert seen == [1, 1] and Counting.entered == 2 and Counting.held == 0
