@@ -51,6 +51,12 @@ Name: "{autodesktop}\Curling Score"; Filename: "{app}\python\pythonw.exe"; \
 Filename: "{app}\python\pythonw.exe"; Parameters: "-m curling_score.desktop"; WorkingDir: "{app}"; \
   Description: "Start Curling Score"; Flags: nowait postinstall skipifsilent
 
+[InstallDelete]
+; The app's Python is replaced whole, not overlaid: an install over one that
+; something pip-installed into (ultralytics' auto-install, before it was
+; turned off) would otherwise keep that package's files.
+Type: filesandordirs; Name: "{app}\python"
+
 [UninstallDelete]
 ; pip's yt-dlp updates and Python's bytecode are not in the install log.
 Type: filesandordirs; Name: "{app}\python"

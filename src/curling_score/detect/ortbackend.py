@@ -105,9 +105,30 @@ def load_yolo(path, task: str | None = None):
     from ultralytics import YOLO
 
     if is_onnx(path):
+        no_autoinstall()
         install()
         return YOLO(str(path), task=task or "detect")
     return YOLO(str(path))
+
+
+def no_autoinstall() -> None:
+    """Stop ultralytics pip-installing packages it thinks are missing.
+
+    Loading an ``.onnx`` model, it checks for the distributions ``onnx`` and
+    ``onnxruntime`` by name. The desktop app ships ``onnxruntime-directml``,
+    which provides the same module under another name, so the check fails
+    and, left on, ultralytics runs ``pip install onnxruntime`` into the app's
+    Python mid-run: the plain build lands in the same folder as the DirectML
+    one, whose DLLs Windows holds locked, and the module no longer imports
+    (seen on an RTX 4070 PC, 2026-12-07: "ONNX Runtime not installed"). With
+    auto-install off the check only logs, and the import that follows finds
+    the DirectML build."""
+    os.environ["YOLO_AUTOINSTALL"] = "false"
+    try:
+        from ultralytics.utils import checks
+    except ImportError:
+        return
+    checks.AUTOINSTALL = False
 
 
 def session(path):
@@ -120,5 +141,9 @@ def session(path):
 
 def device_name() -> str:
     """What the models will run on, for people: "DirectML (GPU)", "CPU"."""
+    try:
+        import onnxruntime  # noqa: F401
+    except ImportError:
+        return "CPU (ONNX Runtime will not load: reinstall the app)"
     best = providers()[0]
     return {DML: "DirectML (GPU)", CUDA: "CUDA (GPU)"}.get(best, "CPU")

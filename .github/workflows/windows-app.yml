@@ -94,6 +94,27 @@ jobs:
           "@
           if ($LASTEXITCODE) { throw "a club's model is missing from the installer" }
 
+      - name: Loading a model leaves the staged Python as it was
+        shell: pwsh
+        run: |
+          $py = "dist\CurlingScore\python\python.exe"
+          $env:CURLING_SCORE_WEIGHTS_DIR = (Resolve-Path "dist\CurlingScore\weights").Path
+          $env:CURLING_SCORE_ORT_CPU = "1"
+          $before = (& $py -m pip list --format=freeze) -join "`n"
+          & $py -c @"
+          import numpy as np
+          from curling_score import weights
+          from curling_score.detect import ortbackend
+          model = ortbackend.load_yolo(weights.default_path())
+          model.predict(np.zeros((448, 448, 3), np.uint8), imgsz=448, verbose=False)
+          print('predicted')
+          "@
+          if ($LASTEXITCODE) { throw "the staged app could not run a model" }
+          $after = (& $py -m pip list --format=freeze) -join "`n"
+          if ($before -ne $after) { Write-Host $after; throw "loading a model changed the app's packages" }
+          & $py -c "import onnxruntime as o; p = o.get_available_providers(); print(p); assert 'DmlExecutionProvider' in p"
+          if ($LASTEXITCODE) { throw "DirectML is gone after loading a model" }
+
       - uses: actions/upload-artifact@v4
         with:
           name: CurlingScore-Setup-${{ steps.version.outputs.version }}

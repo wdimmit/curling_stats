@@ -153,3 +153,31 @@ def test_install_makes_sessions_prefer_the_gpu(tmp_path, monkeypatch):
         assert asked == [["CPUExecutionProvider"]]
     finally:
         ortbackend.install.cache_clear()
+
+
+def test_loading_an_onnx_model_turns_ultralytics_autoinstall_off(monkeypatch):
+    """ultralytics would pip-install plain onnxruntime over the DirectML build."""
+    import ultralytics
+    from ultralytics.utils import checks
+
+    monkeypatch.setattr(checks, "AUTOINSTALL", True)
+    monkeypatch.setenv("YOLO_AUTOINSTALL", "true")
+    monkeypatch.setattr(ultralytics, "YOLO", lambda *a, **kw: "m")
+    monkeypatch.setattr(ortbackend, "install", lambda: True)
+    ortbackend.load_yolo("w/broom4.onnx")
+    assert checks.AUTOINSTALL is False
+    assert __import__("os").environ["YOLO_AUTOINSTALL"] == "false"
+
+
+def test_the_page_says_when_onnxruntime_will_not_load(monkeypatch):
+    import builtins
+
+    real = builtins.__import__
+
+    def fake(name, *a, **kw):
+        if name == "onnxruntime":
+            raise ImportError("DLL load failed")
+        return real(name, *a, **kw)
+
+    monkeypatch.setattr(builtins, "__import__", fake)
+    assert "will not load" in ortbackend.device_name()

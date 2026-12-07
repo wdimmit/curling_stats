@@ -82,6 +82,9 @@ def configure_environment(install: Path | None, data: Path) -> dict:
         if weights.is_dir():
             os.environ.setdefault("CURLING_SCORE_WEIGHTS_DIR", str(weights))
     os.environ.setdefault("CURLING_SCORE_CACHE", str(data / "cache"))
+    # Before ultralytics is imported, which reads it once: the app's Python is
+    # never changed behind its back (`ortbackend.no_autoinstall`).
+    os.environ["YOLO_AUTOINSTALL"] = "false"
     return info
 
 
@@ -209,8 +212,8 @@ class App:
             import onnxruntime
             lines.append(f"ONNX Runtime {onnxruntime.__version__}: "
                          f"{', '.join(onnxruntime.get_available_providers())}")
-        except ImportError:
-            lines.append("ONNX Runtime not installed")
+        except ImportError as exc:
+            lines.append(f"ONNX Runtime will not import: {exc}")
         try:
             import yt_dlp.version
             lines.append(f"yt-dlp {yt_dlp.version.__version__}")
