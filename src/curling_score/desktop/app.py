@@ -133,6 +133,41 @@ def newer(tag: str, current: str) -> bool:
     return _version_key(tag) > _version_key(current)
 
 
+# What a game needs: the CPU path peaked at ~13 GB on 2026-12-07 (hOKZ, ONNX),
+# and Windows and a browser need the rest. Agreed with the user the same day.
+NEED_RAM_BYTES = 16 * 1024**3
+# Windows reports a "16 GB" PC as a little under 16 GiB once the GPU and
+# firmware have taken theirs.
+RAM_SLACK = 0.9
+
+
+def ram_bytes() -> int | None:
+    """The PC's physical memory, or None where it cannot be read."""
+    if sys.platform == "win32":
+        import ctypes
+
+        class MemoryStatusEx(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+        status = MemoryStatusEx()
+        status.dwLength = ctypes.sizeof(MemoryStatusEx)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return None
+        return int(status.ullTotalPhys)
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+def low_ram(total: int | None) -> bool:
+    return total is not None and total < NEED_RAM_BYTES * RAM_SLACK
+
+
 def folder_bytes(path: Path) -> int:
     total = 0
     for p in path.rglob("*"):
@@ -148,7 +183,7 @@ class App:
     """What the server asks for: the runs, the settings, the machine."""
 
     def __init__(self, data: Path, *, install: Path | None = None, info: dict | None = None,
-                 runs=None, device: str | None = None):
+                 runs=None, device: str | None = None, ram: int | None = -1):
         from curling_score.desktop.runs import RunManager
 
         self.data = data
@@ -160,6 +195,7 @@ class App:
         self.settings = _read_json(self.settings_path, {})
         self._apply_settings()
         self.device = device
+        self.ram = ram_bytes() if ram == -1 else ram
         self.cache_root = Path(os.environ.get("CURLING_SCORE_CACHE") or data / "cache")
         self.runs = runs or RunManager(data / "runs", cache_root=self.cache_root, device=device)
         self.update = {"app": None, "ytdlp": None}
@@ -200,6 +236,8 @@ class App:
             "settings": self.settings,
             "cache_bytes": folder_bytes(self.cache_root) if self.cache_root.is_dir() else 0,
             "update": self.update,
+            "ram_bytes": self.ram,
+            "low_ram": low_ram(self.ram),
         }
 
     def diagnostics(self) -> str:
@@ -207,6 +245,7 @@ class App:
 
         lines = [f"Curling Score {self.version}", f"Python {sys.version.split()[0]}",
                  f"{platform.platform()}", f"Models run on: {self.device}",
+                 f"Memory: {self.ram / 1024**3:.1f} GB" if self.ram else "Memory: unknown",
                  f"Data folder: {self.data}", ""]
         try:
             import onnxruntime

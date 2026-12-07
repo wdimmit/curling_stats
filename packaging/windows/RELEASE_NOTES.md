@@ -23,6 +23,7 @@ Windows will probably say **"Windows protected your PC"**, because the installer
 ### What it needs
 
 - Windows 10 or 11, 64-bit.
+- **16 GB of memory (RAM).** Analysing a game uses up to about 13 GB at its busiest; with less, Windows slows to a crawl or the run fails. Close other large programs while it works.
 - About **5 GB of free disk** per game while it works. You can delete downloaded videos afterwards with **Settings → Free space**; the charts are kept.
 - A **graphics card helps a lot**: NVIDIA, AMD or Intel all work.
   - With one, a game takes roughly 30–60 minutes.

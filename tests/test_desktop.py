@@ -525,3 +525,20 @@ class TestCliClubAuto:
         monkeypatch.setattr(clubpick, "pick_for_url", lambda url, **kw: (None, []))
         with pytest.raises(SystemExit, match="no club profile fits"):
             cli._club_for(self._args("auto"))
+
+
+class TestMemory:
+    def test_under_16_gb_is_low_and_a_16_gb_pc_is_not(self):
+        assert app_mod.low_ram(8 * 1024**3)
+        assert not app_mod.low_ram(int(15.4 * 1024**3))   # a "16 GB" PC as Windows reports it
+        assert not app_mod.low_ram(None)
+
+    def test_the_page_is_told(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CURLING_SCORE_CACHE", str(tmp_path / "cache"))
+        m, _ = _manager(tmp_path)
+        state = app_mod.App(tmp_path, runs=m, device="CPU", ram=8 * 1024**3).state()
+        assert state["low_ram"] and state["ram_bytes"] == 8 * 1024**3
+        assert "Memory: 8.0 GB" in app_mod.App(tmp_path, runs=m, ram=8 * 1024**3).diagnostics()
+
+    def test_this_machine_reports_its_memory(self):
+        assert app_mod.ram_bytes() > 1024**3

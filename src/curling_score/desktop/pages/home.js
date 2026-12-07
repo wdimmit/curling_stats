@@ -143,6 +143,11 @@ function render(state) {
   $("device").textContent = state.device ? `Models on: ${state.device}` : "";
   $("version").textContent = state.version;
   $("cache-size").textContent = fmtBytes(state.cache_bytes || 0);
+  $("low-ram").hidden = !state.low_ram;
+  if (state.low_ram) {
+    $("low-ram").textContent = `This computer has ${fmtBytes(state.ram_bytes)} of memory; the app `
+      + "needs 16 GB. A game may run very slowly or fail. Close other large programs while it works.";
+  }
   const upd = state.update && state.update.app;
   const safe = upd && /^https:\/\/github\.com\//.test(upd.url || "");
   $("update").hidden = !safe;
