@@ -78,9 +78,9 @@ def find(model, frames, view, conf: float = CONF_MIN) -> list[list[Pad]]:
 
 @functools.lru_cache(maxsize=2)
 def _load(path: str):
-    from ultralytics import YOLO
+    from curling_score.detect.ortbackend import load_yolo
 
-    return YOLO(path)
+    return load_yolo(path)
 
 
 def default_model():

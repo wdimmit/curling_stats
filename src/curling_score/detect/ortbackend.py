@@ -1,0 +1,124 @@
+"""Running the models as ONNX, on whatever GPU the machine has.
+
+The hosted worker reads the ``.pt`` weights with CUDA torch. The Windows
+desktop app cannot count on an NVIDIA card, so it ships the same models
+exported to ONNX (`scripts/export_onnx.py`) and runs them on ONNX Runtime's
+DirectML provider, which drives NVIDIA, AMD and Intel GPUs alike, falling back
+to the CPU.
+
+Ultralytics reads an ``.onnx`` file itself -- the same letterbox, decode and
+NMS as for a ``.pt`` -- but only ever asks ONNX Runtime for CUDA, CoreML or the
+CPU. :func:`install` wraps ``onnxruntime.InferenceSession`` so a request for
+the CPU alone is given DirectML first when it is there. Nothing else about how
+ultralytics runs a model changes, so the boxes come out of the same code.
+
+``CURLING_SCORE_ORT_CPU=1`` keeps every session on the CPU (to time the
+fallback, or to get round a driver that misbehaves).
+"""
+from __future__ import annotations
+
+import functools
+import logging
+import os
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+DML = "DmlExecutionProvider"
+CUDA = "CUDAExecutionProvider"
+CPU = "CPUExecutionProvider"
+CPU_ENV_VAR = "CURLING_SCORE_ORT_CPU"
+
+
+def is_onnx(path) -> bool:
+    return path is not None and Path(str(path)).suffix.lower() == ".onnx"
+
+
+def _available() -> list[str]:
+    try:
+        import onnxruntime
+    except ImportError:
+        return []
+    return list(onnxruntime.get_available_providers())
+
+
+def providers(available=None) -> list[str]:
+    """The providers to run a session on, best first."""
+    available = _available() if available is None else list(available)
+    if os.environ.get(CPU_ENV_VAR) == "1":
+        return [CPU]
+    for gpu in (CUDA, DML):
+        if gpu in available:
+            return [gpu, CPU]
+    return [CPU]
+
+
+def accelerated(available=None) -> bool:
+    """Whether ONNX sessions will run on a GPU here."""
+    return providers(available)[0] != CPU
+
+
+def _best_first(requested, available=None):
+    """``requested`` with a GPU put in front when it asked for the CPU alone.
+
+    A request naming any other provider is left as it is: it knew what it
+    wanted. Entries may be names or ``(name, options)`` pairs."""
+    names = [p[0] if isinstance(p, (tuple, list)) else p for p in (requested or [])]
+    if names and set(names) != {CPU}:
+        return requested
+    return providers(available)
+
+
+@functools.lru_cache(maxsize=1)
+def install() -> bool:
+    """Make every ``onnxruntime.InferenceSession`` prefer the GPU. Idempotent;
+    False when ONNX Runtime is not installed."""
+    try:
+        import onnxruntime
+    except ImportError:
+        return False
+    # The class ONNX Runtime shipped, even if an earlier install wrapped it.
+    base = getattr(onnxruntime.InferenceSession, "_ortbackend_base",
+                   onnxruntime.InferenceSession)
+
+    class Session(base):
+        _ortbackend_base = base
+
+        def __init__(self, path_or_bytes, sess_options=None, providers=None,
+                     provider_options=None, **kwargs):
+            chosen = _best_first(providers)
+            if chosen is not providers:
+                provider_options = None
+            super().__init__(path_or_bytes, sess_options, providers=chosen,
+                             provider_options=provider_options, **kwargs)
+            log.info("onnx session on %s", self.get_providers()[0])
+
+    onnxruntime.InferenceSession = Session
+    return True
+
+
+def load_yolo(path, task: str | None = None):
+    """An ultralytics model from ``path``, ``.pt`` or ``.onnx``.
+
+    An exported file does not carry its task the way a checkpoint does, and
+    ultralytics guesses it from the file name, so a pose model must say so."""
+    from ultralytics import YOLO
+
+    if is_onnx(path):
+        install()
+        return YOLO(str(path), task=task or "detect")
+    return YOLO(str(path))
+
+
+def session(path):
+    """A plain ONNX Runtime session for a model ultralytics does not run."""
+    import onnxruntime
+
+    install()
+    return onnxruntime.InferenceSession(str(path), providers=providers())
+
+
+def device_name() -> str:
+    """What the models will run on, for people: "DirectML (GPU)", "CPU"."""
+    best = providers()[0]
+    return {DML: "DirectML (GPU)", CUDA: "CUDA (GPU)"}.get(best, "CPU")

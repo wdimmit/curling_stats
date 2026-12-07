@@ -10,6 +10,12 @@ weights.
 The weights file is a float16 `state_dict` of :func:`build`'s model. On CUDA
 the model runs in half precision, on the CPU in float32 -- and on the CPU only
 when asked for (`CPU_ENV_VAR`).
+
+The Windows desktop app ships the model exported to ONNX instead
+(`scripts/export_onnx.py`: :func:`build`'s network, float32, fed what
+:func:`prepare` gives). A ``.onnx`` weights file runs on ONNX Runtime --
+DirectML on any GPU (`detect/ortbackend.py`) -- through the same
+:func:`prepare` and batching.
 """
 from __future__ import annotations
 
@@ -52,8 +58,27 @@ def prepare(x):
     return (x - NORM[0]) / NORM[1]
 
 
+class OnnxModel:
+    """The exported network behind `p_off`'s interface: ``(N, 3, H, W)``
+    prepared float32 in, one logit per row out."""
+
+    def __init__(self, path: str):
+        from curling_score.detect import ortbackend
+
+        self.session = ortbackend.session(path)
+        self.input = self.session.get_inputs()[0].name
+
+    def logits(self, x: np.ndarray) -> np.ndarray:
+        return self.session.run(None, {self.input: x.astype("float32")})[0]
+
+
 @functools.lru_cache(maxsize=2)
 def _load(path: str):
+    from curling_score.detect import ortbackend
+
+    if ortbackend.is_onnx(path):
+        return OnnxModel(path)
+
     import torch
 
     cuda = torch.cuda.is_available()
@@ -68,10 +93,22 @@ def _load(path: str):
 
 def runs_here() -> bool:
     """Whether the release read runs on this machine: on a GPU, or on the CPU
-    when `CPU_ENV_VAR` asks for it."""
+    when `CPU_ENV_VAR` asks for it. An ONNX model's GPU is whatever ONNX
+    Runtime can drive (`ortbackend.accelerated`), CUDA or not."""
+    if os.environ.get(CPU_ENV_VAR) == "1":
+        return True
+    from curling_score import weights as weights_mod
+    from curling_score.detect import ortbackend
+
+    try:
+        onnx = ortbackend.is_onnx(weights_mod.release_path())
+    except FileNotFoundError:
+        onnx = False
+    if onnx:
+        return ortbackend.accelerated()
     import torch
 
-    return torch.cuda.is_available() or os.environ.get(CPU_ENV_VAR) == "1"
+    return torch.cuda.is_available()
 
 
 def default_model():
@@ -92,6 +129,14 @@ def p_off(model, stacks: np.ndarray) -> np.ndarray:
     """The probability the hand is off the handle, one per stack: ``stacks`` is
     ``(N, 3, H, W)`` float32 in 0..1, as `releasetime.stacks` gives it."""
     import torch
+
+    if isinstance(model, OnnxModel):
+        out = []
+        for i in range(0, len(stacks), BATCH):
+            x = prepare(torch.from_numpy(np.ascontiguousarray(stacks[i:i + BATCH])).float())
+            logits = torch.from_numpy(model.logits(x.numpy()))
+            out.append(torch.sigmoid(logits.float()).reshape(-1).numpy())
+        return np.concatenate(out) if out else np.zeros(0, dtype="float32")
 
     param = next(model.parameters())
     out = []

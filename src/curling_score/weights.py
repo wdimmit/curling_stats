@@ -36,7 +36,11 @@ weights into that string.
 Resolution order:
 
 1. ``CURLING_SCORE_WEIGHTS``, so a deployment can pin its own model.
-2. ``weights/<DEFAULT_NAME>`` beside the installed package or the repository.
+2. ``CURLING_SCORE_WEIGHTS_DIR``, when set: ``<stem>.onnx`` there, then
+   ``<DEFAULT_NAME>``. The Windows desktop app points it at the models exported
+   to ONNX (`scripts/export_onnx.py`, `detect/ortbackend.py`). Every model
+   below resolves through it the same way.
+3. ``weights/<DEFAULT_NAME>`` beside the installed package or the repository.
 
 There is no fallback. The classical colour detector is gone from every run
 (2026-11-09): stones are read with a trained model or the run does not start.
@@ -163,7 +167,14 @@ RELEASE_NAME = "release1.pt"
 RELEASE_ENV_VAR = "CURLING_SCORE_RELEASE_WEIGHTS"
 
 
+DIR_ENV_VAR = "CURLING_SCORE_WEIGHTS_DIR"
+
+
 def _candidates(name=DEFAULT_NAME):
+    chosen = os.environ.get(DIR_ENV_VAR)
+    if chosen:
+        yield Path(chosen) / (Path(name).stem + ".onnx")
+        yield Path(chosen) / name
     here = Path(__file__).resolve()
     # src/curling_score/weights.py -> repo root, and the installed layout above.
     for base in (here.parents[2], here.parents[1], Path.cwd()):

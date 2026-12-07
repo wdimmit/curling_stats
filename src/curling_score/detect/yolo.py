@@ -137,9 +137,9 @@ class YoloDetector:
 
     def __init__(self, weights, conf: float = DEFAULT_CONF, device=None,
                  imgsz: int = 640):
-        from ultralytics import YOLO
+        from curling_score.detect.ortbackend import load_yolo
 
-        self.model = YOLO(str(weights))
+        self.model = load_yolo(weights)
         self.conf = conf
         self.device = device
         self.imgsz = imgsz

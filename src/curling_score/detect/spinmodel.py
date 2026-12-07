@@ -21,9 +21,9 @@ BATCH = 64
 
 @functools.lru_cache(maxsize=2)
 def _load(path: str):
-    from ultralytics import YOLO
+    from curling_score.detect.ortbackend import load_yolo
 
-    return YOLO(path)
+    return load_yolo(path, task="pose")
 
 
 def default_model():
