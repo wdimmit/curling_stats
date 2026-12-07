@@ -7,22 +7,28 @@ import sys
 from pathlib import Path
 
 from curling_score import analyze as analyze_mod
+from curling_score import clubs
 from curling_score import weights as weights_mod
 from curling_score.game import format as format_mod
 from curling_score.ingest import cache, source
 
 
-def _default_weights():
+def _default_weights(club=None):
     """The standard detector, or None if this checkout has no weights.
 
     Resolved for --help and for the default value, so the help text names the
     model that will actually run. A missing file must not stop `--help` or a
     subcommand that never detects, so the error is deferred to use: a command
-    that detects passes its ``--weights`` through :func:`_weights`.
+    that detects passes its ``--weights`` through :func:`_weights`. A club
+    that names its own model (``clubs.Club.overhead_model``) gets that one,
+    and its file missing is an error: Granite's would read that club's paint
+    as stones.
     """
     try:
-        path = weights_mod.default_path()
+        path = weights_mod.default_path(club)
     except (FileNotFoundError, weights_mod.NoModelError):
+        if club is not None and club.overhead_model:
+            raise
         return None
     return str(path)
 
@@ -57,15 +63,18 @@ def _score_label(score, board):
 
 
 def _analyze(args) -> int:
+    club = clubs.CLUBS[args.club]
+    weights = args.weights if args.weights is not None else _default_weights(club)
     doc = analyze_mod.analyze(args.url, root=args.cache_root, shot_fps=args.fps,
                               use_proxy=not args.no_proxy,
-                              weights=_weights(args.weights), imgsz=args.imgsz,
+                              weights=_weights(weights), imgsz=args.imgsz,
                               device=args.device, start_s=args.start,
                               end_s=args.end, sheet=args.sheet,
                               game_format=args.format,
                               skip_scoreboard=args.no_scoreboard,
                               skip_longview=args.no_longview,
-                              skip_line=args.no_line)
+                              skip_line=args.no_line,
+                              club=club)
     out = analyze_mod.write(doc, args.out)
     print(f"\nwrote {out}")
     for game in doc["games"]:
@@ -718,7 +727,8 @@ def _print_calibration(cal) -> None:
     """What a calibration measured, to be written down."""
     for name, setup in cal.setups.items():
         print(f"{name} panel {setup.rect}: {setup.calib.px_per_m:.1f} px/m "
-              f"(residual {setup.calib.residual_m * 100:.2f} cm), "
+              + ("(no 4-foot ring), " if setup.calib.residual_m is None
+                 else f"(residual {setup.calib.residual_m * 100:.2f} cm), ")
               + ("hog line found" if setup.hog_line is not None
                  else f"no hog line ({setup.hog_line_error})"))
     if cal.sideviews is None:
@@ -789,9 +799,11 @@ def main(argv=None) -> int:
     p.add_argument("--fps", type=float, default=analyze_mod.SHOT_FPS)
     p.add_argument("--no-proxy", action="store_true",
                    help="decode the full frame instead of a cropped strip proxy")
-    p.add_argument("--weights", default=_default_weights(),
-                   help=f"a trained YOLO model to detect with "
-                        f"(default: {_default_weights() or 'none found -- required'})")
+    # Resolved after parsing, once --club is known: a club may name its own.
+    p.add_argument("--weights", default=None,
+                   help=f"a trained YOLO model to detect with (default: the "
+                        f"club's own model, else "
+                        f"{_default_weights() or 'none found -- required'})")
     p.add_argument("--imgsz", type=int, default=448)
     p.add_argument("--device", default=None)
     p.add_argument("--start", type=float, default=None,
@@ -810,6 +822,8 @@ def main(argv=None) -> int:
                         "crossing (also needs the full-resolution original)")
     p.add_argument("--no-line", action="store_true",
                    help="skip measuring where each rock's line passed the broom")
+    p.add_argument("--club", choices=sorted(clubs.CLUBS), default=clubs.GRANITE.name,
+                   help="whose stream this is: its house paint and panel layout")
     p.add_argument("--cache-root", default=None,
                    help="where videos, proxies and detections are kept "
                         "(default: $CURLING_SCORE_CACHE or ~/.cache/curling_score)")

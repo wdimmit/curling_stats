@@ -170,6 +170,22 @@ def test_a_rerun_reuploads_pending_and_skips_open():
     assert got["missing_image"] == []
 
 
+def test_an_upload_back_through_our_own_api_carries_the_admin_token():
+    """A server with no bucket (a local one) takes the image itself, as an admin call."""
+    server = Server({"b_a": {"url": "http://box:8797/api/admin/label-items/b_a/image",
+                             "headers": {"Content-Type": "image/jpeg"}}})
+    pub.publish("http://box:8797", "tok", [{"id": "b_a", "kind": "box", "batch": "x", "payload": {}}],
+                {"b_a": b"AAA"}, opener=server)
+    [put] = [c for c in server.calls if c[0] == "PUT"]
+    assert put[2]["Authorization"] == "Bearer tok" and put[3] == b"AAA"
+    # A look-alike host is not our API.
+    server = Server({"b_a": {"url": "http://box:8797.evil/x", "headers": {}}})
+    pub.publish("http://box:8797", "tok", [{"id": "b_a", "kind": "box", "batch": "x", "payload": {}}],
+                {"b_a": b"AAA"}, opener=server)
+    [put] = [c for c in server.calls if c[0] == "PUT"]
+    assert "Authorization" not in put[2]
+
+
 def test_dry_run_sends_nothing():
     def boom(*a, **k):
         raise AssertionError("sent a request")
@@ -469,6 +485,15 @@ def test_frame_origin_carries_the_pick(tmp_path):
     # without a pick row the origin still says which frame it is
     other = got["vidA_b_000100_00_ordinary"]
     assert other["video_id"] is None and "kind" not in other
+
+
+def test_a_pick_can_say_the_frame_is_a_side_camera_s(tmp_path):
+    stem = _frames_folder(tmp_path, picks=False)
+    (tmp_path / "picks.jsonl").write_text(json.dumps({"stem": stem, "camera": "side"}) + "\n")
+    got = {i["payload"]["origin"]["stem"]: i["payload"]["origin"]
+           for i, _ in fp.frame_items(tmp_path, "x")}
+    assert got[stem]["camera"] == "side"
+    assert got["vidA_b_000100_00_ordinary"]["camera"] == "overhead"
 
 
 def test_frames_dry_run_publishes_nothing_and_loads_no_detector(tmp_path, monkeypatch):

@@ -58,6 +58,14 @@ EDGE_ROWS = 6
 
 # The stone on its way: first seen this far up-sheet of the tee, on the sheet.
 SEED_MIN_Y_M = 7.5
+# An end camera (`geometry/endcam.py`) sits above the destination's hog line
+# looking back at its house, and its view ends just past that line: a stone on
+# its way is first seen within this of the view's edge. So is a stone already
+# parked there, which is why such a view's seed must also be somewhere no stone
+# sat when the window opened (`PARKED_S`), a few seconds before any throw
+# reaches the far hog line.
+END_SEED_BAND_M = 1.0
+PARKED_S = 1.0
 SEED_BY_S = 26.0                # after the release
 ON_SHEET_X_M = 2.2
 # Its pace there, to aim the first gate: ~1 m/s at 10-15 m from the tee in the
@@ -177,13 +185,22 @@ def _restarted(path):
     return None
 
 
-def _follow(samples, t_release):
+def _parked(samples):
+    """Where stones sat as the window opened, (x, y) each."""
+    if not samples:
+        return []
+    t0 = samples[0][0]
+    return [d[:2] for t, dets in samples if t - t0 <= PARKED_S for d in dets]
+
+
+def _follow(samples, t_release, seed_min_y_m=SEED_MIN_Y_M, parked=()):
     """The delivered stone's sightings, as (t, x, y), from first to last."""
     seed = None
     for t, dets in samples:
         if t - t_release > SEED_BY_S:
             break
-        up = [d for d in dets if d[1] >= SEED_MIN_Y_M and abs(d[0]) <= ON_SHEET_X_M]
+        up = [d for d in dets if d[1] >= seed_min_y_m and abs(d[0]) <= ON_SHEET_X_M
+              and not any(abs(d[0] - px) <= STAY_X_M and abs(d[1] - py) <= STAY_Y_M for px, py in parked)]
         if up:
             x, y = max(up, key=lambda d: d[1])[:2]
             seed = (t, x, y)
@@ -212,6 +229,31 @@ def _follow(samples, t_release):
     return path
 
 
+def _lost_moving(path) -> bool:
+    """Whether the follower lost the stone while it was still on its way: short
+    of the far hog line and never once still. Sweepers walking between the
+    camera and the stone hide it for seconds -- DFW's 46wEMds_tYQ end 3 rock 1
+    went from 16.4 m to 10.0 m unseen over 5 s -- which is longer than
+    LOST_AFTER_S, so the follower gives up on a stone that is still coming."""
+    if not path or path[-1][2] <= IN_PLAY_MAX_Y_M:
+        return False
+    return all(_still_from(path, i) is None for i in range(len(path)))
+
+
+def _follow_on(samples, t_release, **kw):
+    """`_follow`, picked up again from the next sighting down the sheet each
+    time it lost a stone that was still on its way (`_lost_moving`). A stone
+    that stopped short stays lost: one moving later is somebody else's."""
+    path = _follow(samples, t_release, **kw)
+    while _lost_moving(path):
+        later = [(t, dets) for t, dets in samples if t > path[-1][0]]
+        more = _follow(later, t_release, **kw)
+        if not more or more[0][2] > path[-1][2] + GATE_Y_MIN_M:
+            break
+        path = path + more
+    return path
+
+
 def _in_time(path, t_release) -> bool:
     """Whether the stone crossed the far hog line soon enough after its release
     to have had the pace to run through the house."""
@@ -219,14 +261,19 @@ def _in_time(path, t_release) -> bool:
     return crossed is not None and crossed - t_release <= THROUGH_MAX_LAG_S
 
 
-def read_outcome(samples, t_release) -> Outcome | None:
+def read_outcome(samples, t_release, *, seed_min_y_m=SEED_MIN_Y_M) -> Outcome | None:
     """What became of the throw, from the rock colour's sightings per frame.
 
     ``samples`` is ``[(t, [(x_m, y_m, conf), ...]), ...]`` in time order, in
     house metres from the far tee (+y toward the thrower). None when the
-    stone was never followed, or its ending is ambiguous.
+    stone was never followed, or its ending is ambiguous. ``seed_min_y_m`` is
+    for an end camera, whose view ends at the hog line.
     """
-    path = _follow(samples, t_release)
+    # Stones already sitting where the throw is looked for when the window
+    # opens are not it -- for an end camera a guard parked at the view's edge,
+    # for a long camera a hog from earlier in the end not yet moved off: DFW's
+    # sit at 8-11 m, and the follower took one for the throw and stayed on it.
+    path = _follow_on(samples, t_release, seed_min_y_m=seed_min_y_m, parked=_parked(samples))
     if len(path) < 3:
         return None
     k = _restarted(path)
@@ -314,6 +361,9 @@ def follow(video, view, color, t_release, *, model=None, decode=None, detect=Non
             x, y = view.to_house(cx, row)
             dets.append((x, y, conf))
         samples.append((t, dets))
+    if getattr(view, "end_camera", False):
+        return read_outcome(samples, t_release,
+                            seed_min_y_m=view.metres_at(hi - EDGE_ROWS) - END_SEED_BAND_M)
     return read_outcome(samples, t_release)
 
 
@@ -427,7 +477,7 @@ def taken_back(unaccounted, thrown_by) -> list:
 HOUSE_SETTLED = ("release-add", "release-remove")
 
 
-def place(unaccounted, thrown_by, arrivals, frames, *, follow_fn):
+def place(unaccounted, thrown_by, arrivals, frames, *, follow_fn, camera_sees_house=False):
     """Settle what the overhead could not, by what the long camera saw.
 
     ``unaccounted`` are `detect.release.unaccounted`'s deliveries, ``thrown_by``
@@ -450,6 +500,11 @@ def place(unaccounted, thrown_by, arrivals, frames, *, follow_fn):
     * An arrival paired with nothing, of a hogged release's colour, that came
       in later than any throw could (up to `PUSH_MAX_LAG_S`) and changed
       nothing is that hog being pushed, and is dropped.
+
+    ``camera_sees_house``: an end camera above the destination's hog line
+    watches the house itself, so for the end's last throw a stop it saw wins
+    over the house's settling -- which, read after the skips have stood over
+    the house and cleared it, finds it empty (rKiMmtVod0I end 1 rock 16).
 
     Returns ``(arrivals, thrown_by, unaccounted, changed)``, ``changed``
     counting the releases this placed differently.
@@ -499,7 +554,15 @@ def place(unaccounted, thrown_by, arrivals, frames, *, follow_fn):
             changed += 1
             continue
         if d.reason != R.REASON:
-            out.append(d)       # the house saw its stone; more than a follow says
+            o = camera() if camera_sees_house else None
+            if o is not None and o.kind == REST:
+                out.append(R.came_to_rest_at(r, o.t, o.x_m, o.y_m))
+                changed += 1
+            elif o is not None and o.kind == THROUGH:
+                out.append(R.ran_through(r, o.t, o.x_m))
+                changed += 1
+            else:
+                out.append(d)   # the house saw its stone; more than a follow says
             continue
         o = camera()
         if o is not None and o.kind == REST:
@@ -537,3 +600,25 @@ def place(unaccounted, thrown_by, arrivals, frames, *, follow_fn):
     if dropped:
         arrivals = [a for a in arrivals if not any(a is x for x in dropped)]
     return arrivals, pairs, out, changed
+
+
+def follow_lost(lost, follow_fn):
+    """`place`'s say for a hog among the rocks the overhead saw at neither end
+    (`sidereleases.lost_rocks`), which are found after it has run. A house-only
+    overhead, like Cincinnati's, loses every guard short of the house this way.
+    Returns ``(lost, changed)``."""
+    from curling_score.detect import release as R
+
+    out, changed = [], 0
+    for d in lost:
+        r = getattr(d, "release", None)
+        o = follow_fn(r.color, r.t) if r is not None and d.reason == R.REASON else None
+        if o is not None and o.kind == REST:
+            out.append(R.came_to_rest_at(r, o.t, o.x_m, o.y_m))
+        elif o is not None and o.kind == THROUGH:
+            out.append(R.ran_through(r, o.t, o.x_m))
+        else:
+            out.append(d)
+            continue
+        changed += 1
+    return out, changed

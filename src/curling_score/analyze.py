@@ -1,5 +1,6 @@
 """Run the whole pipeline: a YouTube link in, a game timeline out."""
 
+import functools
 import json
 import logging
 import os
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from curling_score import timeline, version
+from curling_score import clubs, timeline, version
 from curling_score import weights as weights_mod
 from curling_score.detect import (broommodel, delivery, longview, release, releasemodel,
                                   rocks, sequence, sidemodel, spinmodel)
@@ -24,6 +25,7 @@ from curling_score.game import (
     farfollow,
     fartime,
     fit,
+    longguards,
     hogtime,
     linetime,
     placement,
@@ -39,7 +41,7 @@ from curling_score.game import (
     thinking,
 )
 from curling_score.game import format as format_mod
-from curling_score.geometry import layout, sideview
+from curling_score.geometry import constants as C, endcam, layout, sideview
 from curling_score.ingest import cache, frames as F, proxy, source
 
 log = logging.getLogger(__name__)
@@ -115,6 +117,13 @@ def _side_calibration(sideviews) -> dict:
     for name, v in (sideviews or {}).items():
         d = {"rect": list(v.rect), "tee_row": round(v.tee_row, 2),
              "hog_row": round(v.hog_row, 2)}
+        # An end camera's d is fitted; a long camera's is the constant, and
+        # left out so Granite's calibration blocks read as they always have.
+        d_m = getattr(v, "d_m", sideview.CAMERA_TO_FAR_TEE_M)
+        if d_m != sideview.CAMERA_TO_FAR_TEE_M:
+            d["d_m"] = round(d_m, 4)
+        if getattr(v, "end_camera", False):
+            d["end_camera"] = True
         if v.has_lateral:
             d["centre_col"] = round(v.centre_col, 2)
             d["lat_px_per_m_at_tee"] = round(v.lat_px_per_m_at_tee, 3)
@@ -132,8 +141,10 @@ def calibration_block(setups, sideviews) -> dict:
                 "rect": list(s.rect),
                 "px_per_m": round(s.calib.px_per_m, 3),
                 "center_px": [round(v, 2) for v in s.calib.center_px],
-                "residual_m": round(s.calib.residual_m, 5),
+                "residual_m": (None if s.calib.residual_m is None
+                               else round(s.calib.residual_m, 5)),
                 "flipped": s.calib.flipped,
+                **({} if s.calib.aspect == 1.0 else {"aspect": round(s.calib.aspect, 5)}),
                 "hog_line": None if s.hog_line is None else s.hog_line.to_json(),
                 "hog_line_error": s.hog_line_error,
                 "sidelines": None if s.sidelines is None else s.sidelines.to_json(),
@@ -174,6 +185,18 @@ def _no_phase(name, fraction, message=None):
 # stones already in the house, so the segmenter opens that end at the
 # recording's first moment. Within this of it, the first end was joined late.
 JOIN_S = 30.0
+
+
+def follows_lost(dest_view, guards_from_long_m) -> bool:
+    """Whether the camera facing the house is asked where the rocks seen at
+    neither end went (`farfollow.follow_lost`). An end camera watches the
+    guard zone; so does the long camera where the overheads show only the
+    houses (``guards_from_long_m`` set, DFW): rocks it could follow to rest in
+    play were charted hogged without it. Not Granite's long camera, whose
+    overhead sees to the hog line."""
+    if dest_view is None:
+        return False
+    return bool(getattr(dest_view, "end_camera", False)) or guards_from_long_m is not None
 
 
 def joined_late(prev_end_s, start_s: float, recording_start_s: float = 0.0) -> bool:
@@ -318,6 +341,11 @@ class EndContext:
     # `load_house_detector`); `detector` reads the thrower's. None reads both
     # with `detector`.
     house_detector: object = None
+    # A club whose overheads show only the houses: the long camera behind the
+    # thrower times the far hog line, and places guards beyond this far in
+    # front of the tee (clubs.Club.far_hog_from_long, guards_from_long_m).
+    far_hog_from_long: bool = False
+    guards_from_long_m: float | None = None
 
 
 @dataclass
@@ -329,8 +357,82 @@ class BoardRead:
     block: dict
 
 
+def _side_rects(panels, club, w, h):
+    if club.side_views is not None:
+        return dict(club.side_views)
+    rects = sideview.locate(panels, width=w, height=h)
+    if club.side_rows is not None:
+        y0, y1 = club.side_rows
+        rects = {n: (x, y0, rw, y1 - y0) for n, (x, _y, rw, _h) in rects.items()}
+    return rects
+
+
+def _end_views(calib_frames, panels, club, progress, cameras=None, end_camera=True):
+    """A club whose side cameras each look back at their own house: one
+    `SideView` per house, named for the role the long cameras' names carry --
+    ``hogtime.CAMERA_FOR[house]``, the camera that sees that house's tee and
+    hog line -- so every consumer reads it as it reads Granite's. With
+    ``end_camera`` False, ``cameras`` are long cameras fitted the same way."""
+    from curling_score.game import hogtime
+
+    h, w = calib_frames[0].shape[:2]
+    plate = np.median(np.stack([f.astype("float32") for f in calib_frames]), axis=0).astype("uint8")
+    kind = "end" if end_camera else "long"
+    try:
+        rects = _side_rects(panels, club, w, h)
+        views = {}
+        for house, (side, paint) in (cameras or club.end_cameras).items():
+            fit = endcam.solve(plate, rects[side], paint, name=f"{side} ({house} house)",
+                               end_camera=end_camera)
+            progress(f"{side} {kind} camera, {house} house: tee row {fit.view.tee_row:.1f}, hog row "
+                     f"{fit.view.hog_row:.1f}, d {fit.view.d_m:.2f} m, ring {fit.ring_residual_m * 100:.1f} cm, "
+                     f"centre line on {fit.centre_rows} rows")
+            views[hogtime.CAMERA_FOR[house]] = fit.view
+        if club.logo_rows and not end_camera:
+            views = _tie_on_logo(plate, views, rects, cameras, club.logo_rows, progress)
+        return views
+    except sideview.SideViewError as exc:
+        progress(f"{kind} cameras unusable, so this video has no splits: {exc}")
+        return None
+
+
+def _tie_on_logo(plate, views, rects, cameras, logo_rows, progress):
+    """The two long cameras refitted together on a logo both see; the fits
+    as they were if it cannot be read or the tie does not close."""
+    from curling_score.game import hogtime
+    from curling_score.geometry import logotie
+
+    side_of = {hogtime.CAMERA_FOR[house]: side for house, (side, _paint) in cameras.items()}
+    paint_of = {hogtime.CAMERA_FOR[house]: paint for house, (_side, paint) in cameras.items()}
+    names = sorted(views)
+    try:
+        cams = []
+        for name in names:
+            x0, y0, w, h = rects[side_of[name]]
+            img = np.ascontiguousarray(plate[y0:y0 + h, x0:x0 + w])
+            outer, inner = endcam.ring_edges(img, paint_of[name])
+            cams.append(logotie.Camera(
+                view=views[name], ring_pts=np.vstack([outer, inner]),
+                ring_radii=np.r_[np.full(len(outer), C.R_12FT_M),
+                                 np.full(len(inner), paint_of[name].inner_radius_m)],
+                outline=logotie.logo_outline(img, logo_rows[side_of[name]])))
+        got = logotie.tie(*cams)
+    except sideview.SideViewError as exc:
+        progress(f"long cameras not tied on the logo: {exc}")
+        return views
+    if not got.logo_after_m <= logotie.MAX_LOGO_RESIDUAL_M:
+        progress(f"long cameras not tied: the logo still {got.logo_after_m * 100:.1f} cm apart")
+        return views
+    for name, v in zip(names, got.views):
+        progress(f"{name} long camera tied on the logo: d {views[name].d_m:.2f} -> {v.d_m:.2f} m, "
+                 f"lateral {views[name].lat_px_per_m_at_tee:.1f} -> {v.lat_px_per_m_at_tee:.1f} px/m at the tee")
+    progress(f"logo outlines {got.logo_before_m * 100:.1f} -> {got.logo_after_m * 100:.1f} cm apart; rings "
+             + ", ".join(f"{r * 100:.1f} cm" for r in got.ring_m))
+    return dict(zip(names, got.views))
+
+
 def calibrate_from(calib_frames, *, skip_longview: bool, progress=log.info,
-                   panels=None, side_rects=None):
+                   panels=None, side_rects=None, club: clubs.Club = clubs.GRANITE):
     """Panels, their calibrations and the side views, from a few keyframes.
 
     Returns ``(panels, setups, sideviews)``; ``sideviews`` is None when they
@@ -340,12 +442,14 @@ def calibrate_from(calib_frames, *, skip_longview: bool, progress=log.info,
     ``feeds/cameras.py``); otherwise they are looked for.
     """
     if panels is None:
-        panels = layout.detect_panels(calib_frames)
-    setups = profile.calibrate_panels(calib_frames, panels)
+        panels = club.panel_layout or layout.detect_panels(calib_frames)
+    setups = profile.calibrate_panels(calib_frames, panels, club)
     for name, setup in setups.items():
+        residual = setup.calib.residual_m
         progress(
             f"{name} panel {setup.rect} {setup.calib.px_per_m:.1f} px/m "
-            f"(residual {setup.calib.residual_m * 100:.2f} cm)"
+            + ("(no 4-foot ring to check by)" if residual is None
+               else f"(residual {residual * 100:.2f} cm)")
         )
         back = setup.back_line
         progress(f"{name} panel back line: {back.columns} columns ({back.scatter_px:.2f} px)"
@@ -362,7 +466,11 @@ def calibrate_from(calib_frames, *, skip_longview: bool, progress=log.info,
     # overhead panel loses on about 40% of throws, and they are read straight
     # from the original -- like the scoreboard, and for the same reason.
     sideviews = None
-    if not skip_longview:
+    if not skip_longview and club.end_cameras:
+        sideviews = _end_views(calib_frames, panels, club, progress)
+    elif not skip_longview and club.long_cameras:
+        sideviews = _end_views(calib_frames, panels, club, progress, club.long_cameras, end_camera=False)
+    elif not skip_longview:
         h, w = calib_frames[0].shape[:2]
         plate = np.median(
             np.stack([f.astype("float32") for f in calib_frames]), axis=0)
@@ -614,7 +722,8 @@ def build_one_end(ctx: EndContext, game, end, prev_end_s, board_score):
     matched = thrown_by
     arrivals, thrown_by, unaccounted, n_followed = farfollow.place(
         unaccounted, thrown_by, arrivals, seq,
-        follow_fn=lambda color, t: farfollow.follow(path, dest_view, color, t))
+        follow_fn=lambda color, t: farfollow.follow(path, dest_view, color, t),
+        camera_sees_house=getattr(dest_view, "end_camera", False))
     # A hog taken back from the arrival it was matched to keeps the match's
     # standing in the fit (`fit.paired_ids`).
     taken_back = farfollow.taken_back(unaccounted, matched)
@@ -656,6 +765,15 @@ def build_one_end(ctx: EndContext, game, end, prev_end_s, board_score):
         if lost:
             progress(f"    end {end.number}: {len(lost)} rock(s) the overhead saw at "
                      f"neither end, from the long camera")
+            # An end camera sees a guard the house-only overhead never could,
+            # and so does a long camera where the overhead shows only the
+            # houses (DFW): there every guard short of the house is lost.
+            if follows_lost(dest_view, ctx.guards_from_long_m):
+                lost, n_placed = farfollow.follow_lost(
+                    lost, lambda color, t: farfollow.follow(path, dest_view, color, t))
+                if n_placed:
+                    progress(f"    end {end.number}: {n_placed} of them placed from the camera "
+                             f"facing the house")
             unaccounted = unaccounted + lost
             deliveries, kept = by_the_rules(unaccounted)
     # Audit what detection actually offered, before the rules trim
@@ -785,12 +903,31 @@ def build_one_end(ctx: EndContext, game, end, prev_end_s, board_score):
     # the THROWING panel -- far from the house being played to.
     fartime.time_far_crossings(shots, near_line=far.hog_line,
                                far_line=setup.hog_line)
+    # A house-only panel has no line: an end camera above the destination's
+    # hog line sees the stone come in over it instead.
+    if sideviews is not None:
+        n_far = fartime.time_far_crossings_from_end_camera(
+            shots, path, sideviews[hogtime.CAMERA_FOR[end.house]])
+        stages.mark("far")
+        if n_far:
+            progress(f"    end {end.number}: far hog line {n_far}/{len(shots)} from the end camera")
+        if ctx.far_hog_from_long:
+            n_long = fartime.time_far_crossings_from_long_camera(
+                shots, path, sideviews[hogtime.CAMERA_FOR[end.house]])
+            stages.mark("far")
+            progress(f"    end {end.number}: far hog line {n_long}/{len(shots)} from the long camera")
     built = timeline.build_end(
         end.number, end.house, end.start_s, end.end_s, shots,
         board_score=board_score,
         fmt=fmt,
         placement=placed,
     )
+    if sideviews is not None and ctx.guards_from_long_m is not None:
+        view = sideviews[hogtime.CAMERA_FOR[end.house]]
+        n_guards = longguards.add(built, view, longguards.stones_reader(path, view),
+                                  ctx.guards_from_long_m)
+        progress(f"    end {end.number}: {n_guards} stone(s) placed from the long camera "
+                 f"beyond the overhead's view")
     if built.get("placement") is not None:
         built["placement"]["candidates_dropped"] = (
             len(before_placement) + len(recovered_early))
@@ -801,7 +938,9 @@ def build_one_end(ctx: EndContext, game, end, prev_end_s, board_score):
     built["deliveries_seen"] = len(deliveries)
     built["releases_seen"] = len(releases)
     built["releases_unaccounted"] = len(unaccounted)
-    built["hogged"] = sum(1 for d in unaccounted if d.reason == release.REASON)
+    # The rocks the chart calls hogged: not every release the far house missed
+    # (a far hog crossing, or the long camera, can say it was not).
+    built["hogged"] = sum(1 for s in built.get("shots") or [] if s.get("shot_type") == "hogged")
     built["lost_rocks_found"] = len(lost)
     built["deliveries_recovered"] = len(recovered)
     built["deliveries_dropped"] = dropped
@@ -1065,6 +1204,18 @@ def build_games(ctx: EndContext, games, *, read_board=None,
     return out_games
 
 
+def _with_club_models(fn):
+    """Run ``fn`` with its ``club``'s own models resolved (`weights.use_club`):
+    every pass that finds the side model for itself -- the hog timer, the far
+    follower, the processing version -- gets the club's, not Granite's."""
+    @functools.wraps(fn)
+    def run(*args, club: clubs.Club = clubs.GRANITE, **kw):
+        with weights_mod.use_club(club):
+            return fn(*args, club=club, **kw)
+    return run
+
+
+@_with_club_models
 def analyze(url, root=None, shot_fps=SHOT_FPS, progress=log.info,
             use_proxy: bool = True, weights=None, imgsz: int = 448,
             device=None, *, start_s=None, end_s=None, sheet=None,
@@ -1072,7 +1223,8 @@ def analyze(url, root=None, shot_fps=SHOT_FPS, progress=log.info,
             skip_scoreboard: bool = False, skip_longview: bool = False,
             skip_line: bool = False,
             on_phase=None, info=None,
-            download_attempts=None, feed=None, clock: dict | None = None) -> dict:
+            download_attempts=None, feed=None, clock: dict | None = None,
+            club: clubs.Club = clubs.GRANITE) -> dict:
     """Analyse a club VOD and return the timeline document.
 
     ``start_s``/``end_s`` bound the part of the stream that is *analysed*: the
@@ -1139,7 +1291,7 @@ def analyze(url, root=None, shot_fps=SHOT_FPS, progress=log.info,
     calib_frames = F.sample_keyframes(path, count=CALIB_FRAMES, stride=CALIB_STRIDE)
     progress(f"{len(calib_frames)} calibration frames")
     panels, setups, sideviews = calibrate_from(
-        calib_frames, skip_longview=skip_longview, progress=progress)
+        calib_frames, skip_longview=skip_longview, progress=progress, club=club)
     phase("calibrate", 1.0, "calibrated")
 
     # Every later pass decodes only the overhead strip, which is about a
@@ -1223,6 +1375,7 @@ def _read_games(url, info, sheet, fmt, feed, read_feed, setups, read_setups, sid
         recording_end_s=samples[-1].t if samples else None,
         frame_setups=setups, release_model=release_model,
         house_detector=house_detector,
+        far_hog_from_long=club.far_hog_from_long, guards_from_long_m=club.guards_from_long_m,
     )
     out_games = build_games(
         ctx, games, phase=phase,

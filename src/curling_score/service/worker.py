@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from curling_score import analyze as analyze_mod, fpframes, timeline, version
+from curling_score import analyze as analyze_mod, clubs, fpframes, timeline, version
 from curling_score.fpframes import record, store
 from curling_score.ingest import cache, prune, source
 
@@ -438,7 +438,7 @@ def process_job(job: dict, api: ApiClient, worker_id: str, *, root: Path,
             sheet=job.get("sheet"), game_format=job.get("format") or "fours",
             skip_scoreboard=False,
             skip_longview=skip_longview, on_phase=on_phase,
-            download_attempts=1, **camera_kw,
+            download_attempts=1, club=_club(info.channel_id), **camera_kw,
         )
     run_dir = out_dir / job["run_id"]
     analyze_mod.write(doc, run_dir)
@@ -501,12 +501,19 @@ def resolve_weights():
     file that is not there, or no default -- and the worker does not start,
     rather than reading stones by colour (dropped 2026-11-09): a run on the
     colour thresholds is not comparable with anything else the site shows.
+    Unset ``WEIGHTS`` means the ``CLUB``'s own model when it names one.
     """
     from curling_score import weights as weights_mod
 
     chosen = os.environ.get("WEIGHTS")
     if chosen:
         return str(weights_mod.require(chosen))
+    # A worker set up for one club (``CLUB``) runs that club's own model, if
+    # it has one; a missing file then raises, since Granite's model would
+    # read that club's paint as stones.
+    club = clubs.CLUBS[os.environ["CLUB"]] if os.environ.get("CLUB") else None
+    if club is not None and club.overhead_model:
+        return str(weights_mod.default_path(club))
     return str(weights_mod.default_path())
 
 
@@ -518,6 +525,19 @@ def resolve_skip_longview() -> bool:
     for the per-shot ffmpeg decode the side views need, not a new default.
     """
     return os.environ.get("SKIP_LONGVIEW") == "1"
+
+
+def _club(channel_id):
+    """The club whose stream this is: ``CLUB`` if set, else the video's channel.
+
+    ``CLUB`` names a profile in ``clubs.CLUBS``, for a worker set up for one
+    club whose channel carries many venues' streams (CurlingZone's, for
+    Martensville), so no channel id can pick it.
+    """
+    name = os.environ.get("CLUB")
+    if name:
+        return clubs.CLUBS[name]
+    return clubs.for_channel(channel_id)
 
 
 def run_forever(api: ApiClient, worker_id: str, *, root: Path, weights: str | None,
@@ -724,7 +744,9 @@ def build_live(api_url, token, worker_id, *, root: Path, weights,
     return lane.LiveLane(
         mgr, ApiClient(api_url, token), worker_id,
         make_session=lane.video_sessions(weights, skip_longview=skip_longview,
-                                         fp_harvest=fp_harvest, cal_root=root),
+                                         fp_harvest=fp_harvest, cal_root=root,
+                                         club=clubs.CLUBS[os.environ["CLUB"]]
+                                         if os.environ.get("CLUB") else None),
         fp_cap_gb=fp_harvest.cap_gb if fp_harvest else 20.0)
 
 

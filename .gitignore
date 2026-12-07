@@ -80,6 +80,26 @@ weights/*.pt
 # long-1 supersedes ds13e (2026-10-28): ds13e's set plus the members' own /label boxes
 # from the long camera (datasets/long-1). ds13e is kept as its baseline.
 !weights/long-1.pt
+# Club models: another club's stream named by its profile in clubs.py, not a
+# replacement for Granite's. cin1a (overhead) is ds17b's set plus cin1, the
+# Cincinnati sponsor ring it read as red stones; cin3a (end cameras) is ds13e's
+# set plus cin2 and cin3, Cincinnati's end cameras; cin2a is kept as cin3a's
+# baseline. mv1a (overhead) is overhead-3's set plus mv1, Martensville's logo
+# house. dfw1a (overhead) is overhead-3's set plus dfw1, DFW's green stones;
+# dfw2a (long cameras) is long-1's set plus the first 67 dfw2 frames; dfw2b adds
+# dfw3 and is chosen on held-out Dallas frames (dfw2a kept as its baseline).
+!weights/cin1a-11n.pt
+!weights/cin2a.pt
+!weights/cin3a.pt
+!weights/mv1a.pt
+!weights/dfw1a.pt
+!weights/dfw2a.pt
+!weights/dfw2b.pt
+# 2026-11-07, labelled on dfwcurling.dimmit.net/label: dfw1b (overhead), dfw2c (long),
+# bdfw1 (broom4 fine-tuned on DFW's target brooms).
+!weights/dfw1b.pt
+!weights/dfw2c.pt
+!weights/bdfw1.pt
 
 # Harvested board frames for the card-digit training set. What training
 # consumes is the ~24x22 px card window, and those are committed in

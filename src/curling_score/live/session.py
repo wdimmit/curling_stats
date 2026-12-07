@@ -483,7 +483,11 @@ class LiveSession:
             line_model=self.models.line_model, fmt=self.fmt, use_cache=False,
             one_pass=True, progress=self.progress,
             release_model=self.models.release_model, recording_start_s=self.start_s,
-            house_detector=self.models.house_detector)
+            house_detector=self.models.house_detector,
+            far_hog_from_long=bool(getattr(getattr(self.pipeline, "club", None),
+                                           "far_hog_from_long", False)),
+            guards_from_long_m=getattr(getattr(self.pipeline, "club", None),
+                                       "guards_from_long_m", None))
         run_up = self.run_up[key] if again else self.prev_end_s
         # The recorder only notes what the checks reject; the frames are cut
         # later, on the manager's keep thread, never inside an end's build.
@@ -638,12 +642,15 @@ class VideoPipeline:
     """
 
     def __init__(self, *, weights=None, skip_longview=False, line=True,
-                 progress=log.info, house_weights=None):
+                 progress=log.info, house_weights=None, club=None):
+        """``club``: the profile the stream is calibrated by (`clubs`), Granite's
+        when None -- as `analyze.analyze` takes it for a VOD."""
         self.weights, self.skip_longview = weights, skip_longview
         self.line, self.progress = line, progress
         # The receiving panel's weights, named in the processing version;
         # None (or `weights`' file) is one model for both.
         self.house_weights = house_weights
+        self.club = club
 
     def calibrate(self, path, until_s, start_s=None):
         """From keyframes spread over ``[start_s or 0, until_s]``."""
@@ -665,7 +672,8 @@ class VideoPipeline:
                                    f"{until_s:.0f} s; need at least two")
         try:
             panels, setups, sideviews = analyze.calibrate_from(
-                frames, skip_longview=self.skip_longview, progress=self.progress)
+                frames, skip_longview=self.skip_longview, progress=self.progress,
+                **({"club": self.club} if self.club is not None else {}))
         except layout.LayoutError as exc:
             raise CalibrationError(f"panels not found: {exc}") from exc
         return Calibration(panels=panels, setups=setups, sideviews=sideviews,
