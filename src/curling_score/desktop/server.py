@@ -178,7 +178,7 @@ class DesktopHandler(ViewerHandler):
         app, runs = self.app, self.app.runs
         if path == "/app/api/runs":
             run = runs.submit(str(body.get("url") or ""), parse_start(body.get("start")),
-                              body.get("format") or None)
+                              body.get("format") or None, body.get("club") or None)
             return {"run": run.to_json()}
         m = API_RE.match(path)
         if m:

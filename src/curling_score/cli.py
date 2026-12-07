@@ -12,6 +12,8 @@ from curling_score import weights as weights_mod
 from curling_score.game import format as format_mod
 from curling_score.ingest import cache, source
 
+log = logging.getLogger(__name__)
+
 
 def _default_weights(club=None):
     """The standard detector, or None if this checkout has no weights.
@@ -62,8 +64,28 @@ def _score_label(score, board):
     return "not posted"
 
 
+def _club_for(args):
+    """``--club``: a profile by name, or ``auto`` -- the channel's club, else
+    the one whose cameras fit the video (`clubpick`), which downloads it first."""
+    if args.club != "auto":
+        return clubs.CLUBS[args.club]
+    from curling_score import clubpick
+
+    by_channel = clubs.for_channel(source.fetch_info(args.url).channel_id)
+    if by_channel is not clubs.GRANITE:
+        log.info("club %s, from the channel", by_channel.name)
+        return by_channel
+    club, fits = clubpick.pick_for_url(args.url, root=args.cache_root)
+    for fit in fits:
+        log.info("  %s", fit.describe())
+    if club is None:
+        raise SystemExit("--club auto: no club profile fits this video; name one with --club")
+    log.info("club %s, from the video", club.name)
+    return club
+
+
 def _analyze(args) -> int:
-    club = clubs.CLUBS[args.club]
+    club = _club_for(args)
     weights = args.weights if args.weights is not None else _default_weights(club)
     doc = analyze_mod.analyze(args.url, root=args.cache_root, shot_fps=args.fps,
                               use_proxy=not args.no_proxy,
@@ -822,8 +844,9 @@ def main(argv=None) -> int:
                         "crossing (also needs the full-resolution original)")
     p.add_argument("--no-line", action="store_true",
                    help="skip measuring where each rock's line passed the broom")
-    p.add_argument("--club", choices=sorted(clubs.CLUBS), default=clubs.GRANITE.name,
-                   help="whose stream this is: its house paint and panel layout")
+    p.add_argument("--club", choices=[*sorted(clubs.CLUBS), "auto"], default=clubs.GRANITE.name,
+                   help="whose stream this is: its house paint and panel layout "
+                        "(auto: the channel's, else whichever fits the video)")
     p.add_argument("--cache-root", default=None,
                    help="where videos, proxies and detections are kept "
                         "(default: $CURLING_SCORE_CACHE or ~/.cache/curling_score)")

@@ -30,14 +30,20 @@ def _doc():
 
 def _info(**kw):
     return SimpleNamespace(**{"video_id": VID, "title": "Sheet 2 - Monday League",
-                              "is_live": False, **kw})
+                              "is_live": False, "channel_id": None, **kw})
 
 
 class Big:
     free = 100 * 1024**3
 
 
-def _manager(tmp_path, analyze=None, info=None, disk=Big):
+def _granite(url, **_):
+    from curling_score import clubs
+
+    return clubs.GRANITE, []
+
+
+def _manager(tmp_path, analyze=None, info=None, disk=Big, pick_club=_granite):
     calls = []
 
     def fake_analyze(url, **kw):
@@ -49,7 +55,7 @@ def _manager(tmp_path, analyze=None, info=None, disk=Big):
     return RunManager(tmp_path / "runs", analyze_fn=analyze or fake_analyze,
                       fetch_info=lambda url: info or _info(),
                       cache_root=tmp_path / "cache", disk_usage=lambda p: disk,
-                      device="CPU"), calls
+                      device="CPU", pick_club=pick_club), calls
 
 
 class TestRuns:
@@ -188,7 +194,19 @@ class TestFailures:
         from curling_score.geometry.layout import LayoutError
 
         run = self._failed(tmp_path, LayoutError("expected 2 vertical bars, found 0"))
-        assert "doesn't look like a curling sheet" in run.error
+        assert "doesn't fit the club" in run.error
+
+    def test_a_video_no_club_fits(self, tmp_path):
+        from curling_score import clubpick, clubs
+
+        fits = [clubpick.Fit(c, 0, False, None, "CalibrationError: no ring")
+                for c in clubs.CLUBS.values()]
+        m, calls = _manager(tmp_path, pick_club=lambda url, **_: (None, fits))
+        run = m.submit(URL)
+        m.execute(run)
+        assert run.state == FAILED and not calls
+        assert "doesn't look like any club's stream" in run.error
+        assert "Granite Curling Club, Seattle" in run.error
 
     def test_a_private_video(self, tmp_path):
         run = self._failed(tmp_path, RuntimeError("ERROR: [youtube] x: Private video"))
@@ -209,6 +227,106 @@ class TestFailures:
         run = m.submit(URL)
         m.execute(run)
         assert run.state == DONE, run.error
+
+
+class TestClubs:
+    def _run(self, tmp_path, club=None, info=None, picked="granite"):
+        from curling_score import clubs
+
+        picks = []
+
+        def pick(url, **kw):
+            picks.append(url)
+            return clubs.CLUBS[picked], []
+
+        m, calls = _manager(tmp_path, info=info, pick_club=pick)
+        run = m.submit(URL, club=club)
+        m.execute(run)
+        assert run.state == DONE, run.error
+        return run, calls[0][1]["club"], picks
+
+    def test_a_chosen_club_is_used_as_it_is(self, tmp_path):
+        run, club, picks = self._run(tmp_path, club="ardsley")
+        assert club.name == "ardsley" and (run.club_used, run.club_how) == ("ardsley", "chosen")
+        assert not picks
+
+    def test_a_known_channel_names_its_club(self, tmp_path):
+        from curling_score import clubs
+
+        run, club, picks = self._run(tmp_path, info=_info(channel_id=clubs.ARDSLEY.channel_ids[0]))
+        assert club is clubs.ARDSLEY and run.club_how == "channel" and not picks
+
+    def test_otherwise_the_video_decides(self, tmp_path):
+        run, club, picks = self._run(tmp_path, picked="swift-current")
+        assert club.name == "swift-current" and run.club_how == "video" and picks == [run.url]
+
+    def test_auto_is_no_choice_and_a_made_up_club_is_refused(self, tmp_path):
+        m, _ = _manager(tmp_path)
+        assert m.submit(URL, club="auto").club is None
+        with pytest.raises(ValueError):
+            m.submit("https://youtu.be/aaaaaaaaaaa", club="nowhere")
+
+    def test_run_again_keeps_the_choice(self, tmp_path):
+        m, _ = _manager(tmp_path)
+        run = m.submit(URL, club="coyotes")
+        m.execute(run)
+        assert m.rerun(run.id).club == "coyotes"
+
+    def test_every_club_is_listed_with_granite_first(self):
+        from curling_score import clubs
+
+        names = [c["name"] for c in runs_mod.club_choices()]
+        assert names[0] == "granite" and sorted(names) == sorted(clubs.CLUBS)
+        assert all(c["label"] for c in runs_mod.club_choices())
+
+
+class TestClubPick:
+    def _fit(self, name, panels=2, side=True, res=0.01):
+        from curling_score import clubpick, clubs
+
+        return clubpick.Fit(clubs.CLUBS[name], panels, side, res)
+
+    def test_side_views_then_the_smaller_residual(self):
+        from curling_score import clubpick
+
+        ranked = sorted([self._fit("dallas", side=False, res=0.002),
+                         self._fit("cincinnati-2026", res=0.055),
+                         self._fit("swift-current", res=0.013)],
+                        key=clubpick.Fit.rank, reverse=True)
+        assert [f.club.name for f in ranked] == ["swift-current", "cincinnati-2026", "dallas"]
+
+    def test_a_ring_fit_too_poor_to_be_the_house_is_no_fit(self):
+        assert not self._fit("cincinnati", res=1.19).ok
+        assert not self._fit("dallas", side=False, res=0.196).ok
+        assert not self._fit("dallas", side=False, res=0.115).ok
+        assert self._fit("cincinnati", res=0.084).ok
+
+    def test_no_four_foot_needs_the_side_views_to_check_by(self):
+        assert not self._fit("coyotes", side=False, res=None).ok
+        assert self._fit("coyotes", side=True, res=None).ok
+
+    def test_pick_prefers_granite_on_a_tie(self, monkeypatch):
+        from curling_score import clubpick, clubs
+
+        monkeypatch.setattr(clubpick, "try_club",
+                            lambda frames, club: clubpick.Fit(club, 2, True, 0.01))
+        club, fits = clubpick.pick(["frame"], progress=lambda m: None)
+        assert club is clubs.GRANITE and len(fits) == len(clubs.CLUBS)
+
+    def test_pick_is_none_when_nothing_fits(self, monkeypatch):
+        from curling_score import clubpick
+
+        monkeypatch.setattr(clubpick, "try_club",
+                            lambda frames, club: clubpick.Fit(club, 0, False, None, "no"))
+        assert clubpick.pick(["frame"], progress=lambda m: None)[0] is None
+
+    def test_a_profile_drawn_for_1080p_is_not_tried_on_720p(self):
+        import numpy as np
+
+        from curling_score import clubpick, clubs
+
+        fit = clubpick.try_club([np.zeros((720, 1280, 3), np.uint8)], clubs.SWIFT_CURRENT)
+        assert not fit.ok and "1280x720" in fit.error
 
 
 class TestParseStart:
@@ -384,3 +502,26 @@ class TestServer:
         status, raw, _ = _call(port, "GET", "/app/api/diagnostics",
                                headers={"X-App-Token": app.token})
         assert status == 200 and b"Models run on: CPU" in raw
+
+
+class TestCliClubAuto:
+    def _args(self, club):
+        return SimpleNamespace(club=club, url=URL, cache_root=None)
+
+    def test_a_name_is_that_club(self):
+        from curling_score import cli, clubs
+
+        assert cli._club_for(self._args("dallas")) is clubs.DALLAS
+
+    def test_auto_takes_the_channel_then_the_video(self, monkeypatch):
+        from curling_score import cli, clubpick, clubs
+
+        monkeypatch.setattr(cli.source, "fetch_info",
+                            lambda url: _info(channel_id=clubs.COYOTES.channel_ids[0]))
+        assert cli._club_for(self._args("auto")) is clubs.COYOTES
+        monkeypatch.setattr(cli.source, "fetch_info", lambda url: _info())
+        monkeypatch.setattr(clubpick, "pick_for_url", lambda url, **kw: (clubs.ARDSLEY, []))
+        assert cli._club_for(self._args("auto")) is clubs.ARDSLEY
+        monkeypatch.setattr(clubpick, "pick_for_url", lambda url, **kw: (None, []))
+        with pytest.raises(SystemExit, match="no club profile fits"):
+            cli._club_for(self._args("auto"))

@@ -187,10 +187,13 @@ class App:
     # -- what the page shows --------------------------------------------------
 
     def state(self) -> dict:
+        from curling_score.desktop.runs import club_choices
+
         return {
             "version": self.version,
             "device": self.device,
             "runs": self.runs.list(),
+            "clubs": club_choices(),
             "settings": self.settings,
             "cache_bytes": folder_bytes(self.cache_root) if self.cache_root.is_dir() else 0,
             "update": self.update,

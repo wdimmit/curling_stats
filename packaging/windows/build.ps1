@@ -98,7 +98,9 @@ Expand-Archive -Force (Fetch $DenoZip "deno.zip") (Join-Path $Stage "deno")
 
 # --- models -------------------------------------------------------------------
 $models = Get-ChildItem $Weights -Filter *.onnx
-if ($models.Count -lt 6) { throw "expected the six exported models in $Weights; run scripts/export_onnx.py" }
+# Granite's six (stones, receiving, side, broom, spin, release) and the clubs'
+# own six (cin1a-11n, cin3a, mv1a, dfw1b, dfw2c, bdfw1).
+if ($models.Count -lt 12) { throw "expected the twelve exported models in $Weights; run scripts/export_onnx.py" }
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage "weights") | Out-Null
 $models | Copy-Item -Destination (Join-Path $Stage "weights")
 

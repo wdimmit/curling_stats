@@ -30,11 +30,19 @@
           <option value="doubles">Mixed doubles</option>
         </select>
       </div>
+      <div>
+        <label for="club">Club</label>
+        <select id="club" name="club">
+          <option value="">Work it out from the video</option>
+        </select>
+      </div>
       <button type="submit">Analyse</button>
     </div>
-    <p class="hint">The start time skips the warm-up at the front of the stream.
+    <p class="hint">The app reads streams from the clubs in the Club list. It can
+      usually tell which one a video is; pick it yourself if it gets it wrong.
+      The start time skips the warm-up at the front of the stream.
       A link copied at the right moment (with <code>&amp;t=…</code>) fills it in.
-      A game takes 30–60 minutes with a graphics card, a few hours without one;
+      A game takes 30–60 minutes with a graphics card, several hours without one;
       keep the computer awake until it's done.</p>
     <p id="submit-error" class="error" role="alert" hidden></p>
   </form>

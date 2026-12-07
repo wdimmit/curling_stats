@@ -40,6 +40,22 @@ YOLO_MODELS = {
 }
 
 
+CLUB_ROLES = {"overhead_model": "stones", "side_model": "side", "broom_model": "broom"}
+
+
+def club_models():
+    """``(role, path)`` for every model a club profile names, each club's in
+    turn. A named file that is missing raises (`weights._club_model`): an
+    installer without a club's model would read that club with Granite's."""
+    from curling_score import clubs
+
+    for club in clubs.CLUBS.values():
+        for attr, role in CLUB_ROLES.items():
+            path = weights_mod._club_model(attr, club)
+            if path is not None:
+                yield f"{club.name} {role}", Path(path)
+
+
 def export_yolo(pt: Path, out: Path) -> Path:
     from ultralytics import YOLO
 
@@ -109,6 +125,14 @@ def main(argv=None) -> int:
             continue
         done[pt.stem] = export_yolo(pt, out)
         print(f"{role}: {pt} -> {done[pt.stem]}")
+
+    # Each club's own detectors (`clubs.Club.overhead_model` and the rest), so
+    # the app reads another club's stream with the models trained on it.
+    for club_role, pt in club_models():
+        if pt.stem in done:
+            continue
+        done[pt.stem] = export_yolo(pt, out)
+        print(f"{club_role}: {pt} -> {done[pt.stem]}")
 
     release = weights_mod.release_path()
     if release is not None:

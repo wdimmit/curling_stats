@@ -83,6 +83,13 @@ function runCard(run) {
     card.append(el("p", { class: "msg" }, "Waiting for the game before it to finish."));
   }
 
+  if (run.club_used && run.state !== "queued") {
+    const label = clubLabel(run.club_used);
+    const how = { channel: "from its YouTube channel", video: "worked out from the video",
+                  chosen: "as chosen" }[run.club_how] || "";
+    card.append(el("p", { class: "hint" }, `Club: ${label}${how ? ` (${how})` : ""}`));
+  }
+
   const actions = el("div", { class: "actions" });
   if (run.state === "done") {
     actions.append(el("button", { onclick: () => window.open(`/runs/${run.id}/index.html`, "_blank") },
@@ -117,8 +124,22 @@ function runCard(run) {
 }
 
 let lastSettings = null;
+let clubList = [];
+
+function clubLabel(name) {
+  const c = clubList.find(c => c.name === name);
+  return c ? c.label : name;
+}
+
+function fillClubs(clubs) {
+  if (!clubs || clubList.length) return;
+  clubList = clubs;
+  const box = $("club");
+  for (const c of clubs) box.append(el("option", { value: c.name }, c.label));
+}
 
 function render(state) {
+  fillClubs(state.clubs);
   $("device").textContent = state.device ? `Models on: ${state.device}` : "";
   $("version").textContent = state.version;
   $("cache-size").textContent = fmtBytes(state.cache_bytes || 0);
@@ -151,7 +172,8 @@ $("submit").addEventListener("submit", async e => {
   e.preventDefault();
   $("submit-error").hidden = true;
   try {
-    await api("runs", { url: $("url").value, start: $("start").value, format: $("format").value });
+    await api("runs", { url: $("url").value, start: $("start").value, format: $("format").value,
+                        club: $("club").value });
     $("url").value = "";
     $("start").value = "";
     refresh();

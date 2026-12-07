@@ -63,6 +63,37 @@ class NoSpace(OSError):
         return self.strerror
 
 
+class NoClubFits(RuntimeError):
+    """No club profile's cameras and paint fit the video (`clubpick.pick`)."""
+
+    def __init__(self, fits=()):
+        self.fits = list(fits)
+        super().__init__("no club profile fits this video: "
+                         + "; ".join(f.describe() for f in self.fits))
+
+
+# The profiles as people know them, in the order the page lists them.
+CLUB_LABELS = {
+    "granite": "Granite Curling Club, Seattle",
+    "cincinnati-2026": "Cincinnati Curling Club (from November 2026)",
+    "cincinnati": "Cincinnati Curling Club (before November 2026)",
+    "swift-current": "Swift Current (SSN broadcast)",
+    "martensville": "Martensville (SSN for CurlingZone)",
+    "ardsley": "Ardsley Curling Club",
+    "coyotes": "Coyotes Curling Club, Tempe",
+    "dallas": "DFW Curling Club, Dallas (three-panel view only)",
+}
+
+
+def club_choices() -> list[dict]:
+    """Every club profile, for the page's Club list: ``{"name", "label"}``."""
+    from curling_score import clubs
+
+    names = [n for n in CLUB_LABELS if n in clubs.CLUBS]
+    names += sorted(n for n in clubs.CLUBS if n not in CLUB_LABELS)
+    return [{"name": n, "label": CLUB_LABELS.get(n, n)} for n in names]
+
+
 class StillLive(RuntimeError):
     """The video is a stream still in progress: the app reads finished games."""
 
@@ -76,6 +107,7 @@ class Run:
     url: str
     start_s: float | None = None
     format: str | None = None          # None: read from the title
+    club: str | None = None            # a `clubs.CLUBS` name; None: work it out
     title: str = ""
     state: str = QUEUED
     phase: str = ""
@@ -88,6 +120,8 @@ class Run:
     finished_at: float | None = None
     games: list = field(default_factory=list)
     device: str | None = None
+    club_used: str | None = None       # the profile the run was analysed as
+    club_how: str | None = None        # "chosen", "channel" or "video"
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -122,10 +156,18 @@ def explain(exc: BaseException) -> str:
         return "YouTube says this video is private, removed or not available to everyone."
     if "no youtube video id" in low:
         return "That doesn't look like a YouTube video link."
+    if isinstance(exc, NoClubFits):
+        return ("This video doesn't look like any club's stream the app knows: "
+                + ", ".join(CLUB_LABELS.get(f.club.name, f.club.name)
+                            for f in sorted(exc.fits, key=lambda f: f.club.name)
+                            if f.club.name in CLUB_LABELS)
+                + ". If it is one of them, pick it under Club and run it again. "
+                "Other camera layouts aren't supported yet.")
     if isinstance(exc, (LayoutError, CalibrationError)):
-        return ("This video doesn't look like a curling sheet filmed the way this app "
-                "expects: two overhead house cameras in a strip down the middle, with a "
-                "long camera either side. Other camera layouts aren't supported yet.")
+        return ("This video doesn't fit the club it was analysed as: the house cameras "
+                "aren't where that club's stream has them, or its paint wasn't found. "
+                "Check the Club, or leave it to be worked out from the video. Other "
+                "camera layouts aren't supported yet.")
     if isinstance(exc, OSError) and getattr(exc, "errno", None) == 28:
         return "The disk filled up. Free some space (Settings → Free space) and run it again."
     if isinstance(exc, FileNotFoundError) and "ffmpeg" in low:
@@ -157,15 +199,22 @@ def _default_fetch_info(url):
     return source.fetch_info(url)
 
 
+def _default_pick_club(url, *, cache_root, on_phase):
+    from curling_score import clubpick
+
+    return clubpick.pick_for_url(url, root=cache_root, on_phase=on_phase, attempts=1)
+
+
 class RunManager:
     """Every run under ``root``, and the thread that works through them."""
 
     def __init__(self, root, *, analyze_fn=None, fetch_info=None, cache_root=None,
-                 disk_usage=shutil.disk_usage, device=None):
+                 disk_usage=shutil.disk_usage, device=None, pick_club=None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.analyze_fn = analyze_fn or _default_analyze
         self.fetch_info = fetch_info or _default_fetch_info
+        self.pick_club = pick_club or _default_pick_club
         self.cache_root = Path(cache_root) if cache_root else None
         self.disk_usage = disk_usage
         self.device = device
@@ -213,19 +262,25 @@ class RunManager:
             return self.runs.get(run_id)
 
     def submit(self, url: str, start_s: float | None = None,
-               game_format: str | None = None) -> Run:
+               game_format: str | None = None, club: str | None = None) -> Run:
         """Queue ``url``. The link's ``t=`` is the start time when none is given.
-        A video already queued or running is returned as it is."""
+        ``club`` names a profile; None (or "auto") works it out from the
+        channel, else the video. A video already queued or running is
+        returned as it is."""
+        from curling_score import clubs
         from curling_score.ingest import source
 
         link = source.parse_link(url)   # ValueError for a link with no video in it
+        club = None if club in (None, "", "auto") else club
+        if club is not None and club not in clubs.CLUBS:
+            raise ValueError(f"no club profile called {club!r}")
         with self._lock:
             existing = self.runs.get(link.video_id)
             if existing is not None and existing.state in ACTIVE:
                 return existing
             run = Run(id=link.video_id, url=source.canonical_url(url),
                       start_s=start_s if start_s is not None else link.start_s,
-                      format=game_format or None,
+                      format=game_format or None, club=club,
                       title=existing.title if existing else "")
             self.runs[run.id] = run
             self._save(run)
@@ -235,7 +290,7 @@ class RunManager:
 
     def rerun(self, run_id: str) -> Run:
         run = self._need(run_id)
-        return self.submit(run.url, run.start_s, run.format)
+        return self.submit(run.url, run.start_s, run.format, run.club)
 
     def cancel(self, run_id: str) -> Run:
         with self._lock:
@@ -328,6 +383,24 @@ class RunManager:
         if free < NEED_FREE_BYTES:
             raise NoSpace(free)
 
+    def _club_for(self, run: Run, info, on_phase):
+        """The profile to analyse ``run`` as, and how it was settled: the one
+        chosen on the page, else the channel's (`clubs.for_channel`), else the
+        one whose cameras fit the video (`clubpick`)."""
+        from curling_score import clubs
+
+        if run.club:
+            return clubs.CLUBS[run.club], "chosen"
+        by_channel = clubs.for_channel(info.channel_id)
+        if by_channel is not clubs.GRANITE:
+            return by_channel, "channel"
+        club, fits = self.pick_club(run.url, cache_root=self.cache_root, on_phase=on_phase)
+        if club is None:
+            raise NoClubFits(fits)
+        log.info("run %s: club %s from the video (%s)", run.id, club.name,
+                 "; ".join(f.describe() for f in fits))
+        return club, "video"
+
     def execute(self, run: Run) -> None:
         """Analyse one run, start to finish. Never raises: a failure is the run's."""
         with self._lock:
@@ -354,8 +427,12 @@ class RunManager:
             with self._lock:
                 run.title = info.title
                 self._save(run)
+            club, how = self._club_for(run, info, on_phase)
+            with self._lock:
+                run.club_used, run.club_how = club.name, how
+                self._save(run)
             doc = self.analyze_fn(run.url, info=info, game_format=run.format,
-                                  on_phase=on_phase, download_attempts=1)
+                                  on_phase=on_phase, download_attempts=1, club=club)
             directory = self.run_dir(run.id)
             write_json(directory / RAW, doc)
             from curling_score import timeline

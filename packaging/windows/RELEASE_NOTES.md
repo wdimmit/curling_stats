@@ -9,7 +9,15 @@ Windows will probably say **"Windows protected your PC"**, because the installer
 ### What it works on
 
 - **Finished games only.** Streams that are still live aren't supported.
-- **Streams filmed like Granite Curling Club of Seattle's.** That means two overhead cameras over the houses in a strip down the middle of the picture, with a long camera looking down the sheet on either side. Other camera layouts aren't supported yet. The app will tell you if a video doesn't fit.
+- **Streams from these clubs:**
+  - Granite Curling Club, Seattle
+  - Cincinnati Curling Club
+  - Ardsley Curling Club
+  - Coyotes Curling Club, Tempe
+  - DFW Curling Club, Dallas (only the three-panel view, not the stream that switches to a close-up of the house)
+  - Swift Current and Martensville, as SSN broadcasts them
+
+  The app works out which club a video is from its YouTube channel or from the picture. If it gets it wrong, choose the club under **Club**. Other camera layouts aren't supported yet. The app will tell you if a video doesn't fit.
 - **Fours and mixed doubles.**
 
 ### What it needs
@@ -18,7 +26,7 @@ Windows will probably say **"Windows protected your PC"**, because the installer
 - About **5 GB of free disk** per game while it works. You can delete downloaded videos afterwards with **Settings → Free space**; the charts are kept.
 - A **graphics card helps a lot**: NVIDIA, AMD or Intel all work.
   - With one, a game takes roughly 30–60 minutes.
-  - Without one, it runs on the processor and takes a few hours.
+  - Without one, it runs on the processor and takes several hours (up to 6–8 for a full game).
   - The page shows which one it's using.
 
 ### Using it
