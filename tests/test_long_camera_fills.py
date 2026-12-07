@@ -181,3 +181,38 @@ def test_a_rock_read_after_its_far_crossing_is_read_before_the_next_throw():
     reads = []
     longguards.add(end, VIEW, lambda t: reads.append(t) or [], from_m=3.3)
     assert reads[0] <= 123.0
+
+
+@pytest.mark.parametrize("club_name", ["dallas", "granite"])
+def test_analyze_hands_the_clubs_long_camera_settings_to_its_ends(monkeypatch, club_name):
+    """The club reaches the ends through `_read_games` (merge of cincinnati
+    into main, 2026-12-07: it was read there and never passed in)."""
+    from curling_score import analyze, clubs
+
+    club = clubs.CLUBS[club_name]
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def build_games(ctx, games, **kw):
+        seen["ctx"] = ctx
+        raise Stop
+
+    monkeypatch.setattr(analyze, "load_models", lambda *a, **kw: ("det", None, None))
+    monkeypatch.setattr(analyze.weights_mod, "receiving_for", lambda w: w)
+    monkeypatch.setattr(analyze, "load_house_detector", lambda det, *a, **kw: det)
+    monkeypatch.setattr(analyze, "load_release_model", lambda *a, **kw: None)
+    monkeypatch.setattr(analyze.profile, "build_profile", lambda *a, **kw: [])
+    monkeypatch.setattr(analyze.segment, "segment_games", lambda *a, **kw: [])
+    monkeypatch.setattr(analyze, "build_games", build_games)
+    fmt = analyze.resolve_format("fours", "")
+    with pytest.raises(Stop):
+        analyze._read_games(
+            "u", SimpleNamespace(video_id="v"), 1, fmt, "feed", "feed", {}, {}, None,
+            shot_fps=5, progress=lambda m: None, weights="w", imgsz=448, device=None,
+            start_s=None, end_s=None, skip_scoreboard=True, skip_longview=True,
+            skip_line=True, phase=lambda *a: None, club=club)
+    ctx = seen["ctx"]
+    assert ctx.far_hog_from_long is club.far_hog_from_long
+    assert ctx.guards_from_long_m == club.guards_from_long_m

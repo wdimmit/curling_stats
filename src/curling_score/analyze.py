@@ -1319,14 +1319,18 @@ def analyze(url, root=None, shot_fps=SHOT_FPS, progress=log.info,
         url, info, sheet, fmt, feed, read_feed, setups, read_setups, sideviews,
         shot_fps=shot_fps, progress=progress, weights=weights, imgsz=imgsz, device=device,
         start_s=start_s, end_s=end_s, skip_scoreboard=skip_scoreboard,
-        skip_longview=skip_longview, skip_line=skip_line, phase=phase)
+        skip_longview=skip_longview, skip_line=skip_line, phase=phase, club=club)
+
 
 def _read_games(url, info, sheet, fmt, feed, read_feed, setups, read_setups, sideviews, *,
                 shot_fps, progress, weights, imgsz, device, start_s, end_s,
-                skip_scoreboard, skip_longview, skip_line, phase, clock=None) -> dict:
+                skip_scoreboard, skip_longview, skip_line, phase, clock=None,
+                club: clubs.Club = clubs.GRANITE) -> dict:
     """Everything after the source: the models, the activity profile, the
     games and their ends, the timeline. ``feed`` is what the frames are read
-    from; ``read_feed`` the same or a strip proxy of its houses."""
+    from; ``read_feed`` the same or a strip proxy of its houses. ``club``
+    says whether the long cameras time the far hog line and place the guards
+    (`clubs.Club.far_hog_from_long`); a camera game is Granite's."""
     detector, broom_model, line_model = load_models(
         weights, imgsz, device, skip_longview=skip_longview,
         skip_line=skip_line, progress=progress)
