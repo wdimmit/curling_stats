@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Curling Score</title>
+<link rel="icon" href="/app/static/icon.svg">
+<link rel="stylesheet" href="/app/static/home.css">
+<!--TOKEN-->
+<header>
+  <h1><img src="/app/static/icon.svg" alt="" width="28" height="28"> Curling Score</h1>
+  <span id="device" class="badge" title="What the models run on"></span>
+</header>
+<main>
+  <div id="update" class="banner" hidden></div>
+
+  <form id="submit">
+    <label for="url">YouTube link to a finished game</label>
+    <input id="url" name="url" type="url" required autocomplete="off"
+           placeholder="https://www.youtube.com/watch?v=…">
+    <div class="row">
+      <div>
+        <label for="start">Game starts at <small>(optional)</small></label>
+        <input id="start" name="start" placeholder="e.g. 0:21:30" autocomplete="off">
+      </div>
+      <div>
+        <label for="format">Game</label>
+        <select id="format" name="format">
+          <option value="">Work it out from the title</option>
+          <option value="fours">Fours</option>
+          <option value="doubles">Mixed doubles</option>
+        </select>
+      </div>
+      <button type="submit">Analyse</button>
+    </div>
+    <p class="hint">The start time skips the warm-up at the front of the stream.
+      A link copied at the right moment (with <code>&amp;t=…</code>) fills it in.
+      A game takes 30–60 minutes with a graphics card, a few hours without one;
+      keep the computer awake until it's done.</p>
+    <p id="submit-error" class="error" role="alert" hidden></p>
+  </form>
+
+  <h2>Games</h2>
+  <p id="empty" class="hint" hidden>Nothing yet. Paste a link above.</p>
+  <ul id="runs"></ul>
+
+  <details id="settings">
+    <summary>Settings</summary>
+    <section>
+      <h3>YouTube cookies</h3>
+      <p class="hint">Only needed if YouTube keeps refusing downloads ("confirm you're not a bot").
+        Export a <code>cookies.txt</code> from a browser window signed in to YouTube and give its full path.</p>
+      <div class="row">
+        <input id="cookies" placeholder="C:\Users\…\cookies.txt" autocomplete="off">
+        <button type="button" id="save-cookies">Save</button>
+      </div>
+    </section>
+    <section>
+      <h3>Disk</h3>
+      <p>Downloaded videos and working files: <strong id="cache-size">…</strong></p>
+      <p class="hint">Charts are kept. Freeing space deletes the downloaded videos, so running
+        a game again downloads it again.</p>
+      <button type="button" id="free-space">Free space</button>
+    </section>
+    <section>
+      <h3>Help</h3>
+      <button type="button" id="diagnostics">Copy diagnostics</button>
+      <button type="button" id="quit" class="secondary">Quit Curling Score</button>
+      <p class="hint">Version <span id="version"></span></p>
+    </section>
+    <p id="settings-msg" class="hint" role="status"></p>
+  </details>
+</main>
+<script src="/app/static/home.js"></script>
+</html>

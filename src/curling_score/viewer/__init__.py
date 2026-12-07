@@ -16,6 +16,8 @@ import threading
 import webbrowser
 from pathlib import Path
 
+from curling_score import oscompat
+
 HERE = Path(__file__).parent
 ASSETS = ("index.html", "app.js", "style.css", "source-sans-3.woff2",
           "source-sans-3.OFL.txt")
@@ -91,7 +93,7 @@ class ViewerHandler(http.server.SimpleHTTPRequestHandler):
                     json.dump(data, f, indent=2, sort_keys=True)
                     f.flush()
                     os.fsync(f.fileno())
-                os.replace(tmp, directory / OVERRIDES)
+                oscompat.replace(tmp, directory / OVERRIDES)
             except BaseException:
                 Path(tmp).unlink(missing_ok=True)
                 raise
@@ -124,6 +126,14 @@ def boot_page(config: dict | None = None) -> str:
         BOOT_ANCHOR, f"<script>window.CHART={json.dumps(config)};</script>", 1)
 
 
+def install_assets(out_dir) -> None:
+    """Copy the viewer's page and its files into ``out_dir``, beside the
+    timeline, so the directory serves as the chart. The desktop app does the
+    same for each of its runs (`desktop/runs.py`)."""
+    for name in ASSETS:
+        shutil.copyfile(HERE / name, Path(out_dir) / name)
+
+
 def make_server(out_dir, port: int = 8000):
     """A viewer server for ``out_dir``. Port 0 picks a free one, for tests."""
     out_dir = Path(out_dir)
@@ -133,8 +143,7 @@ def make_server(out_dir, port: int = 8000):
             f"no timeline at {timeline}\n"
             f"Run: curling-score analyze <url> --out {out_dir}"
         )
-    for name in ASSETS:
-        shutil.copyfile(HERE / name, out_dir / name)
+    install_assets(out_dir)
 
     handler = functools.partial(ViewerHandler, directory=str(out_dir))
     http.server.ThreadingHTTPServer.allow_reuse_address = True

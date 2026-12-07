@@ -31,9 +31,15 @@ service = [
 ]
 # The processing worker only needs to talk HTTP to the API.
 worker = ["httpx>=0.27"]
+# The Windows desktop app (`curling_score.desktop`). Torch and ultralytics come
+# from `gpu` (the CPU build of torch in the installer); the models run as ONNX
+# on onnxruntime-directml there -- plain onnxruntime here, for tests and the
+# export (`scripts/export_onnx.py`, which also needs `onnx`).
+desktop = ["onnxruntime>=1.20", "pystray>=0.19"]
 
 [project.scripts]
 curling-score = "curling_score.cli:main"
+curling-score-app = "curling_score.desktop.app:main"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -47,6 +53,7 @@ where = ["src"]
 # base install: `analyze` reads the scoreboard without the `gpu` extra.
 "curling_score.game" = ["*.npz"]
 "curling_score.viewer" = ["*.html", "*.js", "*.css", "*.woff2", "*.txt"]
+"curling_score.desktop" = ["pages/*.html", "pages/*.js", "pages/*.css", "pages/*.svg"]
 "curling_score.service" = ["static/*.html", "static/*.js", "static/*.css", "static/*.jpg"]
 # Each sheet's fitted camera layout, read by the composer in the worker image.
 "curling_score.cameras" = ["layouts/*.json"]
