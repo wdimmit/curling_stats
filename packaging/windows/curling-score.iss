@@ -23,9 +23,11 @@ PrivilegesRequired=lowest
 OutputBaseFilename=CurlingScore-Setup-{#AppVersion}
 SetupIconFile={#Stage}\curling.ico
 UninstallDisplayIcon={app}\curling.ico
-Compression=lzma2/ultra64
+; ultra64 with block threads ran ISCC out of memory on 1.5 GB of files (CI,
+; 2026-12-07). max in its own process is a few percent larger and fits.
+Compression=lzma2/max
 SolidCompression=yes
-LZMANumBlockThreads=4
+LZMAUseSeparateProcess=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
