@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from curling_score import oscompat
 from curling_score.feeds import Cut, as_feed
 
 log = logging.getLogger(__name__)
@@ -352,7 +353,7 @@ def _popen(command):
     """ffmpeg with its output on a 1 MB pipe -- or the default pipe, where the
     kernel will not grow one: past a user's pipe-buffer allowance it refuses
     anyone without CAP_SYS_RESOURCE, and every container's root is one user."""
-    kw = dict(stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+    kw = dict(stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0, **oscompat.NO_WINDOW)
     try:
         return subprocess.Popen(command, pipesize=1 << 20, **kw)
     except PermissionError:

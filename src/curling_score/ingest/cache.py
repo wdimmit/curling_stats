@@ -16,6 +16,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from curling_score import oscompat
 from curling_score.ingest.source import canonical_url, video_id
 
 # 1080p matters: the overhead strip is only ~297 px wide at 1080p, so a stone is
@@ -155,7 +156,7 @@ def ensure_cached(url: str, root: Path | None = None, progress: bool = True, *,
                 sleep(BACKOFF_S[min(attempt, len(BACKOFF_S) - 1)])
         if not (tmp.is_file() and tmp.stat().st_size > 0):
             raise RuntimeError(f"download did not produce a usable file at {tmp}")
-        tmp.replace(dest)
+        oscompat.replace(tmp, dest)
         pin_mtime(dest)
     finally:
         # yt-dlp writes to ``<name>.part`` (and a ``.ytdl`` sidecar) and only

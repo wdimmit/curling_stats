@@ -269,10 +269,10 @@ its detection cache afterwards.
   two agree; an end is published about four minutes after the next end's
   first stone, plus the time it takes to build.
 
-Note that only the download path in `ingest/cache.py` and the live recorder
-(`live/manager.py` hands `YTDLP_POT_PROVIDER` and `YTDLP_COOKIES` to
-`live/recorder.py`) are wired to the token provider and cookies. Metadata
-(`ingest/source.py`), clip resolution (`harvest/clips.py`) and playlist
+Note that only the download path in `ingest/cache.py`, metadata
+(`ingest/source.py`) and the live recorder (`live/manager.py` hands
+`YTDLP_POT_PROVIDER` and `YTDLP_COOKIES` to `live/recorder.py`) are wired to the
+token provider and cookies. Clip resolution (`harvest/clips.py`) and playlist
 enumeration (`harvest/playlist.py`) each build their own yt-dlp options with no
 token provider and no cookies, so a block that lands on one of those is not
 fixed by any of this.

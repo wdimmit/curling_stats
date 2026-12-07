@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from curling_score import timeline, version
+from curling_score import oscompat, timeline, version
 from curling_score import weights as weights_mod
 from curling_score.detect import (broommodel, delivery, longview, release, releasemodel,
                                   rocks, sequence, sidemodel, spinmodel)
@@ -1297,7 +1297,7 @@ def write(document: dict, out_dir) -> Path:
     try:
         with os.fdopen(fd, "w") as fh:
             json.dump(document, fh, indent=2)
-        os.replace(tmp, path)
+        oscompat.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

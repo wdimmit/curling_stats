@@ -6,6 +6,7 @@ Club stream links are usually pasted straight out of a playlist, e.g.
 than relying on ``--no-playlist`` alone.
 """
 
+import os
 import re
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
@@ -153,6 +154,15 @@ def fetch_info(url: str, timeout_s: float = 60.0) -> VideoInfo:
         # A hung metadata request otherwise blocks a caller forever.
         "socket_timeout": timeout_s,
     }
+    # The same signed-in session and PO tokens the download uses
+    # (`cache.ensure_cached`): the metadata call comes first, so a bot check
+    # that only the cookies get past would otherwise stop the run here.
+    cookies = os.environ.get("YTDLP_COOKIES")
+    if cookies:
+        opts["cookiefile"] = cookies
+    pot_provider = os.environ.get("YTDLP_POT_PROVIDER")
+    if pot_provider:
+        opts["extractor_args"] = {"youtubepot-bgutilhttp": {"base_url": [pot_provider]}}
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(canonical_url(url), download=False)
     if info.get("_type") == "playlist":

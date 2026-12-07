@@ -24,6 +24,8 @@ import secrets
 import subprocess
 from pathlib import Path
 
+from curling_score import oscompat
+
 # Quality matters more than size here: the strip is small and stones are ~20 px,
 # so we keep the encode visually lossless rather than saving disk.
 CRF = 18
@@ -88,7 +90,7 @@ def translate(rect, strip):
 def _encode(cmd, tick=None) -> None:
     """Run ffmpeg, calling ``tick()`` every TICK_S while it works. Whatever
     tick raises (the job was lost, or must yield) stops the encode."""
-    proc = subprocess.Popen(cmd)
+    proc = subprocess.Popen(cmd, **oscompat.NO_WINDOW)
     try:
         while True:
             try:
@@ -129,7 +131,7 @@ def ensure_proxy(video_path, vid, strip, root=None, progress=None, tick=None) ->
         progress(f"building strip proxy {w}x{h} (one-off, ~9 min for a 4 h video)")
     try:
         _encode(cmd, tick)
-        tmp.replace(dest)
+        oscompat.replace(tmp, dest)
     finally:
         tmp.unlink(missing_ok=True)
     # The detection cache keys on this file's name, size and mtime. A rebuilt
