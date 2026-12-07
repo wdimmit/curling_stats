@@ -80,6 +80,20 @@ jobs:
           Invoke-RestMethod -Method Post "http://127.0.0.1:$port/app/api/quit" -Headers @{ "X-App-Token" = $token } -ContentType "application/json" -Body "{}"
           $app.WaitForExit(30000) | Out-Null
 
+      - name: Every club's models resolve to the staged ONNX exports
+        shell: pwsh
+        run: |
+          $env:CURLING_SCORE_WEIGHTS_DIR = (Resolve-Path "dist\CurlingScore\weights").Path
+          & "dist\CurlingScore\python\python.exe" -c @"
+          from curling_score import clubs, weights
+          for club in clubs.CLUBS.values():
+              for name, path in (('stones', weights.default_path(club)), ('side', weights.side_path(club)),
+                                 ('broom', weights.broom_path(club)), ('receiving', weights.receiving_path(club))):
+                  assert path is not None and path.suffix == '.onnx', (club.name, name, path)
+              print(club.name, 'ok')
+          "@
+          if ($LASTEXITCODE) { throw "a club's model is missing from the installer" }
+
       - uses: actions/upload-artifact@v4
         with:
           name: CurlingScore-Setup-${{ steps.version.outputs.version }}
