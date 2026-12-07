@@ -18,6 +18,10 @@ from curling_score.geometry import constants as C
 # Hue bands in OpenCV's 0-179 scale. Validated unmodified across all five sheets.
 GREEN_HSV = ((35, 60, 40), (85, 255, 255))
 BLUE_HSV = ((100, 50, 30), (140, 255, 255))
+# Red wraps the hue circle, so it takes two bands.
+RED_HSV = (((0, 80, 50), (10, 255, 255)), ((165, 80, 50), (179, 255, 255)))
+# Black paint reads as a washed-out grey on video: V ~100-113 against ice at ~240.
+DARK_HSV = ((0, 0, 0), (179, 90, 150))
 
 _MIN_RING_AREA_PX = 400
 _ANGLE_BINS = 360
@@ -27,6 +31,33 @@ _OUTLIER_TOL = 0.15  # reject boundary points this far off the first fit
 
 class CalibrationError(RuntimeError):
     """The house could not be located well enough to calibrate."""
+
+
+@dataclass(frozen=True)
+class HousePaint:
+    """How a club paints one house, as unions of HSV bands.
+
+    ``twelve_ft`` is the band between the 12- and 8-foot circles, which the
+    scale is fitted on. ``four_ft`` is optional and only checks the fit: its
+    ``four_ft_edge`` edge is the 4-foot circle -- "outer" for a painted 4-foot
+    (Granite's blue), "inner" for a painted 8-to-4 band around a white 4-foot.
+    """
+
+    twelve_ft: tuple
+    four_ft: tuple | None = None
+    four_ft_edge: str = "outer"
+    # Where ``twelve_ft``'s inner edge really is: the 8-foot circle, except
+    # where a club paints a logo band that stops short of it.
+    inner_radius_m: float = C.R_8FT_M
+    # Fit the panel's height-to-width scale from the 12-foot ellipse, for a
+    # broadcast that stretches its overhead tiles. Granite's are square.
+    fit_aspect: bool = False
+    # The 95th-percentile value a panel needs to be calibrated from, for a
+    # camera exposed darker than Granite's; None keeps `lighting`'s threshold.
+    lit_min_p95: float | None = None
+
+
+GRANITE_HOUSE = HousePaint(twelve_ft=(GREEN_HSV,), four_ft=(BLUE_HSV,))
 
 
 @dataclass(frozen=True)
@@ -51,7 +82,7 @@ class Ring:
 @dataclass(frozen=True)
 class Rings:
     twelve_ft: Ring
-    four_ft: Ring
+    four_ft: Ring | None
 
 
 def _largest_blob(mask: np.ndarray):
@@ -115,31 +146,47 @@ def _fit_outer_ellipse(blob: np.ndarray, name: str) -> Ring:
                 angle_deg=float(angle))
 
 
-def find_rings(panel) -> Rings:
-    """Locate the 12-foot and 4-foot rings in an overhead panel."""
+def _paint_blob(hsv, bands):
+    """The largest blob of any of ``bands``, closed over small gaps."""
+    mask = np.zeros(hsv.shape[:2], np.uint8)
+    for lo, hi in bands:
+        mask |= cv2.inRange(hsv, np.array(lo, np.uint8), np.array(hi, np.uint8))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    return _largest_blob(mask)
+
+
+def find_rings(panel, paint: HousePaint = GRANITE_HOUSE) -> Rings:
+    """Locate the 12-foot and, where it is painted, the 4-foot ring in an overhead panel."""
     hsv = cv2.cvtColor(np.asarray(panel), cv2.COLOR_BGR2HSV)
-    found = {}
-    for name, (lo, hi) in (("twelve_ft", GREEN_HSV), ("four_ft", BLUE_HSV)):
-        mask = cv2.inRange(hsv, np.array(lo, np.uint8), np.array(hi, np.uint8))
-        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
-        blob = _largest_blob(mask)
-        if blob is None:
-            raise CalibrationError(f"could not find the {name} ring")
-        found[name] = _fit_outer_ellipse(blob, name)
-    return Rings(**found)
+    blob = _paint_blob(hsv, paint.twelve_ft)
+    if blob is None:
+        raise CalibrationError("could not find the twelve_ft ring")
+    twelve = _fit_outer_ellipse(blob, "twelve_ft")
+    if paint.four_ft is None:
+        return Rings(twelve_ft=twelve, four_ft=None)
+    blob = _paint_blob(hsv, paint.four_ft)
+    if blob is None:
+        raise CalibrationError("could not find the four_ft ring")
+    if paint.four_ft_edge == "outer":
+        four = _fit_outer_ellipse(blob, "four_ft")
+    else:
+        r = _inner_radius(blob, *twelve.center)
+        four = Ring(center=twelve.center, axes_px=(2 * r, 2 * r), angle_deg=0.0)
+    return Rings(twelve_ft=twelve, four_ft=four)
 
 
-def _inner_radius(blob: np.ndarray, cx: float, cy: float) -> float:
-    """Median nearest-edge radius: the inner boundary of an annulus."""
+def _inner_radius(blob: np.ndarray, cx: float, cy: float, aspect: float = 1.0) -> float:
+    """Median nearest-edge radius: the inner boundary of an annulus, in
+    pixels across the image where the panel is stretched by ``aspect``."""
     ys, xs = np.nonzero(blob)
-    ang = np.arctan2(ys - cy, xs - cx)
-    rad = np.hypot(xs - cx, ys - cy)
+    ang = np.arctan2((ys - cy) / aspect, xs - cx)
+    rad = np.hypot(xs - cx, (ys - cy) / aspect)
     bins = ((ang + np.pi) / (2 * np.pi) * _ANGLE_BINS).astype(int) % _ANGLE_BINS
     best = np.full(_ANGLE_BINS, np.inf)
     np.minimum.at(best, bins, rad)
     seen = best[np.isfinite(best)]
     if seen.size < _MIN_FILLED_BINS:
-        raise CalibrationError("green ring covers too few angles to find its inner edge")
+        raise CalibrationError("ring covers too few angles to find its inner edge")
     return float(np.median(seen))
 
 
@@ -156,12 +203,15 @@ class PanelCalib:
     center_px: tuple[float, float]
     px_per_m: float
     edge_erosion_px: float
-    residual_m: float
+    residual_m: float | None  # None where the club paints no 4-foot ring to check by
     flipped: bool  # True when the delivery end is at the top of the image
+    # Pixels per metre down the image over pixels per metre across it:
+    # ``px_per_m`` is the scale across. 1 but for a stretched broadcast tile.
+    aspect: float = 1.0
 
     def to_sheet(self, x_px: float, y_px: float) -> tuple[float, float]:
         dx = (x_px - self.center_px[0]) / self.px_per_m
-        dy = (y_px - self.center_px[1]) / self.px_per_m
+        dy = (y_px - self.center_px[1]) / (self.px_per_m * self.aspect)
         return (-dx, -dy) if self.flipped else (dx, dy)
 
     def to_pixels(self, x_m: float, y_m: float) -> tuple[float, float]:
@@ -169,11 +219,12 @@ class PanelCalib:
             x_m, y_m = -x_m, -y_m
         return (
             self.center_px[0] + x_m * self.px_per_m,
-            self.center_px[1] + y_m * self.px_per_m,
+            self.center_px[1] + y_m * self.px_per_m * self.aspect,
         )
 
 
-def solve(panel, delivery_side: str = "bottom") -> PanelCalib:
+def solve(panel, delivery_side: str = "bottom",
+          paint: HousePaint = GRANITE_HOUSE) -> PanelCalib:
     """Fit the pixel-to-metres mapping for one overhead panel.
 
     ``delivery_side`` says where thrown stones enter the frame -- "bottom" for
@@ -196,34 +247,63 @@ def solve(panel, delivery_side: str = "bottom") -> PanelCalib:
 
     from curling_score.geometry import lighting
 
-    if not lighting.is_calibratable(panel):
+    if not lighting.is_calibratable(panel, paint.lit_min_p95):
         raise CalibrationError(
             f"panel is {lighting.classify(panel).value}; too poorly lit to calibrate"
         )
 
-    rings = find_rings(panel)
+    rings = find_rings(panel, paint)
     cx, cy = rings.twelve_ft.center
 
     hsv = cv2.cvtColor(np.asarray(panel), cv2.COLOR_BGR2HSV)
-    green = cv2.inRange(hsv, np.array(GREEN_HSV[0], np.uint8), np.array(GREEN_HSV[1], np.uint8))
-    green = cv2.morphologyEx(green, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
-    blob = _largest_blob(green)
+    blob = _paint_blob(hsv, paint.twelve_ft)
     if blob is None:
-        raise CalibrationError("lost the green ring while measuring its inner edge")
+        raise CalibrationError("lost the 12-foot ring while measuring its inner edge")
 
     r12 = rings.twelve_ft.radius_px
-    r8 = _inner_radius(blob, cx, cy)
-    px_per_m = (r12 + r8) / (C.R_12FT_M + C.R_8FT_M)
+    aspect = 1.0
+    if paint.fit_aspect:
+        cx, cy, r12, aspect = _axis_aligned_outer(blob)
+    r8 = _inner_radius(blob, cx, cy, aspect)
+    px_per_m = (r12 + r8) / (C.R_12FT_M + paint.inner_radius_m)
     if px_per_m <= 0:
         raise CalibrationError("degenerate scale")
 
     erosion = px_per_m * C.R_12FT_M - r12
-    residual_px = abs(px_per_m * C.R_4FT_M - rings.four_ft.radius_px)
+    residual_px = (None if rings.four_ft is None
+                   else abs(px_per_m * C.R_4FT_M - rings.four_ft.radius_px))
 
     return PanelCalib(
         center_px=(float(cx), float(cy)),
         px_per_m=float(px_per_m),
         edge_erosion_px=float(erosion),
-        residual_m=float(residual_px / px_per_m),
+        residual_m=None if residual_px is None else float(residual_px / px_per_m),
         flipped=(delivery_side == "top"),
+        aspect=float(aspect),
     )
+
+
+def _axis_aligned_outer(blob: np.ndarray):
+    """``(cx, cy, half-width, height / width)`` of an ellipse with its axes
+    along the image's, fitted to the blob's outer edge: a stretched tile's
+    circle, which a rotated ellipse would fit no better."""
+    ys, xs = np.nonzero(blob)
+    pts, n_filled = _outer_boundary(xs, ys, float(xs.mean()), float(ys.mean()))
+    if pts is None:
+        raise CalibrationError(f"the twelve_ft covers only {n_filled} of {_ANGLE_BINS} angles")
+    x, y = pts[:, 0].astype(float), pts[:, 1].astype(float)
+    keep = np.ones(len(x), bool)
+    for _ in range(2):
+        # x^2 + B y^2 + D x + E y + F = 0
+        (B, D, E, F), *_ = np.linalg.lstsq(
+            np.c_[y[keep] ** 2, x[keep], y[keep], np.ones(keep.sum())], -x[keep] ** 2, rcond=None)
+        if B <= 0:
+            raise CalibrationError("the twelve_ft does not fit an ellipse")
+        cx, cy = -D / 2, -E / (2 * B)
+        a2 = cx * cx + B * cy * cy - F
+        if a2 <= 0:
+            raise CalibrationError("the twelve_ft does not fit an ellipse")
+        a, aspect = float(np.sqrt(a2)), float(1 / np.sqrt(B))
+        r = np.hypot(x - cx, (y - cy) / aspect)
+        keep = np.abs(r - a) <= _OUTLIER_TOL * a
+    return float(cx), float(cy), a, aspect

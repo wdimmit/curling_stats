@@ -40,7 +40,13 @@ Resolution order:
    ``<DEFAULT_NAME>``. The Windows desktop app points it at the models exported
    to ONNX (`scripts/export_onnx.py`, `detect/ortbackend.py`). Every model
    below resolves through it the same way.
-3. ``weights/<DEFAULT_NAME>`` beside the installed package or the repository.
+3. The club's own model (``clubs.Club.overhead_model``), for another club's
+   stream: the one passed, else the one :func:`use_club` set -- looked for as
+   in 2 and 4, so the desktop app finds the club's ONNX export.
+4. ``weights/<DEFAULT_NAME>`` beside the installed package or the repository.
+
+The receiving panel's, side-view and broom detectors resolve the same way, from
+``Club.overhead_model``, ``Club.side_model`` and ``Club.broom_model``.
 
 There is no fallback. The classical colour detector is gone from every run
 (2026-11-09): stones are read with a trained model or the run does not start.
@@ -51,6 +57,7 @@ incomparable.
 
 import logging
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -169,6 +176,36 @@ RELEASE_ENV_VAR = "CURLING_SCORE_RELEASE_WEIGHTS"
 
 DIR_ENV_VAR = "CURLING_SCORE_WEIGHTS_DIR"
 
+# The club whose stream is being analysed, set by `use_club` around a run so the
+# passes that resolve the side model themselves (hogtime, farfollow, the
+# processing version) get the club's. Module-wide rather than a context
+# variable because analyze's worker threads must see it too.
+_active_club = None
+
+
+@contextmanager
+def use_club(club):
+    """Resolve the models of ``club`` (a ``clubs.Club``) while inside."""
+    global _active_club
+    before, _active_club = _active_club, club
+    try:
+        yield
+    finally:
+        _active_club = before
+
+
+def _club_model(attr, club):
+    club = club if club is not None else _active_club
+    name = getattr(club, attr, None)
+    if not name:
+        return None
+    for path in _candidates(name):
+        if path.is_file():
+            return path
+    raise FileNotFoundError(
+        f"club {club.name} names {name}, which is in no weights/ directory near "
+        f"{Path(__file__).resolve().parents[2]}.")
+
 
 def _candidates(name=DEFAULT_NAME):
     chosen = os.environ.get(DIR_ENV_VAR)
@@ -209,8 +246,9 @@ def require(weights):
     return weights
 
 
-def default_path():
-    """The weights to detect with: ``CURLING_SCORE_WEIGHTS``, else the bundled
+def default_path(club=None):
+    """The weights to detect with: ``CURLING_SCORE_WEIGHTS``, else the club's
+    own (``club``, else the one :func:`use_club` set), else the bundled
     default. Raises rather than return nothing -- see the module docstring."""
     chosen = os.environ.get(ENV_VAR)
     if chosen:
@@ -222,6 +260,9 @@ def default_path():
                 f"{ENV_VAR}={chosen} does not exist. Set it to a weights file.")
         return path
 
+    club_path = _club_model("overhead_model", club)
+    if club_path is not None:
+        return club_path
     for path in _candidates():
         if path.is_file():
             return path
@@ -231,11 +272,13 @@ def default_path():
         f"file.")
 
 
-def receiving_path():
+def receiving_path(club=None):
     """The receiving panel's weights: ``CURLING_SCORE_RECEIVING_WEIGHTS``, else
-    ``weights/<RECEIVING_NAME>``, else :func:`default_path`'s. ``none`` is no
-    model of its own -- None, and the panel reads with the stone weights. A
-    path that is set but missing raises (:func:`receiving_for` catches it).
+    the club's own overhead model (``Club.overhead_model``: one model for both
+    panels, as it was trained), else ``weights/<RECEIVING_NAME>``, else
+    :func:`default_path`'s. ``none`` is no model of its own -- None, and the
+    panel reads with the stone weights. A path that is set but missing raises
+    (:func:`receiving_for` catches it).
     """
     chosen = os.environ.get(RECEIVING_ENV_VAR)
     if chosen:
@@ -248,10 +291,13 @@ def receiving_path():
                 f"file, or to 'none' to read the receiving panel with the stone "
                 f"weights.")
         return path
+    club_path = _club_model("overhead_model", club)
+    if club_path is not None:
+        return club_path
     for path in _candidates(RECEIVING_NAME):
         if path.is_file():
             return path
-    return default_path()
+    return default_path(club)
 
 
 def receiving_for(weights):
@@ -290,11 +336,12 @@ def same_file(a, b) -> bool:
     return Path(a).resolve() == Path(b).resolve()
 
 
-def side_path():
+def side_path(club=None):
     """The side-view detector, or None when it is switched off (``none``):
     then the long camera times no hog crossings, and the lines, brooms,
     spins and releases it feeds go without. Resolved like
-    :func:`default_path`; a path set or defaulted but missing raises."""
+    :func:`default_path`, the club's from ``Club.side_model``; a path set or
+    defaulted but missing raises."""
     chosen = os.environ.get(SIDE_ENV_VAR)
     if chosen:
         if chosen.strip().lower() in ("none", "classical", ""):
@@ -306,6 +353,9 @@ def side_path():
                 f"file, or to 'none' for no long-camera hog crossings.")
         return path
 
+    club_path = _club_model("side_model", club)
+    if club_path is not None:
+        return club_path
     for path in _candidates(SIDE_NAME):
         if path.is_file():
             return path
@@ -315,12 +365,13 @@ def side_path():
         f"file, or to 'none' for no long-camera hog crossings.")
 
 
-def broom_path():
+def broom_path(club=None):
     """The broom-head detector, or None: no model means no brooms, not an error.
 
-    Resolved like :func:`side_path`: ``none`` or unset-and-absent gives None,
-    and a path that is set but missing raises -- a deployment asking for a
-    model and not getting it is worth stopping for.
+    Resolved like :func:`side_path`, the club's from ``Club.broom_model``:
+    ``none`` or unset-and-absent gives None, and a path that is set but missing
+    raises -- a deployment asking for a model and not getting it is worth
+    stopping for.
     """
     chosen = os.environ.get(BROOM_ENV_VAR)
     if chosen:
@@ -332,6 +383,9 @@ def broom_path():
                 f"{BROOM_ENV_VAR}={chosen} does not exist. Set it to a weights "
                 f"file, or to 'none' for no brooms.")
         return path
+    club_path = _club_model("broom_model", club)
+    if club_path is not None:
+        return club_path
     for path in _candidates(BROOM_NAME):
         if path.is_file():
             return path

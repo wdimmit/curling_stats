@@ -222,8 +222,8 @@ class TestSetupCut:
         assert np.array_equal(s.crop(frame), frame[20:60, 10:40])
 
     def test_calibrate_panels_names_setups(self, monkeypatch):
-        monkeypatch.setattr(profile.lighting, "is_calibratable", lambda p: True)
-        monkeypatch.setattr(profile.calibrate, "solve", lambda median, side: TOP)
+        monkeypatch.setattr(profile.lighting, "is_calibratable", lambda p, *a: True)
+        monkeypatch.setattr(profile.calibrate, "solve", lambda median, side, *a: TOP)
         plate = plate_with_line()
         h, w = plate.shape[:2]
         both = np.concatenate([plate, plate], axis=1)

@@ -116,6 +116,9 @@ class SideView:
     # of ``rect`` as it always was.
     name: str = ""
     transform: Cut | None = None
+    # A camera at this house's own end looking back at it (`endcam`), rather
+    # than a long camera at the far end. Its view stops just past the hog line.
+    end_camera: bool = False
 
     def __post_init__(self):
         # What the readers of ``rect`` slice is the transform's output, so the
