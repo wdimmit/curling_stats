@@ -2,13 +2,15 @@
 #
 # Runs on a tag app-v<version> (e.g. app-v2026.12.7), which also publishes a
 # GitHub Release with the installer attached -- the app's update check looks
-# for those tags -- or by hand (Actions > windows-app > Run workflow), which
-# only uploads the installer as a build artifact.
+# for those tags -- or on a push to the windows-app branch or by hand (Actions >
+# windows-app > Run workflow), which only upload the installer as an artifact.
 name: windows-app
 
 on:
   push:
     tags: ["app-v*"]
+    # A test build: the installer as an artifact, no release.
+    branches: ["windows-app"]
   workflow_dispatch:
 
 permissions:
