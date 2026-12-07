@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import logging
 import threading
 from types import SimpleNamespace
 
@@ -542,3 +543,64 @@ class TestMemory:
 
     def test_this_machine_reports_its_memory(self):
         assert app_mod.ram_bytes() > 1024**3
+
+
+class TestHeartbeat:
+    def test_the_note_says_how_much_memory_the_app_and_the_pc_have(self):
+        last = {}
+        note = app_mod.resource_note(last)
+        assert "app " in note and "PC free" in note and "CPU" in note
+        app_mod.resource_note(last)     # a second call is fine with or without fault counts
+
+    def test_a_running_run_is_logged_each_beat_and_an_idle_app_is_not(self, tmp_path, monkeypatch, caplog):
+        monkeypatch.setenv("CURLING_SCORE_CACHE", str(tmp_path / "cache"))
+        m, _ = _manager(tmp_path)
+        app = app_mod.App(tmp_path, runs=m, device="CPU", ram=16 * 1024**3)
+        listing = [{"id": "abcdefghijk", "state": "running", "phase": "end",
+                    "fraction": 0.42, "message": "game 1 end 1"}]
+        monkeypatch.setattr(m, "list", lambda: listing)
+        stopped = threading.Event()
+        beats = iter([False, False, True])
+        monkeypatch.setattr(stopped, "wait", lambda _t: next(beats))
+        with caplog.at_level(logging.INFO, logger="curling_score.desktop"):
+            app_mod.heartbeat(app, stopped, every=0)
+        lines = [r.getMessage() for r in caplog.records if "abcdefghijk" in r.getMessage()]
+        assert len(lines) == 2 and "end 42% (game 1 end 1)" in lines[0] and "PC free" in lines[0]
+
+        listing[:] = []
+        beats = iter([False, True])
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger="curling_score.desktop"):
+            app_mod.heartbeat(app, stopped, every=0)
+        assert not caplog.records
+
+    def test_a_crash_dump_reaches_the_diagnostics(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CURLING_SCORE_CACHE", str(tmp_path / "cache"))
+        m, _ = _manager(tmp_path)
+        logs = tmp_path / "logs"
+        logs.mkdir()
+        (logs / app_mod.CRASH_LOG).write_text(
+            "--- started 2026-12-07 13:03:01 pid 1\n"
+            "Windows fatal exception: access violation\n\nThread 0x1 (most recent call first):\n")
+        text = app_mod.App(tmp_path, runs=m, ram=16 * 1024**3).diagnostics()
+        assert "--- crash.log" in text and "access violation" in text and "--- started" not in text
+
+    def test_no_crash_no_crash_section(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CURLING_SCORE_CACHE", str(tmp_path / "cache"))
+        m, _ = _manager(tmp_path)
+        logs = tmp_path / "logs"
+        logs.mkdir()
+        (logs / app_mod.CRASH_LOG).write_text("--- started 2026-12-07 13:03:01 pid 1\n")
+        assert "crash.log" not in app_mod.App(tmp_path, runs=m, ram=16 * 1024**3).diagnostics()
+
+    def test_a_run_left_running_is_logged_at_the_next_start(self, tmp_path, caplog):
+        m, _ = _manager(tmp_path)
+        run = m.submit("https://www.youtube.com/watch?v=abcdefghijk")
+        with m._lock:
+            run.state, run.phase = "running", "end"
+            m._save(run)
+        with caplog.at_level(logging.WARNING, logger="curling_score.desktop"):
+            again, _ = _manager(tmp_path)
+        assert again.get(run.id).state == "cancelled"
+        assert any("was running (end) when the app last stopped" in r.getMessage()
+                   for r in caplog.records)

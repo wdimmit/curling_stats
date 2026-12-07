@@ -246,6 +246,9 @@ class RunManager:
                 continue
             if run.state in ACTIVE:
                 # The app was closed while it ran (or waited): it is not running now.
+                # A "quitting" line before this says it was closed; none, that it died.
+                log.warning("run %s was %s (%s) when the app last stopped",
+                            run.id, run.state, run.phase)
                 run.state, run.error = CANCELLED, "The app was closed before this finished."
                 self._save(run)
             self.runs[run.id] = run

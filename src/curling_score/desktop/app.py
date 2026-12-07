@@ -105,7 +105,73 @@ def configure_logging(data: Path) -> Path:
         stream = open(logs / "console.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
         sys.stdout = sys.stdout or stream
         sys.stderr = sys.stderr or stream
+    _record_crashes(logs)
     return path
+
+
+_crash_file = None
+
+
+def _record_crashes(logs: Path) -> None:
+    """A native crash (a GPU driver, onnxruntime) kills the app without a
+    Python traceback, leaving app.log to stop mid-run with no word why.
+    `faulthandler` writes every thread's stack to crash.log as it dies."""
+    import faulthandler
+
+    global _crash_file
+    if _crash_file is not None:
+        return
+    _crash_file = open(logs / CRASH_LOG, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+    _crash_file.write(f"--- started {time.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()}\n")
+    faulthandler.enable(file=_crash_file, all_threads=True)
+
+
+CRASH_LOG = "crash.log"
+
+# How often a running app writes its own and the PC's memory to the log.
+HEARTBEAT_S = 60.0
+
+
+def resource_note(last: dict | None = None) -> str:
+    """The app's and the PC's memory and CPU, for the log: what tells a run
+    that is paging from one that is working. ``last`` carries the page-fault
+    count from one call to the next."""
+    try:
+        import psutil
+    except ImportError:
+        return "memory unknown"
+    gb = 1024**3
+    mem = psutil.Process().memory_info()
+    vm = psutil.virtual_memory()
+    app = f"app {mem.rss / gb:.1f} GB"
+    peak = getattr(mem, "peak_wset", None)          # Windows only
+    if peak:
+        app += f" (peak {peak / gb:.1f})"
+    parts = [app, f"PC free {vm.available / gb:.1f} of {vm.total / gb:.1f} GB"]
+    try:
+        parts.append(f"swap used {psutil.swap_memory().used / gb:.1f} GB")
+    except (OSError, RuntimeError):
+        pass
+    faults = getattr(mem, "num_page_faults", None)  # Windows only
+    if faults is not None and last is not None:
+        if "faults" in last:
+            parts.append(f"page faults +{faults - last['faults']}")
+        last["faults"] = faults
+    parts.append(f"CPU {psutil.cpu_percent(None):.0f}%")
+    return ", ".join(parts)
+
+
+def heartbeat(app: "App", stopped: threading.Event, every: float = HEARTBEAT_S) -> None:
+    """While a run is going, log where it is and the memory every ``every``
+    seconds: an end runs many minutes between its own log lines."""
+    last: dict = {}
+    while not stopped.wait(every):
+        running = [r for r in app.runs.list() if r["state"] == "running"]
+        if running:
+            r = running[0]
+            log.info("run %s: %s %.0f%% (%s); %s", r["id"], r["phase"],
+                     100 * (r.get("fraction") or 0.0), r.get("message") or "",
+                     resource_note(last))
 
 
 def already_running(data: Path) -> int | None:
@@ -262,8 +328,17 @@ class App:
         lines.append("")
         for run in self.runs.list()[:10]:
             lines.append(f"{run['id']} {run['state']} {run['phase']} "
+                         f"{100 * (run.get('fraction') or 0.0):.0f}% {run.get('message') or ''} "
                          f"{run.get('detail') or run.get('error') or ''}")
-        log_path = self.data / "logs" / "app.log"
+        lines.append(f"Now: {resource_note()}")
+        logs = self.data / "logs"
+        crash = logs / CRASH_LOG
+        if crash.is_file():
+            dumps = [ln for ln in crash.read_text(encoding="utf-8", errors="replace").splitlines()
+                     if not ln.startswith("--- started")]
+            if dumps:
+                lines += ["", "--- crash.log (last 80 lines) ---", *dumps[-80:]]
+        log_path = logs / "app.log"
         if log_path.is_file():
             tail = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-200:]
             lines += ["", "--- app.log (last 200 lines) ---", *tail]
@@ -425,8 +500,11 @@ def main(argv=None) -> int:
         webbrowser.open(url)
 
     stopped = threading.Event()
+    threading.Thread(target=heartbeat, args=(app, stopped), name="heartbeat",
+                     daemon=True).start()
 
     def stop():
+        log.info("quitting")
         app.runs.stop(timeout=10)
         server.shutdown()
         (data / "port.json").unlink(missing_ok=True)
