@@ -1,0 +1,27 @@
+Curling Score for Windows
+=========================
+
+Curling Score itself is released into the public domain (see LICENSE).
+https://github.com/wdimmit/curling_stats
+
+This installer also contains the following software, each under its own
+licence. Their source code is available at the addresses given.
+
+Python 3.12 (embeddable)       PSF License            https://www.python.org/
+FFmpeg (gyan.dev essentials)   GPL v3 (with libx264)  https://ffmpeg.org/  https://www.gyan.dev/ffmpeg/builds/
+                               (ffmpeg\LICENSE)
+Deno                           MIT                    https://github.com/denoland/deno
+Ultralytics YOLO               AGPL-3.0               https://github.com/ultralytics/ultralytics
+PyTorch, torchvision           BSD-3-Clause           https://github.com/pytorch/pytorch
+ONNX Runtime (DirectML)        MIT                    https://github.com/microsoft/onnxruntime
+OpenCV                         Apache-2.0             https://github.com/opencv/opencv-python
+PyAV                           BSD-3-Clause           https://github.com/PyAV-Org/PyAV  (bundles FFmpeg, LGPL/GPL)
+NumPy                          BSD-3-Clause           https://numpy.org/
+yt-dlp, yt-dlp-ejs             Unlicense              https://github.com/yt-dlp/yt-dlp
+pystray                        LGPL-3.0               https://github.com/moses-palmer/pystray
+Pillow                         MIT-CMU                https://python-pillow.org/
+
+Each Python package's own licence file is in python\Lib\site-packages\<package>.dist-info\.
+
+The models in weights\ were trained for this project and are in the public domain
+with it.

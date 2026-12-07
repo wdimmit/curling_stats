@@ -1,0 +1,95 @@
+# Build the Windows desktop app's installer (packaging/windows/).
+#
+# Runs on a tag app-v<version> (e.g. app-v2026.12.7), which also publishes a
+# GitHub Release with the installer attached -- the app's update check looks
+# for those tags -- or by hand (Actions > windows-app > Run workflow), which
+# only uploads the installer as a build artifact.
+name: windows-app
+
+on:
+  push:
+    tags: ["app-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $v = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" -replace '^app-v', '' } else { "dev-$(git rev-parse --short HEAD)" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Tools for the export and the tests
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.14.1" "torchvision==0.29.1" --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "ultralytics==8.4.143" "numpy==2.5.3" "av==18.1.1" onnx onnxslim onnxruntime pystray pytest httpx
+          python -m pip uninstall -y opencv-python
+          python -m pip install --force-reinstall --no-deps "opencv-python-headless==5.0.0.93"
+          python -m pip install --no-deps -e .
+
+      - name: Export the models to ONNX
+        run: python scripts/export_onnx.py --out weights/onnx --check
+
+      - name: Desktop and ONNX tests, on Windows
+        run: python -m pytest tests/test_desktop.py tests/test_ortbackend.py -q -p no:cacheprovider
+
+      - name: Stage and build the installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+          ./packaging/windows/build.ps1 -Version "${{ steps.version.outputs.version }}"
+
+      - name: Smoke test the staged app
+        shell: pwsh
+        run: |
+          $env:CURLING_SCORE_APP_DATA = "$env:RUNNER_TEMP\appdata"
+          $app = Start-Process -PassThru -FilePath "dist\CurlingScore\python\python.exe" `
+                   -ArgumentList "-m", "curling_score.desktop", "--no-browser", "--no-tray" `
+                   -WorkingDirectory "dist\CurlingScore"
+          $port = $null
+          for ($i = 0; $i -lt 60 -and -not $port; $i++) {
+            Start-Sleep 1
+            if (Test-Path "$env:CURLING_SCORE_APP_DATA\port.json") {
+              $port = (Get-Content "$env:CURLING_SCORE_APP_DATA\port.json" | ConvertFrom-Json).port
+            }
+          }
+          if (-not $port) { Get-Content "$env:CURLING_SCORE_APP_DATA\logs\*.log" -ErrorAction SilentlyContinue; throw "the app did not start" }
+          $home_ = Invoke-WebRequest "http://127.0.0.1:$port/" -UseBasicParsing
+          $token = [regex]::Match($home_.Content, 'APP_TOKEN="([^"]+)"').Groups[1].Value
+          $state = Invoke-RestMethod "http://127.0.0.1:$port/app/api/state" -Headers @{ "X-App-Token" = $token }
+          Write-Host "device: $($state.device)  version: $($state.version)"
+          if ($state.device -eq "no models found") { throw "the staged app found no models" }
+          Invoke-RestMethod -Method Post "http://127.0.0.1:$port/app/api/quit" -Headers @{ "X-App-Token" = $token } -ContentType "application/json" -Body "{}"
+          $app.WaitForExit(30000) | Out-Null
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CurlingScore-Setup-${{ steps.version.outputs.version }}
+          path: dist/CurlingScore-Setup-*.exe
+          if-no-files-found: error
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" (Get-ChildItem dist\CurlingScore-Setup-*.exe).FullName `
+            --title "Curling Score for Windows ${{ steps.version.outputs.version }}" `
+            --notes-file packaging/windows/RELEASE_NOTES.md

@@ -27,6 +27,20 @@ The viewer lets you pick a game, an end and a rock — "3rd end, second's first
 rock" — and shows the house as it stood after that shot, the rock's line
 against the broom, and a link straight to that moment in the video.
 
+### The Windows app
+
+For people who won't set up Python: `CurlingScore-Setup-<version>.exe` on the
+[releases page](https://github.com/wdimmit/curling_stats/releases) installs a
+desktop app (`src/curling_score/desktop/`). Paste the link to a finished game,
+and it analyses it on that PC and opens the chart in the browser, one game at a
+time, VODs only. It runs the same pipeline as `analyze`, with the models
+exported to ONNX (`scripts/export_onnx.py`) on ONNX Runtime's DirectML, so any
+NVIDIA, AMD or Intel GPU works, and the CPU if there is none
+(`detect/ortbackend.py`). The installer is built by
+`.github/workflows/windows-app.yml` on an `app-v<version>` tag;
+`packaging/windows/` has the staging script, the Inno Setup script and the
+release notes users read.
+
 The `gpu` extra is torch and ultralytics, which every default model in
 `weights/` needs. To run without the extra, set `CURLING_SCORE_WEIGHTS`,
 `CURLING_SCORE_SIDE_WEIGHTS`, `CURLING_SCORE_BROOM_WEIGHTS`,

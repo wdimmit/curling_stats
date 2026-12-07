@@ -37,7 +37,9 @@ log = logging.getLogger("curling_score.desktop")
 
 APP_NAME = "CurlingScore"
 DATA_ENV_VAR = "CURLING_SCORE_APP_DATA"
-RELEASES_API = "https://api.github.com/repos/wdimmit/curling_stats/releases/latest"
+RELEASES_API = "https://api.github.com/repos/wdimmit/curling_stats/releases?per_page=30"
+# The app's releases are tagged app-v<version>; the repo may carry other releases.
+TAG_PREFIX = "app-v"
 YTDLP_CHECK_EVERY_S = 24 * 3600
 
 
@@ -251,12 +253,17 @@ class App:
         try:
             req = urllib.request.Request(RELEASES_API, headers={"User-Agent": "curling-score-app"})
             with urllib.request.urlopen(req, timeout=10) as r:
-                latest = json.loads(r.read())
+                releases = json.loads(r.read())
         except (OSError, ValueError):
             return
-        tag = str(latest.get("tag_name") or "").lstrip("v")
-        if newer(tag, self.version):
-            self.update["app"] = {"version": tag, "url": latest.get("html_url")}
+        for release in releases if isinstance(releases, list) else []:
+            tag = str(release.get("tag_name") or "")
+            if release.get("draft") or release.get("prerelease") or not tag.startswith(TAG_PREFIX):
+                continue
+            version = tag[len(TAG_PREFIX):]
+            if newer(version, self.version):
+                self.update["app"] = {"version": version, "url": release.get("html_url")}
+            return
 
     def update_ytdlp(self) -> None:
         """Keep the YouTube downloader current: YouTube changes, and a yt-dlp a
@@ -332,11 +339,18 @@ def _tray(app: App, url: str, stop) -> bool:
 
 
 def main(argv=None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="curling-score-app")
+    parser.add_argument("--no-browser", action="store_true", help="don't open the home page")
+    parser.add_argument("--no-tray", action="store_true", help="no notification-area icon")
+    args = parser.parse_args(argv)
     data = data_root()
     data.mkdir(parents=True, exist_ok=True)
     port = already_running(data)
     if port is not None:
-        webbrowser.open(f"http://127.0.0.1:{port}/")
+        if not args.no_browser:
+            webbrowser.open(f"http://127.0.0.1:{port}/")
         return 0
 
     install = install_root()
@@ -362,7 +376,8 @@ def main(argv=None) -> int:
         app.check_app_update()
 
     threading.Thread(target=background, name="startup", daemon=True).start()
-    webbrowser.open(url)
+    if not args.no_browser:
+        webbrowser.open(url)
 
     stopped = threading.Event()
 
@@ -372,7 +387,7 @@ def main(argv=None) -> int:
         (data / "port.json").unlink(missing_ok=True)
         stopped.set()
 
-    if not _tray(app, url, stop):
+    if args.no_tray or not _tray(app, url, stop):
         app.on_quit = stop
         print(f"Curling Score at {url}   (ctrl-c to stop)")
         try:
