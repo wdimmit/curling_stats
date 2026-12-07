@@ -164,6 +164,8 @@ def resource_note(last: dict | None = None) -> str:
 def heartbeat(app: "App", stopped: threading.Event, every: float = HEARTBEAT_S) -> None:
     """While a run is going, log where it is and the memory every ``every``
     seconds: an end runs many minutes between its own log lines."""
+    from curling_score.detect import ortbackend
+
     last: dict = {}
     while not stopped.wait(every):
         running = [r for r in app.runs.list() if r["state"] == "running"]
@@ -172,6 +174,27 @@ def heartbeat(app: "App", stopped: threading.Event, every: float = HEARTBEAT_S) 
             log.info("run %s: %s %.0f%% (%s); %s", r["id"], r["phase"],
                      100 * (r.get("fraction") or 0.0), r.get("message") or "",
                      resource_note(last))
+            log.info("  at %s", where())
+            models = ortbackend.stats()
+            if models:
+                log.info("  models: %s", models)
+
+
+def where(thread: str = "runs", depth: int = 5) -> str:
+    """The innermost of our and our libraries' frames ``thread`` is in now:
+    an end's stages run many minutes between their own log lines."""
+    import traceback
+
+    ident = next((t.ident for t in threading.enumerate() if t.name == thread), None)
+    frame = sys._current_frames().get(ident) if ident is not None else None
+    if frame is None:
+        return "(not running)"
+    roots = tuple(str(Path(m.__file__).parent) for m in
+                  (sys.modules.get(n) for n in ("curling_score", "ultralytics", "onnxruntime"))
+                  if m is not None and getattr(m, "__file__", None))
+    keep = [f for f in traceback.extract_stack(frame) if f.filename.startswith(roots)]
+    return (" < ".join(f"{Path(f.filename).stem}.{f.name}:{f.lineno}" for f in reversed(keep[-depth:]))
+            or "(outside the app's code)")
 
 
 def already_running(data: Path) -> int | None:
@@ -359,6 +382,7 @@ class App:
                     freed += size
                 except OSError:
                     log.warning("could not delete %s", path)
+        log.info("free space: deleted %.1f GB of videos and proxies", freed / 1024**3)
         return freed
 
     def quit_soon(self) -> None:

@@ -20,6 +20,8 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import threading
+import time
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -91,10 +93,44 @@ def install() -> bool:
                 provider_options = None
             super().__init__(path_or_bytes, sess_options, providers=chosen,
                              provider_options=provider_options, **kwargs)
+            self._ortbackend_name = (Path(str(path_or_bytes)).stem
+                                     if isinstance(path_or_bytes, (str, os.PathLike)) else "model")
             log.info("onnx session on %s", self.get_providers()[0])
+
+        def run(self, output_names, input_feed, run_options=None):
+            start = time.perf_counter()
+            try:
+                return super().run(output_names, input_feed, run_options)
+            finally:
+                _record(self._ortbackend_name, time.perf_counter() - start, input_feed)
 
     onnxruntime.InferenceSession = Session
     return True
+
+
+# Per model: [calls, seconds, the input shapes seen]. A GPU provider can be
+# slow on a shape it has not seen (it builds its kernels for each), so the
+# count of shapes is what tells that apart from slow running.
+_stats: dict[str, list] = {}
+_stats_lock = threading.Lock()
+
+
+def _record(name: str, seconds: float, feed) -> None:
+    shapes = tuple(tuple(getattr(v, "shape", ())) for v in (feed or {}).values())
+    with _stats_lock:
+        entry = _stats.setdefault(name, [0, 0.0, set()])
+        entry[0] += 1
+        entry[1] += seconds
+        entry[2].add(shapes)
+
+
+def stats() -> str:
+    """Each model's calls, time inside ONNX Runtime and input shapes so far,
+    busiest first: "overhead-5 1200 calls 64.1 s 3 shapes; ..."."""
+    with _stats_lock:
+        rows = sorted(_stats.items(), key=lambda kv: -kv[1][1])
+        return "; ".join(f"{name} {calls} calls {secs:.1f} s {len(shapes)} shapes"
+                         for name, (calls, secs, shapes) in rows)
 
 
 def load_yolo(path, task: str | None = None):

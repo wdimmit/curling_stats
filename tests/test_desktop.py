@@ -604,3 +604,41 @@ class TestHeartbeat:
         assert again.get(run.id).state == "cancelled"
         assert any("was running (end) when the app last stopped" in r.getMessage()
                    for r in caplog.records)
+
+
+def test_where_names_the_frames_a_thread_is_in():
+    gate, done = threading.Event(), threading.Event()
+
+    def runs_body():
+        gate.set()
+        done.wait(5)
+
+    t = threading.Thread(target=runs_body, name="runs")
+    t.start()
+    gate.wait(5)
+    try:
+        assert "test_desktop" not in app_mod.where()     # a test is not one of the packages
+        assert app_mod.where(thread="no-such-thread") == "(not running)"
+    finally:
+        done.set()
+        t.join()
+
+
+def test_where_finds_a_thread_inside_the_app(tmp_path, monkeypatch):
+    """The heartbeat itself, parked in its wait, is a frame of the app's."""
+    monkeypatch.setenv("CURLING_SCORE_CACHE", str(tmp_path / "cache"))
+    m, _ = _manager(tmp_path)
+    app = app_mod.App(tmp_path, runs=m, ram=16 * 1024**3)
+    stopped = threading.Event()
+    t = threading.Thread(target=app_mod.heartbeat, args=(app, stopped, 60), name="runs")
+    t.start()
+    try:
+        for _ in range(50):
+            here = app_mod.where()
+            if "app.heartbeat" in here:
+                break
+            threading.Event().wait(0.02)
+        assert here.startswith("app.heartbeat:")
+    finally:
+        stopped.set()
+        t.join()

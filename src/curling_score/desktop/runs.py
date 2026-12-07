@@ -447,6 +447,7 @@ class RunManager:
                 run.message = (f"{len(run.games)} game(s) found" if run.games
                                else "no games found in this video")
         except Cancelled:
+            log.info("run %s cancelled in %s", run.id, run.phase)
             with self._lock:
                 run.state, run.message = CANCELLED, "cancelled"
         except Exception as exc:  # noqa: BLE001 - a run's failure is reported, not raised

@@ -181,3 +181,23 @@ def test_the_page_says_when_onnxruntime_will_not_load(monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", fake)
     assert "will not load" in ortbackend.device_name()
+
+
+def test_sessions_count_their_calls_time_and_shapes(tmp_path, monkeypatch):
+    onnxruntime = pytest.importorskip("onnxruntime")
+    _tiny_release_onnx(tmp_path / "release1.onnx")
+    shipped = onnxruntime.InferenceSession
+    monkeypatch.setattr(onnxruntime, "InferenceSession",
+                        getattr(shipped, "_ortbackend_base", shipped))
+    monkeypatch.setattr(ortbackend, "_stats", {})
+    ortbackend.install.cache_clear()
+    try:
+        ortbackend.install()
+        session = onnxruntime.InferenceSession(str(tmp_path / "release1.onnx"),
+                                               providers=[CPU])
+        for n in (1, 2, 2):
+            session.run(None, {"x": np.zeros((n, 3, 64, 96), np.float32)})
+        assert ortbackend.stats().startswith("release1 3 calls ")
+        assert ortbackend.stats().endswith(" 2 shapes")
+    finally:
+        ortbackend.install.cache_clear()
