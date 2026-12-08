@@ -15,7 +15,8 @@ Windows will probably say **"Windows protected your PC"**, because the installer
   - Ardsley Curling Club
   - Coyotes Curling Club, Tempe
   - DFW Curling Club, Dallas (only the three-panel view, not the stream that switches to a close-up of the house)
-  - Swift Current and Martensville, as SSN broadcasts them
+  - Curling Stadium
+  - Martensville, as SSN broadcasts it for CurlingZone
 
   The app works out which club a video is from its YouTube channel or from the picture. If it gets it wrong, choose the club under **Club**. Other camera layouts aren't supported yet. The app will tell you if a video doesn't fit.
 - **Fours and mixed doubles.**

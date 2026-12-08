@@ -77,7 +77,7 @@ CLUB_LABELS = {
     "granite": "Granite Curling Club, Seattle",
     "cincinnati-2026": "Cincinnati Curling Club (from November 2026)",
     "cincinnati": "Cincinnati Curling Club (before November 2026)",
-    "swift-current": "Swift Current (SSN broadcast)",
+    "swift-current": "Curling Stadium",
     "martensville": "Martensville (SSN for CurlingZone)",
     "ardsley": "Ardsley Curling Club",
     "coyotes": "Coyotes Curling Club, Tempe",
