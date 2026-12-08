@@ -143,6 +143,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A tag with a suffix (app-v2026.12.7-beta) is a pre-release: downloadable
+          # from its page, never offered by the app's update check.
+          $notes = "packaging/windows/RELEASE_NOTES.md"
+          $extra = @()
+          if ("${{ steps.version.outputs.version }}" -match "-") {
+            $extra = @("--prerelease")
+            $notes = "$env:RUNNER_TEMP\notes.md"
+            (Get-Content packaging/windows/BETA_NOTE.md -Raw) + "`n" + (Get-Content packaging/windows/RELEASE_NOTES.md -Raw) |
+              Set-Content -Encoding utf8 $notes
+          }
           gh release create "${{ github.ref_name }}" (Get-ChildItem dist\CurlingScore-Setup-*.exe).FullName `
             --title "Curling Score for Windows ${{ steps.version.outputs.version }}" `
-            --notes-file packaging/windows/RELEASE_NOTES.md
+            --notes-file $notes @extra

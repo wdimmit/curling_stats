@@ -1,0 +1,1 @@
+> **Beta.** This is a test version. Running on a graphics card (NVIDIA, AMD or Intel) is still being checked: an earlier build closed itself at the start of the first end, and this one carries the fix. If the app disappears partway through a game, open it again and send **Settings → Copy diagnostics** to the person who shared it with you.
