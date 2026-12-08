@@ -244,4 +244,41 @@ def test_a_session_holds_its_providers_lock_across_each_run(tmp_path, monkeypatc
         session.run(None, {"x": np.zeros((2, 3, 64, 96), np.float32)})
     finally:
         ortbackend.install.cache_clear()
-    assert seen == [1, 1] and Counting.entered == 2 and Counting.held == 0
+    assert seen == [1, 1] and Counting.entered == 3 and Counting.held == 0   # the build + 2 runs
+
+
+
+def test_a_session_is_built_under_its_providers_lock(tmp_path, monkeypatch):
+    onnxruntime = pytest.importorskip("onnxruntime")
+    _tiny_release_onnx(tmp_path / "release1.onnx")
+    asked = []
+
+    class Recording:
+        def __init__(self, provider):
+            asked.append(provider)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    shipped = onnxruntime.InferenceSession
+    monkeypatch.setattr(onnxruntime, "InferenceSession", getattr(shipped, "_ortbackend_base", shipped))
+    monkeypatch.setattr(ortbackend, "_lock_for", Recording)
+    monkeypatch.setattr(ortbackend, "_best_first",
+                        lambda requested, available=None: [ortbackend.DML, CPU])
+    real_init = onnxruntime.InferenceSession.__init__
+
+    def init_on_cpu(self, path, sess_options=None, providers=None, provider_options=None, **kw):
+        # No DirectML here: build on the CPU, but the lock was asked for DirectML.
+        real_init(self, path, sess_options, providers=[CPU], **kw)
+
+    monkeypatch.setattr(onnxruntime.InferenceSession, "__init__", init_on_cpu)
+    ortbackend.install.cache_clear()
+    try:
+        ortbackend.install()
+        onnxruntime.InferenceSession(str(tmp_path / "release1.onnx"), providers=[CPU])
+    finally:
+        ortbackend.install.cache_clear()
+    assert asked[0] == ortbackend.DML

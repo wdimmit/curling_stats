@@ -91,8 +91,13 @@ def install() -> bool:
             chosen = _best_first(providers)
             if chosen is not providers:
                 provider_options = None
-            super().__init__(path_or_bytes, sess_options, providers=chosen,
-                             provider_options=provider_options, **kwargs)
+            names = [p[0] if isinstance(p, (tuple, list)) else p for p in (chosen or [])]
+            # A session is built on DirectML under the same lock as Run: the
+            # last crash had one detect thread building its session (ultralytics
+            # does it at the first predict) while the other ran.
+            with _lock_for(names[0] if names else CPU):
+                super().__init__(path_or_bytes, sess_options, providers=chosen,
+                                 provider_options=provider_options, **kwargs)
             self._ortbackend_name = (Path(str(path_or_bytes)).stem
                                      if isinstance(path_or_bytes, (str, os.PathLike)) else "model")
             self._ortbackend_lock = _lock_for(self.get_providers()[0])
@@ -110,7 +115,7 @@ def install() -> bool:
     return True
 
 
-# DirectML runs one Run at a time across the process. ONNX Runtime documents
+# DirectML runs one Run (or session build) at a time across the process. ONNX Runtime documents
 # that a DirectML session takes no concurrent Run calls; an end's stone
 # detection runs two sessions of the same model on two threads
 # (`sequence._DetectBehind`), and on an RTX 4070 (2026-12-07, three times) the
