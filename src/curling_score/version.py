@@ -381,7 +381,14 @@ from pathlib import Path
 # 216 columns, 2.5 mm from that evening's line on the same camera. Of the
 # eight real panels in the fixtures, five are bit-identical and two move under
 # 1 mm.
-PIPELINE_VERSION = "2026.11.21.1"
+# 2026.12.10.1: an end's last rock pushed off by the players while it was
+# still sliding -- its track's first sharp speed-up, at under 0.5 m/s within
+# 2.4 m of the tee, having touched no stone -- counts where it was pushed, and
+# the house it found stays as it was (`shots._pushed_off`). Its track had run
+# on through the push, so the house was read in the clearing and the end scored
+# from rock 15. Of 3,845 last rocks on the 2026-27 timelines it changes 26; of
+# the 20 with a board read, 16 go from wrong to right and none break.
+PIPELINE_VERSION = "2026.12.10.1"
 
 
 def model_id(weights) -> str:
