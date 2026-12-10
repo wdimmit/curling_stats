@@ -351,6 +351,88 @@ def _unreachable(delta: dict, dv, previous=()) -> list:
     return out
 
 
+# The players clearing the house after the last rock do not always wait for it
+# to stop. s_1EJGWBv46q5BUtMzT end 1's yellow draw was sliding at 0.4 m/s, 0.8 m
+# from the tee, when it was shoved off to the back corner at 1.2 m/s. Its track
+# ran on through the shove, so the stone never came to rest, the house was read
+# in the clearing, and the end was scored from rock 15: red 2 where the board
+# had yellow 1. A stone never speeds itself up -- sweeping only slows its
+# slowing, and a collision shares its speed out -- so a track that picks up
+# speed sharply has a hand on it. The speed before is read over PUSH_BEFORE_S
+# up to the point and the speed after over PUSH_AFTER_S from it.
+PUSH_BEFORE_S = 0.5
+PUSH_AFTER_S = 0.3
+# Picked up this many times over, and by this much: a track's own jitter at
+# 10 fps is a few centimetres a sample.
+PUSH_RATIO = 2.0
+PUSH_GAIN_M_S = 0.4
+# All but stopped, and at the house: players wait for that. A first speed-up
+# anywhere else -- faster, or up the sheet where the panel's scale squeezes a
+# running stone's speed -- is the tracking, and the rule stays out of it.
+PUSH_MAX_SPEED_M_S = 0.5
+PUSH_NEAR_TEE_M = 2.4
+# Followed without a break across it: on the 2026-27 league timelines every
+# speed-up that crossed a hole of a second or more in the track was a stone
+# lost and found again somewhere else, not a push.
+PUSH_MAX_HOLE_S = 0.3
+# The pushed stone's read: seen sliding there, never seen at rest.
+PUSHED_STONE_CONFIDENCE = 0.8
+
+
+def _speed(track, i: int, j: int) -> float:
+    dt = track[j][0] - track[i][0]
+    if dt <= 0:
+        return 0.0
+    return ((track[j][1] - track[i][1]) ** 2 + (track[j][2] - track[i][2]) ** 2) ** 0.5 / dt
+
+
+def _pushed_at(track) -> int | None:
+    """The sample at which a stone all but stopped at the house was pushed,
+    or None. Only the track's first sharp speed-up is judged."""
+    from bisect import bisect_left, bisect_right
+
+    from curling_score.detect.delivery import MIN_TRAVEL_M
+
+    ts = [p[0] for p in track]
+    for i in range(1, len(track)):
+        if track[0][2] - track[i][2] < MIN_TRAVEL_M:
+            continue
+        a = bisect_right(ts, ts[i] - PUSH_BEFORE_S) - 1
+        b = bisect_left(ts, ts[i] + PUSH_AFTER_S)
+        if a < 0 or b >= len(ts):
+            continue
+        if any(ts[k + 1] - ts[k] > PUSH_MAX_HOLE_S for k in range(a, b)):
+            continue
+        v0, v1 = _speed(track, a, i), _speed(track, i, b)
+        if v1 >= PUSH_RATIO * v0 and v1 >= v0 + PUSH_GAIN_M_S:
+            at_house = (track[i][1] ** 2 + track[i][2] ** 2) ** 0.5 <= PUSH_NEAR_TEE_M
+            return i if v0 <= PUSH_MAX_SPEED_M_S and at_house else None
+    return None
+
+
+def _pushed_off(dv, previous):
+    """``dv`` as it was when the players pushed it, still sliding: its rest
+    and its track end there. None unless it was never seen coming to rest,
+    was pushed (`_pushed_at`), and touched no stone of ``previous`` first --
+    after a contact the speed-up may be the tracker on a struck stone."""
+    from dataclasses import replace
+
+    track = getattr(dv, "track", ()) or ()
+    if getattr(dv, "came_to_rest", True) or len(track) < 2:
+        return None
+    i = _pushed_at(track)
+    if i is None:
+        return None
+    path = track[:i + 1]
+    for p in previous:
+        px, py = _xy(p)
+        if min(((q[1] - px) ** 2 + (q[2] - py) ** 2) ** 0.5 for q in path) <= CONTACT_M:
+            return None
+    t, x, y = path[-1]
+    return replace(dv, t_rest=t, rest_x_m=x, rest_y_m=y, travel_m=path[0][2] - y,
+                   came_to_rest=True, track=tuple(path))
+
+
 def _put_back(stones, previous, vetoed) -> list:
     """``stones`` with each change in ``vetoed`` undone: a stone read as
     removed is back where it sat, and one read as moved is back where it was."""
@@ -642,7 +724,21 @@ def from_deliveries(deliveries, frames, settle_window_s: float = SETTLE_WINDOW_S
             continue
         stones, window = houses[seen], reads[seen]
         seen += 1
-        thrown = _delivered_index(stones, dv, previous)
+        release = (thrown_by or {}).get(id(dv)) or getattr(dv, "release", None)
+        # The last rock pushed off while still sliding, having touched
+        # nothing: the house is the one it found, with it where the players
+        # took it. The read after is the clearing -- they had already begun.
+        pushed = _pushed_off(dv, previous) if seen == len(deliveries) else None
+        if pushed is not None:
+            from curling_score.detect.rocks import Detection
+
+            dv = pushed
+            stones = [*previous, Detection(color=dv.color, x_m=dv.rest_x_m, y_m=dv.rest_y_m,
+                                           x_px=0.0, y_px=0.0, area_px=0.0,
+                                           confidence=PUSHED_STONE_CONFIDENCE)]
+            window = []
+        thrown = (len(stones) - 1 if pushed is not None
+                  else _delivered_index(stones, dv, previous))
         # A stone lost while a player stood over it is still where it sat.
         # Every rock, unlike the reach veto below: this needs no tracked path,
         # only the read's own frames -- the last rock's cut at the first hand
@@ -677,7 +773,7 @@ def from_deliveries(deliveries, frames, settle_window_s: float = SETTLE_WINDOW_S
                 delivery=dv,
                 # Paired with its arrival, or -- a rock nothing saw arrive --
                 # the release the delivery was made from.
-                release=(thrown_by or {}).get(id(dv)) or getattr(dv, "release", None),
+                release=release,
                 # An empty reading is normally a failure to see the house --
                 # the stone just thrown has to be somewhere. The exception is a
                 # stone that ran out of play, which legitimately leaves the

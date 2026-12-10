@@ -51,6 +51,7 @@ def stated():
         ("draw or takeout weight", f"draw weight: a long time over {classify.SPLIT_HIT_MAX_S:g} seconds"),
         ("takeout weight", f"{classify.SPLIT_HIT_MAX_S:g} seconds or under"),
         ("a hit moves a stone", {1: "by about a foot"}[round(shots.MOVED_MIN_M / FT)]),
+        ("pushed last rock", {0.5: "slower than about a foot and a half a second"}[shots.PUSH_MAX_SPEED_M_S]),
         ("house edge", f"within about {round(classify.BOUNDARY_M / IN)} in of the edge of the house"),
     ]
 

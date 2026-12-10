@@ -1096,3 +1096,116 @@ class TestCover:
         # it too. The spot is in view, so the red is not under anybody.
         window = [(i * 0.1, seen([det("yellow", 1.02, 0.98)], [self.OVER])) for i in range(8)]
         assert not self._covered(window)
+
+
+class TestALastRockPushedWhileStillSliding:
+    """Rock 16 all but stopped in the house, and the players clearing it pushed
+    it off before it did (s_1EJGWBv46q5BUtMzT end 1: a yellow draw at 0.4 m/s,
+    0.8 m from the tee, shoved to the back corner at 1.2 m/s). Its track ran on
+    through the push and the house was read after the clearing, so the end was
+    scored from rock 15: red 2 where the board said yellow 1."""
+
+    REDS = [det("red", 0.56, 1.68), det("red", 0.40, 3.50), det("red", -1.84, 0.40)]
+
+    def _dv(self, color="yellow", t=100.0, x=-0.12, y_push=0.83, v_push=0.38, *,
+            a=0.06, y0=4.6, shove=(0.8, -0.8), shove_s=2.0, came_to_rest=False,
+            hole_s=0.0):
+        """A rock tracked straight down from y0, slowing at ``a`` to v_push m/s
+        at y_push, then shoved at ``shove`` m/s (per axis) for shove_s seconds.
+        ``hole_s`` drops that much of the track just before the shove."""
+        from curling_score.detect.delivery import Delivery
+
+        v = (v_push ** 2 + 2 * a * (y0 - y_push)) ** 0.5
+        track, y, dt = [], y0, 0.1
+        while y > y_push:
+            track.append((round(t + len(track) * dt, 1), x, y))
+            y -= v * dt
+            v -= a * dt
+        t_push = round(t + len(track) * dt, 1)
+        track.append((t_push, x, y_push))
+        if hole_s:
+            track = [p for p in track if not t_push - hole_s - 0.05 < p[0] < t_push]
+        for k in range(1, int(round(shove_s / dt)) + 1):
+            track.append((round(t_push + k * dt, 1), x + shove[0] * k * dt,
+                          y_push + shove[1] * k * dt))
+        end = track[-1]
+        self.t_push = t_push
+        return Delivery(color=color, t_enter=t, t_rest=end[0], entry_y_m=y0,
+                        rest_x_m=end[1], rest_y_m=end[2], travel_m=y0 - end[2],
+                        came_to_rest=came_to_rest, reason="house-remove",
+                        track=tuple(track))
+
+    def _frames(self, dv, house):
+        """The house as it was until a second after the shove, then cleared;
+        the rock wherever its track has it."""
+        at = {p[0]: p for p in dv.track}
+        out = []
+        for k in range(int(dv.t_enter * 10) - 20, int(dv.t_enter * 10) + 600):
+            t = round(k * 0.1, 1)
+            cur = list(house) if t < self.t_push + 1.0 else []
+            if t in at:
+                cur.append(det(dv.color, at[t][1], at[t][2]))
+            out.append((t, cur))
+        return out
+
+    def _shot(self, dv, house=None, **kw):
+        house = self.REDS if house is None else house
+        return shots.from_deliveries([dv], self._frames(dv, house), before=house,
+                                     base=len(house), **kw)[0]
+
+    def test_it_counts_where_it_was_pushed_and_the_house_stays(self):
+        dv = self._dv()
+        shot = self._shot(dv)
+        yellow = [_xy(s) for s in shot.stones if s.color == "yellow"]
+        assert yellow == [pytest.approx((-0.12, 0.83), abs=0.05)]
+        assert sorted(_xy(s) for s in shot.stones if s.color == "red") == sorted(
+            _xy(r) for r in self.REDS)
+        assert shot.house_delta["removed"] == [] and shot.house_delta["moved"] == []
+        assert [c["color"] for c in shot.house_delta["added"]] == ["yellow"]
+        assert shot.stones[shot.delivered_stone_index].color == "yellow"
+
+    def test_its_rest_is_the_push(self):
+        dv = self._dv()
+        shot = self._shot(dv)
+        # Within a sample: the speed read across the shove's first frames.
+        assert shot.t_rest_s == pytest.approx(self.t_push, abs=0.15)
+        assert shot.delivery.came_to_rest is True
+        assert (shot.delivery.rest_x_m, shot.delivery.rest_y_m) == pytest.approx(
+            (-0.12, 0.83), abs=0.05)
+        assert shot.delivery.track[-1][0] == shot.t_rest_s
+
+    def test_the_release_that_threw_it_stays_with_it(self):
+        dv = self._dv()
+        release = object()
+        shot = self._shot(dv, thrown_by={id(dv): release})
+        assert shot.release is release
+
+    def test_one_that_touched_a_stone_first_is_left_alone(self):
+        # The speed-up may then be the tracker on a struck stone.
+        guard = det("red", -0.12, 2.3)
+        dv = self._dv()
+        shot = self._shot(dv, house=[guard])
+        assert shot.delivery is dv and shot.t_rest_s == dv.t_rest
+
+    def test_mid_end_nothing_changes(self):
+        dv = self._dv()
+        nxt = self._dv(color="red", t=dv.t_rest + 40.0)
+        frames = self._frames(dv, self.REDS)
+        got = shots.from_deliveries([dv, nxt], frames, before=self.REDS, base=3)
+        assert got[0].delivery is dv
+
+    def test_one_seen_coming_to_rest_is_left_alone(self):
+        dv = self._dv(came_to_rest=True)
+        assert self._shot(dv).delivery is dv
+
+    def test_a_speed_up_across_a_hole_in_the_track_is_not_a_push(self):
+        dv = self._dv(hole_s=1.5)
+        assert self._shot(dv).delivery is dv
+
+    def test_a_speed_up_short_of_the_house_is_not_a_push(self):
+        dv = self._dv(y_push=3.3)
+        assert self._shot(dv).delivery is dv
+
+    def test_a_rock_still_running_is_not_all_but_stopped(self):
+        dv = self._dv(v_push=0.8, shove=(1.5, -1.5))
+        assert self._shot(dv).delivery is dv
