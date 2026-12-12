@@ -728,6 +728,32 @@ class TestTheScoreboardShowsOnlyWhatWasRead:
         assert got != "0"
 
 
+class TestTheHandicapColumn:
+    """Friday's handicapped games start a team on its "H" card's slot. The
+    board's final and every running score include it, so the table shows it
+    in an H column before end 1 -- as the board does -- or the row would not
+    add up to its total."""
+
+    def test_a_handicapped_game_gets_a_cell_per_team(self):
+        got = run_js("out(handicapCells({handicap: {red: 3, yellow: 0}}));")
+        assert got == {"red": "3", "yellow": ""}
+
+    def test_a_game_without_one_draws_no_column(self):
+        got = run_js(
+            "out([handicapCells({handicap: null}),"
+            " handicapCells({handicap: {red: 0, yellow: 0}}),"
+            " handicapCells({})]);")
+        assert got == [None, None, None]
+
+    def test_the_chart_panel_draws_it_before_end_one(self):
+        jsx = (Path(__file__).resolve().parents[1]
+               / "frontend/viewer/ChartPanel.jsx").read_text()
+        assert "handicapCells(game)" in jsx
+        head = jsx.index('<th className="name" />')
+        assert head < jsx.index(">H</th>") < jsx.index("game.ends.map(e => <th")
+        assert "handicap" in jsx[jsx.index('className="scorekey"'):]
+
+
 class TestReportArithmetic:
     """Shooting percentage is Curl Coach's: the points scored out of 4 a shot."""
 

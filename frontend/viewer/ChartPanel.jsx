@@ -2,7 +2,8 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
   GROUPS, GROUP_TYPE, MISS_REASONS, TALLBOX, TYPES, subtypesOf,
-  blankQueue, boardReadable, endSummary, identity, isBlank, liveGame, openGroupFor, scoreCell,
+  blankQueue, boardReadable, endSummary, handicapCells, identity, isBlank, liveGame, openGroupFor,
+  scoreCell,
   unreadNote,
   endLineText, houseDeltaText, sheetButtonText, swapText, thinkText, throwerText, typeOf,
 } from "../core/index.mjs";
@@ -457,6 +458,7 @@ function Scoreboard({ game, doc }) {
   const board = readable ? game.scoreboard : null;
   const unread = board?.unread_ends ?? [];
      const entered = game.ends.some(e => e.score_source === "entered");
+  const hc = handicapCells(game);
      return (
     <details id="scoreBox">
       <summary>Scoreboard (read from the wall board)</summary>
@@ -476,6 +478,7 @@ function Scoreboard({ game, doc }) {
             <tbody>
               <tr>
                 <th className="name" />
+                {hc ? <th title="Handicap: the score each team started on">H</th> : null}
                 {game.ends.map(e => <th key={e.number}>{e.number}</th>)}
                 <th>Tot</th>
               </tr>
@@ -485,6 +488,7 @@ function Scoreboard({ game, doc }) {
                     <span className="swatch" style={{ background: `var(--${c})` }} />
                     {game.teams[c].name || c}
                   </td>
+                  {hc ? <td className="handicap">{hc[c]}</td> : null}
                   {game.ends.map(e => (
                        <td key={e.number} className={e.score == null ? "unread"
                          : e.score_source === "entered" ? "entered" : ""}>
@@ -499,6 +503,7 @@ function Scoreboard({ game, doc }) {
           <p className="scorekey">
             <span>&ndash; blank end</span>
             <span>&middot; not posted</span>
+            {hc ? <span>H handicap (starting score)</span> : null}
             {entered ? <span><u className="entered">2</u> entered by hand</span> : null}
             {unread.length ? <span>{unreadNote(unread, liveGame(doc, game))}</span> : null}
           </p>

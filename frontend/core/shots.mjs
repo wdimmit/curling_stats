@@ -68,6 +68,15 @@ export function shotLink(s, leadIn, docVideoId) {
 export const scoreCell = (score, color) =>
   score == null ? "·" : (score[color] ? String(score[color]) : "–");
 
+/* A handicapped game's H column: each team's starting score off its "H" card
+ * ("" for a team without one), or null when neither has one and no column is
+ * drawn. The final and every running score already include it. */
+export const handicapCells = game => {
+  const h = game?.handicap;
+  if (!h || !(h.red || h.yellow)) return null;
+  return { red: h.red ? String(h.red) : "", yellow: h.yellow ? String(h.yellow) : "" };
+};
+
 /* Every rock still needing a person, in throwing order, plus the count of
  * rocks detection could not place at all. Both drive the header pill: one is
  * work you can do, the other is work nobody can. */
