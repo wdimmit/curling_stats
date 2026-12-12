@@ -93,9 +93,9 @@ def harvest_video(task):
                     if ink is not None and ink.size >= 4:
                         p = model.probs(D.as_input(SB._normalise(ink)))[0]
                         order = np.argsort(p)[::-1]
-                        rec.update(digit=int(D.LABELS[order[0]]),
+                        rec.update(digit=int(model.labels[order[0]]),
                                    conf=round(float(p[order[0]]), 6),
-                                   second=int(D.LABELS[order[1]]),
+                                   second=int(model.labels[order[1]]),
                                    second_p=round(float(p[order[1]]), 6))
                     rows.append(rec)
     tmp = done.with_suffix(".tmp")

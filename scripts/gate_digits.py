@@ -66,6 +66,7 @@ import numpy as np                                               # noqa: E402
 
 cv2.setNumThreads(1)  # same argument, for the augmentation's warps and blurs
 
+from curling_score.game import digits as D                    # noqa: E402
 from curling_score.game import scoreboard as SB
 
 PRINTED = "datasets/board-glyphs/glyphs.npz"
@@ -101,7 +102,9 @@ def load_cards(path=COLLECTED):
             if ink is None or ink.size < 4:
                 continue
             glyph = SB._normalise(ink)
-            label = str(ends[i])
+            # "H" (Friday's handicap card) is class 0; "no_card" is no class.
+            cls = D.label_of(ends[i])
+            label = str(cls) if cls is not None else str(ends[i])
             vid, sheet = str(vids[i]), int(sheets[i])
             # A physical card is one (video, colour, slot, label): within one
             # video the board is not cleared and a card hangs untouched.

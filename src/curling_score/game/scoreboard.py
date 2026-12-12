@@ -15,7 +15,7 @@ back unread. (Whether cards are showing at all does decide where one game ends
 and the next begins; see ``game/boardsplit.py``.)
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from curling_score.geometry import constants as C
 
@@ -29,6 +29,12 @@ MAX_SCORE_PER_END = C.STONES_PER_TEAM_PER_END
 
 class ScoreboardError(RuntimeError):
     """The board could not be read or is internally inconsistent."""
+
+
+# The "H" a handicapped game hangs at a team's starting score: the total before
+# end 1, so it is read as end 0 (`digits.HANDICAP`, the card model's tenth
+# class). Kept here as well so the arithmetic needs no import of the model.
+HANDICAP = 0
 
 
 @dataclass(frozen=True)
@@ -622,7 +628,11 @@ class BoardScores:
 
     per_end: dict          # end number -> {"red": int, "yellow": int}
     unread_ends: tuple     # ends the board cannot speak to, ascending
-    final: "dict | None"   # None while any end is unread
+    final: "dict | None"   # None while any end is unread; includes the handicap
+    # Each team's starting score from an "H" card, 0 without one. Not an end:
+    # the running total starts from it, and `final` -- the rightmost card --
+    # already includes it.
+    handicap: dict = field(default_factory=lambda: {c: 0 for c in COLORS})
 
 
 def per_end_from_cards(board: CardBoard, n_ends: int) -> BoardScores:
@@ -643,6 +653,11 @@ def per_end_from_cards(board: CardBoard, n_ends: int) -> BoardScores:
     and a team's step from one card to the next is at most
     `MAX_SCORE_PER_END`, since only eight rocks a side are thrown.
 
+    An "H" card (`HANDICAP`, end 0) is a team's starting score: its first
+    step counts from the H's slot rather than from 0, and it is reported in
+    `BoardScores.handicap`. It must be its row's first card, and a row has at
+    most one.
+
     They are necessary and nowhere near sufficient, so do not read them as a
     net. A board with one card per team passes all three trivially, and a
     single yellow card at slot 2 whose digit is misread as 5 passes them while
@@ -656,8 +671,25 @@ def per_end_from_cards(board: CardBoard, n_ends: int) -> BoardScores:
                 f"{color} card at slot {card.slot}: end number could not be read"
             )
 
+    # An "H" is the team's score before end 1: at most one to a row, and
+    # nothing on that row can sit left of it. One anywhere else is a misread.
+    handicap = {c: 0 for c in COLORS}
+    for color in COLORS:
+        row = getattr(board, color)
+        hs = [c for c in row if c.end == HANDICAP]
+        if len(hs) > 1:
+            raise ScoreboardError(f"{color} row carries {len(hs)} H cards")
+        if hs:
+            if hs[0].slot != min(c.slot for c in row):
+                raise ScoreboardError(
+                    f"{color} H card at slot {hs[0].slot} is not the row's first card"
+                )
+            handicap[color] = hs[0].slot
+
     seen = {}
     for color, card in board.all_cards():
+        if card.end == HANDICAP:
+            continue
         if card.end in seen:
             raise ScoreboardError(
                 f"both teams cannot score in one end: end {card.end}"
@@ -666,8 +698,9 @@ def per_end_from_cards(board: CardBoard, n_ends: int) -> BoardScores:
 
     per_end = {}
     for color in COLORS:
-        cards = sorted(getattr(board, color), key=lambda c: c.end)
-        prev = 0
+        cards = sorted((c for c in getattr(board, color) if c.end != HANDICAP),
+                       key=lambda c: c.end)
+        prev = handicap[color]
         for card in cards:
             if card.slot <= prev:
                 raise ScoreboardError(
@@ -698,6 +731,7 @@ def per_end_from_cards(board: CardBoard, n_ends: int) -> BoardScores:
         per_end=per_end,
         unread_ends=tuple(unread),
         final=None if unread else cumulative(board),
+        handicap=handicap,
     )
 
 

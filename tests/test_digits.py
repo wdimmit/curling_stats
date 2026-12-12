@@ -73,11 +73,12 @@ class TestTheHarvest:
     def test_every_label_is_a_digit_a_card_can_carry(self, harvest):
         _, y, _ = harvest
         # Slots 10..14 hold two digits in one slot width, so they are excluded.
-        assert set(y.tolist()) == set(D.LABELS)
+        # The printed row has no H: that class is learned from cards alone.
+        assert set(y.tolist()) == set(D.DIGITS)
 
     def test_the_classes_are_exactly_balanced(self, harvest):
         _, y, _ = harvest
-        counts = {k: int((y == k).sum()) for k in D.LABELS}
+        counts = {k: int((y == k).sum()) for k in D.DIGITS}
         # Each frame contributes one glyph per slot, so they must be.
         assert len(set(counts.values())) == 1, counts
 
@@ -93,7 +94,7 @@ class TestTheHarvest:
         # Without it a split cannot hold out whole frames, and augmented copies
         # of one physical glyph would land on both sides of it.
         assert len(t_s) == len(x)
-        assert len(np.unique(t_s)) * len(D.LABELS) == len(x)
+        assert len(np.unique(t_s)) * len(D.DIGITS) == len(x)
 
 
 class TestDistinctCards:
@@ -192,6 +193,52 @@ class TestTheConvolutionalModel:
         again = D.ConvModel.load(path)
         X = rng.normal(size=(5, D.NFEAT)).astype(np.float32)
         assert np.allclose(m.probs(X), again.probs(X))
+        assert again.labels == m.labels
+
+
+class TestTheHandicapClass:
+    """Friday's "H" card is a tenth class, read as end 0 -- the total before
+    end 1. Card sets store it as the string "H"."""
+
+    def test_the_label_space_is_the_digits_then_the_h(self):
+        assert D.DIGITS == tuple(range(1, 10))
+        assert D.HANDICAP == 0
+        assert D.LABELS == D.DIGITS + (D.HANDICAP,)
+        assert D.NCLASS == 10
+
+    def test_a_stored_label_maps_to_its_class(self):
+        assert D.label_of("H") == D.HANDICAP
+        assert D.label_of("7") == 7
+        assert D.label_of("no_card") is None
+
+    def test_a_model_reads_with_the_labels_its_weights_were_trained_on(
+            self, tmp_path):
+        """Weights trained before the H existed still load, and never say H:
+        the labels travel with the weights, not with the code."""
+        rng = np.random.default_rng(2)
+        spec = dict(c1=4, c2=4, k1=5, k2=3, fc=8, flat=4 * 5 * 4)
+        shapes = [(25, 4), (4,), (36, 4), (4,), (80, 8), (8,), (8, 9), (9,)]
+        old = D.ConvModel([rng.normal(size=s).astype(np.float32) for s in shapes],
+                          spec, labels=D.DIGITS)
+        path = tmp_path / "old.npz"
+        old.save(path)
+        again = D.ConvModel.load(path)
+        assert again.labels == D.DIGITS
+        X = rng.normal(size=(6, D.NFEAT)).astype(np.float32)
+        digits, _ = again.predict_many(X)
+        assert set(digits.tolist()) <= set(D.DIGITS)
+
+    def test_weights_for_a_class_the_code_does_not_know_are_refused(
+            self, tmp_path):
+        rng = np.random.default_rng(3)
+        spec = dict(c1=4, c2=4, k1=5, k2=3, fc=8, flat=4 * 5 * 4)
+        shapes = [(25, 4), (4,), (36, 4), (4,), (80, 8), (8,), (8, 2), (2,)]
+        m = D.ConvModel([rng.normal(size=s).astype(np.float32) for s in shapes],
+                        spec, labels=(1, 42))
+        path = tmp_path / "odd.npz"
+        m.save(path)
+        with pytest.raises(ValueError, match="labels"):
+            D.ConvModel.load(path)
 
 
 class TestTrainingOnTheGpuAndReadingWithNumpy:

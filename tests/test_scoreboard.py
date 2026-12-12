@@ -442,6 +442,84 @@ class TestPerEndFromCards:
         assert got.per_end == {}
         assert got.final is None
 
+    def test_a_board_with_no_h_has_no_handicap(self):
+        got = SB.per_end_from_cards(self.board(yellow=[(1, 1)]), n_ends=1)
+        assert got.handicap == {"red": 0, "yellow": 0}
+
+
+class TestHandicapCard:
+    """Friday's handicapped games hang an "H" on a team's row at its starting
+    score (12/11 sheet 3: red H at 3, red's end-1 card at 4). The H is the
+    total before end 1, so it is read as end 0: the team's first step counts
+    from it, and the board's final -- its rightmost card -- includes it."""
+
+    H = SB.HANDICAP
+
+    def board(self, yellow=(), red=()):
+        return SB.CardBoard(
+            yellow=tuple(SB.Card(s, e, 0.5) for s, e in yellow),
+            red=tuple(SB.Card(s, e, 0.5) for s, e in red),
+        )
+
+    def test_the_h_is_end_zero(self):
+        assert SB.HANDICAP == 0
+
+    def test_the_first_step_counts_from_the_h(self):
+        # 12/11 sheet 3, early game, as hung at 5600 s.
+        got = SB.per_end_from_cards(
+            self.board(yellow=[(2, 2), (3, 3)],
+                       red=[(3, self.H), (4, 1), (5, 4), (6, 5)]),
+            n_ends=6)
+        assert got.handicap == {"red": 3, "yellow": 0}
+        assert got.per_end == {
+            1: {"red": 1, "yellow": 0},
+            2: {"red": 0, "yellow": 2},
+            3: {"red": 0, "yellow": 1},
+            4: {"red": 1, "yellow": 0},
+            5: {"red": 1, "yellow": 0},
+        }
+        assert got.unread_ends == (6,)
+
+    def test_the_final_includes_the_handicap(self):
+        got = SB.per_end_from_cards(
+            self.board(yellow=[(1, self.H), (2, 1)], red=[(1, 2)]), n_ends=2)
+        assert got.final == {"red": 1, "yellow": 2}
+        assert got.per_end[1] == {"red": 0, "yellow": 1}
+
+    def test_the_h_is_not_an_end_both_teams_scored(self):
+        """The H and a real end-1 card on the other row are not two teams
+        scoring end 1 -- nor is an H on each row."""
+        got = SB.per_end_from_cards(
+            self.board(yellow=[(1, self.H)], red=[(1, self.H), (2, 1)]),
+            n_ends=1)
+        assert got.handicap == {"red": 1, "yellow": 1}
+        assert got.per_end[1] == {"red": 1, "yellow": 0}
+
+    def test_an_h_alone_is_a_handicap_and_every_end_unread(self):
+        """Hung before the first stone: the start of a handicapped game."""
+        got = SB.per_end_from_cards(self.board(red=[(2, self.H)]), n_ends=3)
+        assert got.handicap == {"red": 2, "yellow": 0}
+        assert got.per_end == {}
+        assert got.unread_ends == (1, 2, 3)
+        assert got.final is None
+
+    def test_a_step_after_the_h_is_still_checked(self):
+        with pytest.raises(SB.ScoreboardError, match="cannot score"):
+            SB.per_end_from_cards(
+                self.board(red=[(1, self.H), (10, 1)]), n_ends=1)
+
+    def test_an_h_past_a_scoring_card_is_refused(self):
+        """The handicap is the total before end 1, so nothing on its row can
+        sit left of it; an H further right is a misread, not a handicap."""
+        with pytest.raises(SB.ScoreboardError, match="H"):
+            SB.per_end_from_cards(
+                self.board(yellow=[(1, 1), (3, self.H)]), n_ends=1)
+
+    def test_two_hs_on_one_row_are_refused(self):
+        with pytest.raises(SB.ScoreboardError, match="H"):
+            SB.per_end_from_cards(
+                self.board(yellow=[(1, self.H), (2, self.H)]), n_ends=1)
+
 
 class TestReadGameBoard:
     """Cards accumulate, so the latest usable board state is also the most

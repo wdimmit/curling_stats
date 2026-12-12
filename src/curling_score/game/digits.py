@@ -34,10 +34,30 @@ import numpy as np
 from curling_score.game.scoreboard import GLYPH_SHAPE, _normalise
 
 # The digits a card can carry. Slots 10..14 of the printed row hold two digits
-# in one slot width and are not valid card digits, so the harvest stops at 9
-# and so does the label space.
-LABELS = tuple(range(1, 10))
+# in one slot width and are not valid card digits, so the harvest stops at 9.
+DIGITS = tuple(range(1, 10))
+
+# Friday's handicapped games hang an "H" at a team's starting score (12/11
+# sheet 3: red H at 3, red's end-1 card at 4). It is the total before end 1, so
+# it is read as end 0; card sets store it as the string "H". Before it was a
+# class the model read it as a "1" just under `MIN_CONFIDENCE`, and that one
+# unreadable card cost every Friday game from 11/06 its board.
+HANDICAP = 0
+
+# Every class the model can name: the digits, then the H. A weights file says
+# which of these it was trained on (`ConvModel.labels`), so weights from before
+# the H still load and simply never read one.
+LABELS = DIGITS + (HANDICAP,)
 NCLASS = len(LABELS)
+
+
+def label_of(stored) -> "int | None":
+    """A card set's stored label as a class: "H" is `HANDICAP`, a digit is
+    itself, and anything else -- "no_card", a phantom -- is no class."""
+    s = str(stored)
+    if s == "H":
+        return HANDICAP
+    return int(s) if s.isdigit() else None
 NFEAT = GLYPH_SHAPE[0] * GLYPH_SHAPE[1]
 
 # The packaged weights: a `ConvModel`, trained on the GPU by
@@ -224,9 +244,10 @@ class ConvModel:
     in `scripts/train_conv_torch.py`, which exports into this class.
     """
 
-    def __init__(self, params, spec):
+    def __init__(self, params, spec, labels=LABELS):
         self.p = [np.asarray(v, np.float32) for v in params]
         self.spec = dict(spec)
+        self.labels = tuple(int(v) for v in labels)
 
     # -- inference ---------------------------------------------------------
 
@@ -288,19 +309,19 @@ class ConvModel:
             return None, 0.0
         p = self.probs(as_input(g))[0]
         k = int(p.argmax())
-        return LABELS[k], float(p[k])
+        return self.labels[k], float(p[k])
 
     def predict_many(self, X):
         p = self.probs(X)
         k = p.argmax(axis=1)
-        return (np.asarray(LABELS)[k],
+        return (np.asarray(self.labels)[k],
                 p[np.arange(len(p)), k].astype(np.float64))
 
     # -- persistence -------------------------------------------------------
 
     def save(self, path=WEIGHTS):
         np.savez_compressed(
-            path, kind=np.str_("conv"), labels=np.asarray(LABELS, np.int16),
+            path, kind=np.str_("conv"), labels=np.asarray(self.labels, np.int16),
             spec=np.asarray([self.spec[k] for k in
                              ("c1", "c2", "k1", "k2", "fc", "flat")], np.int32),
             **{f"p{i}": v for i, v in enumerate(self.p)})
@@ -311,12 +332,13 @@ class ConvModel:
             if str(z["kind"]) != "conv":
                 raise ValueError(f"{path} holds a {z['kind']} model")
             labels = tuple(int(v) for v in z["labels"])
-            if labels != LABELS:
-                raise ValueError(f"weights are for labels {labels}, not {LABELS}")
+            if not set(labels) <= set(LABELS) or len(set(labels)) != len(labels):
+                raise ValueError(f"weights are for labels {labels}; "
+                                 f"this code reads {LABELS}")
             keys = ("c1", "c2", "k1", "k2", "fc", "flat")
             spec = dict(zip(keys, (int(v) for v in z["spec"])))
             params = [z[f"p{i}"] for i in range(8)]
-        return cls(params, spec)
+        return cls(params, spec, labels=labels)
 
 
 # --------------------------------------------------- the hand-labelled cards
