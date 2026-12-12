@@ -1,0 +1,11 @@
+{"by": "claude, checked against the board crops (2026-12-12)",
+ "labels": {
+  "s_1Z8YTHHNQiYNZbm7k_g0_y01": "H",
+  "s_0VpE1jGe5ipjdG1qC_g1_y04": "H",
+  "s_09dbpoYc3KGaWBUlS_g0_r03": "H",
+  "s_0RVbIYIKVzk8MzHLn_g1_r01": "H",
+  "s_0RVbIYIKVzk8MzHLn_g1_y03": 1,
+  "s_0gbxYszbvkcCTjI6Y_g1_y02": "H",
+  "s_0gbxYszbvkcCTjI6Y_g1_r02": 1
+ },
+ "bad_reads": []}
