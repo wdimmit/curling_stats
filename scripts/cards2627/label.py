@@ -403,7 +403,8 @@ def export(root, out):
         if c["id"] not in labels:
             continue
         lab = labels[c["id"]]
-        end = "no_card" if lab == "x" else str(int(lab))
+        # "H" is Friday's handicap card, stored as the letter (`digits.label_of`).
+        end = "no_card" if lab == "x" else "H" if str(lab) == "H" else str(int(lab))
         for rid in c["reads"]:
             r = reads[rid]
             if rid in bad:
@@ -416,7 +417,7 @@ def export(root, out):
             # A card nobody looked at keeps only the reads that agree with it
             # or read nothing: a read of another digit there is an arm or a
             # person as often as a hard card, and no one has said which.
-            if (c["id"] not in reviewed and lab != "x" and r["digit"] is not None
+            if (c["id"] not in reviewed and lab not in ("x", "H") and r["digit"] is not None
                     and r["digit"] != int(lab)):
                 dropped += 1
                 continue

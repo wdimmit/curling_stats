@@ -52,7 +52,7 @@ def fold_of_videos(videos, dates, k):
 
 def base_training(args):
     xp, yp = G.load_printed(args.glyphs)
-    old_rows, _ = G.load_cards(args.old)
+    old_rows = [r for p in [args.old] + list(args.extra) for r in G.load_cards(p)[0]]
     x = [xp, np.stack([r[0] for r in old_rows])]
     y = [yp, np.array([int(r[1]) for r in old_rows], int)]
     ref = [(SB._normalise(g), int(e)) for g, e, _m in D.card_glyphs(args.ref_cards)
@@ -109,6 +109,10 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--new", required=True)
     ap.add_argument("--old", default=G.COLLECTED)
+    ap.add_argument("--extra", nargs="*", default=[],
+                    help="card sets every fold also trains on, e.g. the Friday "
+                         "set with its H cards, to ask whether they cost the "
+                         "digits anything")
     ap.add_argument("--glyphs", default=G.PRINTED)
     ap.add_argument("--ref-cards", default="datasets/board-cards")
     ap.add_argument("--folds", type=int, default=5)

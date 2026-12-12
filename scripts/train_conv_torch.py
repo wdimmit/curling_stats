@@ -149,16 +149,18 @@ def fit(x, y, seed, epochs=40, copies=8, lr=1e-3, batch=128, weight_decay=1e-4,
 
     for epoch in range(epochs):
         xe, ye = D.augmented_batch(x, y, rng=rng, copies=copies)
-        xt = torch.from_numpy(
-            xe.reshape(len(xe), 1, *GLYPH_SHAPE)).to(device)
-        yt = torch.as_tensor([idx_of[int(v)] for v in ye], device=device)
-        order = torch.randperm(len(xt), device=device)
+        # The epoch stays in host memory and goes over a batch at a time: the
+        # whole of it is ~180 MB, more than a worker box's GPU has spare
+        # beside the resident detectors (12/12 on the stand-in's 3070).
+        xt = torch.from_numpy(xe.reshape(len(xe), 1, *GLYPH_SHAPE))
+        yt = torch.as_tensor([idx_of[int(v)] for v in ye])
+        order = torch.randperm(len(xt))
         net.train()
         total = 0.0
         for s in range(0, len(order), batch):
             sel = order[s:s + batch]
             opt.zero_grad(set_to_none=True)
-            loss = loss_fn(net(xt[sel]), yt[sel])
+            loss = loss_fn(net(xt[sel].to(device)), yt[sel].to(device))
             loss.backward()
             opt.step()
             total += float(loss) * len(sel)
