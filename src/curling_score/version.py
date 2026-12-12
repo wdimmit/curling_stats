@@ -388,7 +388,13 @@ from pathlib import Path
 # on through the push, so the house was read in the clearing and the end scored
 # from rock 15. Of 3,845 last rocks on the 2026-27 timelines it changes 26; of
 # the 20 with a board read, 16 go from wrong to right and none break.
-PIPELINE_VERSION = "2026.12.10.1"
+# 2026.12.12.1: the board's "H" handicap card. Friday's scorekeepers hang it
+# at a team's starting score; the card model knew only 1-9, read it as "1",
+# and every board with one was refused (27 of 36 Friday games 11/06-12/11
+# have no board or only end 1). The model now has an H class, the H is the
+# row's start, and a game carries `handicap` -- the running score and final
+# start from it.
+PIPELINE_VERSION = "2026.12.12.1"
 
 
 def model_id(weights) -> str:
