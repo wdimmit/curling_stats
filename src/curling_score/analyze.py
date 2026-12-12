@@ -556,6 +556,9 @@ def board_block(got) -> BoardRead:
         "reads": got.reads,
         "unread_ends": list(scores.unread_ends),
         "final": scores.final,
+        # Each team's starting score off an "H" card (zeros without one);
+        # already inside "final", and where the running score starts.
+        "handicap": dict(scores.handicap),
         "cards": {
             color: [
                 {"slot": c.slot, "end": c.end,
@@ -1061,7 +1064,7 @@ def finish_game(game, out_ends, board: BoardRead | None, fmt,
         scores = None
     out_game = timeline.build_game(
         game.index, game.start_s, game.end_s, out_ends, board=scores,
-        fmt=fmt,
+        fmt=fmt, handicap=timeline.board_handicap(board_block_),
     )
     # The board's word against the detector's, which is the only thing
     # that can tell a misread board from a correct one. None while the
@@ -1069,10 +1072,8 @@ def finish_game(game, out_ends, board: BoardRead | None, fmt,
     out_game["scoreboard"] = board_block_
     if board_block_ is not None:
         final = board_block_.get("final")
-        agrees = (
-            None if final is None
-            else final == out_game["detected"]["final"]
-        )
+        agrees = timeline.board_agrees(final, out_game["detected"]["final"],
+                                       timeline.board_handicap(board_block_))
         out_game["scoreboard"]["agrees_with_detection"] = agrees
         for end in out_game["ends"]:
             end["scoreboard_agrees"] = agrees

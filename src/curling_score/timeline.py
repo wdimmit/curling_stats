@@ -343,12 +343,42 @@ def build_end(number, house, start_s, end_s, shots, board_score=None, fmt=None,
     return out
 
 
-def build_game(index, start_s, end_s, ends, board=None, fmt=None) -> dict:
+def _handicap(hc) -> "dict | None":
+    """Each team's starting score off an "H" card, or None when neither has
+    one -- the form a game records it in."""
+    if not isinstance(hc, dict) or not any(int(hc.get(c) or 0) for c in rules.COLORS):
+        return None
+    return {c: int(hc.get(c) or 0) for c in rules.COLORS}
+
+
+def board_handicap(block) -> "dict | None":
+    """The handicap a document's scoreboard block records, or None."""
+    return _handicap(block.get("handicap")) if isinstance(block, dict) else None
+
+
+def board_agrees(final, detected_final, handicap) -> "bool | None":
+    """Whether the board's final matches the detector's. The board's includes
+    any handicap -- its rightmost card -- and the stones never saw one, so it
+    is taken off first. None while the board has no final."""
+    if final is None:
+        return None
+    hc = _handicap(handicap) or {}
+    return {c: final.get(c, 0) - hc.get(c, 0) for c in rules.COLORS} == {
+        c: (detected_final or {}).get(c, 0) for c in rules.COLORS}
+
+
+def build_game(index, start_s, end_s, ends, board=None, fmt=None,
+               handicap=None) -> dict:
     """One game, with the board's running score carried across its ends.
 
     ``board`` is the ``BoardScores`` read off the wall, or None when the board
     could not be read at all. Nothing here falls back to the detected figures:
     they are carried alongside, under ``detected``, purely as the check.
+
+    ``handicap`` is each team's starting score from an "H" card, when the
+    caller has only the document's scoreboard block (`board_handicap`); by
+    default it is ``board.handicap``. The running score starts from it and the
+    game records it, None without one.
 
     ``fmt`` is the :class:`format.GameFormat` this game was played under; it
     only matters for whether a blank end passes the hammer.
@@ -360,7 +390,9 @@ def build_game(index, start_s, end_s, ends, board=None, fmt=None) -> dict:
     # known. One unread end and everything after it is unknown too -- the
     # board's own for an end played before the recording, whose first end is
     # then end 2 (`segment._played_before`).
-    running = {c: 0 for c in rules.COLORS}
+    hc = _handicap(handicap if handicap is not None
+                   else getattr(board, "handicap", None))
+    running = {c: (hc or {}).get(c, 0) for c in rules.COLORS}
     broken = False
     for number in range(1, ends[0]["number"] if ends else 1):
         before = None if board is None else board.per_end.get(number)
@@ -441,6 +473,9 @@ def build_game(index, start_s, end_s, ends, board=None, fmt=None) -> dict:
         # detector made of the same game sits apart, under "detected", where
         # nobody can mistake it for the score.
         "final": dict(board.final) if board is not None and board.final else None,
+        # Each team's starting score off an "H" card -- included in "final"
+        # and every "running" -- or None in a game without one.
+        "handicap": hc,
         "detected": {
             "score_by_end": [dict(d) for d in detected],
             "final": rules.running_total(detected),
@@ -1257,7 +1292,7 @@ def trim_to_start(document: dict, start_s: float | None) -> dict:
             unread = [n for n in range(1, len(kept) + 1)
                       if not isinstance(per_end.get(n), dict)]
         rebuilt = build_game(game["index"], kept[0]["start_s"], kept[-1]["end_s"],
-                             kept, fmt=fmt)
+                             kept, fmt=fmt, handicap=board_handicap(board))
         # The board is not rebuilt, so ordinarily what it says the game
         # finished rides through the trim untouched -- it is a fact about
         # the wall, not a total over the ends we kept. But when re-keying
@@ -1286,7 +1321,8 @@ def trim_to_start(document: dict, start_s: float | None) -> dict:
             # detected one does, so that is what it is now compared against.
             # Two totals already in the document; nothing re-reads the video.
             if board.get("final") is not None:
-                agrees = board["final"] == game["detected"]["final"]
+                agrees = board_agrees(board["final"], game["detected"]["final"],
+                                      board_handicap(board))
                 block["agrees_with_detection"] = agrees
                 for end in game["ends"]:
                     end["scoreboard_agrees"] = agrees
@@ -1337,7 +1373,8 @@ def apply_entered_scores(document: dict, entries: dict | None) -> dict:
                 filled.append(end["number"])
         if not filled:
             continue
-        rebuilt = build_game(game["index"], game["start_s"], game["end_s"], ends, fmt=fmt)
+        rebuilt = build_game(game["index"], game["start_s"], game["end_s"], ends, fmt=fmt,
+                             handicap=board_handicap(game.get("scoreboard")))
         rebuilt.pop("teams", None)
         known = bool(rebuilt["ends"]) and all(e.get("score") is not None
                                               for e in rebuilt["ends"])

@@ -1782,3 +1782,82 @@ class TestWallClock:
                                       clock=self.CLOCK, wall_started=1_000_000.0)
         shot = doc["games"][0]["ends"][0]["shots"][0]
         assert shot["t_video_s"] < 0 and shot["youtube_url"] is None
+
+
+class TestHandicap:
+    """Friday's handicapped games start a team on its H card's slot. The board
+    reports it (`BoardScores.handicap`); the running score starts from it, and
+    the game records it so the chart can show it before end 1."""
+
+    HC = {"red": 3, "yellow": 0}
+
+    def _ends(self):
+        return [
+            timeline.build_end(1, "top", 0.0, 10.0, [], board_score={"red": 1, "yellow": 0}),
+            timeline.build_end(2, "bottom", 10.0, 20.0, [], board_score={"red": 0, "yellow": 2}),
+        ]
+
+    def test_the_running_score_starts_from_the_handicap(self):
+        board = SB.BoardScores(
+            per_end={1: {"red": 1, "yellow": 0}, 2: {"red": 0, "yellow": 2}},
+            unread_ends=(), final={"red": 4, "yellow": 2}, handicap=self.HC)
+        game = timeline.build_game(0, 0.0, 20.0, self._ends(), board=board)
+        assert game["handicap"] == {"red": 3, "yellow": 0}
+        assert game["ends"][0]["running"] == {"red": 4, "yellow": 0}
+        assert game["ends"][1]["running"] == {"red": 4, "yellow": 2}
+        assert game["final"] == {"red": 4, "yellow": 2}
+
+    def test_a_handicap_can_be_handed_in_without_a_board(self):
+        """`trim_to_start` and `apply_entered_scores` rebuild from the
+        document, where only the scoreboard block remembers the handicap."""
+        game = timeline.build_game(0, 0.0, 20.0, self._ends(), handicap=self.HC)
+        assert game["handicap"] == self.HC
+        assert game["ends"][1]["running"] == {"red": 4, "yellow": 2}
+
+    def test_no_handicap_is_none_and_changes_nothing(self):
+        board = SB.BoardScores(
+            per_end={1: {"red": 1, "yellow": 0}, 2: {"red": 0, "yellow": 2}},
+            unread_ends=(), final={"red": 1, "yellow": 2})
+        game = timeline.build_game(0, 0.0, 20.0, self._ends(), board=board)
+        assert game["handicap"] is None
+        assert game["ends"][1]["running"] == {"red": 1, "yellow": 2}
+        assert timeline.build_game(0, 0.0, 20.0, self._ends())["handicap"] is None
+
+    def test_the_board_block_carries_it(self):
+        assert timeline.board_handicap({"handicap": self.HC}) == self.HC
+        assert timeline.board_handicap({"handicap": {"red": 0, "yellow": 0}}) is None
+        assert timeline.board_handicap({}) is None
+        assert timeline.board_handicap(None) is None
+
+    def test_agreement_with_detection_leaves_the_handicap_out(self):
+        """The stones never saw the handicap; the board's final includes it."""
+        assert timeline.board_agrees({"red": 4, "yellow": 2},
+                                     {"red": 1, "yellow": 2}, self.HC) is True
+        assert timeline.board_agrees({"red": 4, "yellow": 2},
+                                     {"red": 4, "yellow": 2}, self.HC) is False
+        assert timeline.board_agrees({"red": 1, "yellow": 2},
+                                     {"red": 1, "yellow": 2}, None) is True
+        assert timeline.board_agrees(None, {"red": 1, "yellow": 2}, None) is None
+
+    def test_the_trim_keeps_the_handicap(self):
+        t = TestTheBoardScoreFollowsTheEndItActuallyIs()
+        doc = t._doc()
+        doc["games"][0]["scoreboard"]["handicap"] = {"red": 0, "yellow": 2}
+        doc["games"][0]["scoreboard"]["final"] = {"red": 2, "yellow": 3}
+        got = timeline.trim_to_start(doc, 1440.0)
+        g = got["games"][0]
+        assert g["handicap"] == {"red": 0, "yellow": 2}
+        assert [e["running"] for e in g["ends"]] == [
+            {"red": 0, "yellow": 3}, {"red": 2, "yellow": 3},
+        ]
+        assert g["final"] == {"red": 2, "yellow": 3}
+
+    def test_entered_scores_keep_the_handicap(self):
+        doc = TestEnteredScores.game([{"red": 1, "yellow": 0}, None])
+        doc["games"][0]["scoreboard"]["handicap"] = {"red": 0, "yellow": 1}
+        out = timeline.apply_entered_scores(doc, {"2": {"red": 0, "yellow": 2}})
+        g = out["games"][0]
+        assert g["handicap"] == {"red": 0, "yellow": 1}
+        assert g["ends"][0]["running"] == {"red": 1, "yellow": 1}
+        assert g["ends"][1]["running"] == {"red": 1, "yellow": 3}
+        assert g["final"] == {"red": 1, "yellow": 3}
