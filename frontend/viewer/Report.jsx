@@ -63,7 +63,9 @@ const showsScores = (table, entry) => table.status === "ok"
 
 function ByEnd({ table, names, entry }) {
   const { ends, total, status } = table;
-  const span = ends.length + 2;
+  // Friday's H card: the score each team started on, before end 1.
+  const hc = table.handicap;
+  const span = ends.length + 2 + (hc ? 1 : 0);
   const rowsFor = cells => COLORS.map(c => (
     <tr key={c}>
       <th scope="row"><Team c={c} names={names} /></th>
@@ -76,6 +78,7 @@ function ByEnd({ table, names, entry }) {
         <thead>
           <tr>
             <td />
+            {hc ? <th scope="col" title="Handicap: the score each team started on">H</th> : null}
             {ends.map(e => <th key={e.number} scope="col">End {e.number}</th>)}
             <th scope="col">Total</th>
           </tr>
@@ -93,6 +96,7 @@ function ByEnd({ table, names, entry }) {
             </tr>
           ) : rowsFor(c => (
             <>
+              {hc ? <td className="handicap">{hc[c]}</td> : null}
               {ends.map(e => (
                 <td key={e.number}>
                   {e.hammer === c ? <Hammer /> : null}
@@ -107,6 +111,7 @@ function ByEnd({ table, names, entry }) {
           <tr className="blk"><th colSpan={span}>Shooting</th></tr>
           {rowsFor(c => (
             <>
+              {hc ? <td /> : null}
               {ends.map(e => (
                 <td key={e.number}
                     className={e.shooting[c] == null ? "none"
@@ -120,6 +125,7 @@ function ByEnd({ table, names, entry }) {
           <tr className="blk"><th colSpan={span}>Thinking time</th></tr>
           {rowsFor(c => (
             <>
+              {hc ? <td /> : null}
               {ends.map(e => <td key={e.number}>{clockText(e.thinking[c])}</td>)}
               <td className="tot">{clockText(total.thinking[c])}</td>
             </>
@@ -138,6 +144,7 @@ function ByEndKey({ table, live, entry }) {
   return (
     <div className="rpt-key">
       {ok ? <span><Hammer />had the hammer</span> : null}
+      {ok && table.handicap ? <span>H handicap (starting score)</span> : null}
       {table.ends.some(e => e.entered) ? <span><u className="entered">3</u> entered by hand</span> : null}
       {ok && unread.length && entry?.signIn ? <span>sign in to add missing scores</span> : null}
       {table.status === "withheld" && showsScores(table, entry)

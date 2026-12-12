@@ -5282,6 +5282,29 @@ class TestTheReportByEnd:
         assert got[1]["score"] == {"red": 5, "yellow": 0} and got[1]["complete"] is True
 
 
+    def test_a_handicapped_game_totals_from_its_handicap(self):
+        """Friday's H card: the chart's total includes the handicap, so the
+        report's must too -- or the two pages name different winners."""
+        d = doc([shot(1, "red", "lead", user_score=4)])
+        first = d["games"][0]["ends"][0]
+        d["games"][0]["ends"] = [{**first, "number": 1, "score": {"red": 1, "yellow": 0},
+                                  "shots": [dict(s) for s in first["shots"]]},
+                                 {**first, "number": 2, "score": {"red": 0, "yellow": 2},
+                                  "shots": [dict(s) for s in first["shots"]]}]
+        d["games"][0]["handicap"] = {"red": 3, "yellow": 0}
+        got = report_js("const t = byEnd(view); out([t.handicap, t.total.score]);", d)
+        assert got == [{"red": "3", "yellow": ""}, {"red": 4, "yellow": 2}]
+
+    def test_a_game_without_a_handicap_has_no_h_column(self):
+        assert report_js("out(byEnd(view).handicap);") is None
+
+    def test_the_report_table_draws_the_h_before_end_one(self):
+        jsx = (Path(__file__).resolve().parents[1]
+               / "frontend/viewer/Report.jsx").read_text()
+        body = jsx[jsx.index("function ByEnd"):]
+        assert "table.handicap" in body or "handicap" in body.split("return (")[0]
+        assert body.index(">H</th>") < body.index("End {e.number}")
+
     def test_an_end_played_before_the_stream_counts_from_the_board(self):
         """10/15 Thursday Mens: the streams came up after end 1, so the first
         end shown is end 2 and end 1's score is the board's alone."""

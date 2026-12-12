@@ -28,7 +28,7 @@
     "frontend/core/playlists.mjs": "b118b071359b74b6ebcc0a5cd838c4a5dae3e6d58c3fb431d22264638d6087f9",
     "frontend/core/practice.mjs": "2346b6f9ae64b3b86943d49071c857b996eb9d1615adf151b888e167496b9a80",
     "frontend/core/practiceshots.mjs": "f3251a451a16472c00852c077ccb25a6ca84de985909cb4145a2477f062c0f1b",
-    "frontend/core/report.mjs": "7bb9374198cdccf4ca7380a72ee620ced50868bdf0f0de19bbc87a4dd4480aaa",
+    "frontend/core/report.mjs": "298afebf5967280ea60d2b77b0cceffda9b0e3b275151500c196f48a80a1e760",
     "frontend/core/rocklines.mjs": "4427b60c347e5e102396a90041dca59935a58ee4cd2cbf9921434f2f12672ee1",
     "frontend/core/shotclip.mjs": "9733a9280cd2f9b9741c33ed466507de81d998ff15c2f35985f0cff1df5ee34a",
     "frontend/core/shots.mjs": "aa7893ac6139f94e961df6fa503f0f387d743af36b6c6fe943c36606539441d2",
@@ -99,7 +99,7 @@
     "frontend/viewer/NameBox.jsx": "b3d5db36376c90674ffa7f329a092db110e27f878e3b17266816f37b883f6246",
     "frontend/viewer/Pager.jsx": "3e750b495fffda8fd24ebf00f3f0dd928b1ea2b202ad560f532643c672693df7",
     "frontend/viewer/Played.jsx": "44747320d7185f20e4706741dbbccbd625e704e3287df792495f80697486be79",
-    "frontend/viewer/Report.jsx": "6836f45b6cbd915b04c1c6de8c86dc9500c107ddd6d6bd28e61b1b5b06aeb120",
+    "frontend/viewer/Report.jsx": "25686f896f8f994d8726910c0d2b36af7eb40e54828a7e342faa08ff3a51ef6b",
     "frontend/viewer/Sheet.jsx": "29c1f7e0a4c8eecb494c00c858aedbdccbaa3e5592ca723a062baa5fd21eaa6b",
     "frontend/viewer/ShotClip.jsx": "c8e8d06bdeef49d441aacc829dc3f1bbdea505af6d96dc0caa22574570be2786",
     "frontend/viewer/Side.jsx": "9541c6f45ea38200178e1c93222bb73bf243b5a0fb6dd24bd349b155a697491c",
@@ -112,6 +112,6 @@
   },
   "outputs": {
     "src/curling_score/service/static/site.js": "3fabcc9afe0075bd53dda5c876699c038c001eab2f72dfa1d3cfcb5a69433f08",
-    "src/curling_score/viewer/app.js": "fb0d833b78065d37d2682e8ce78d617cb6b9c4ae89bfacf73499ddd62f204234"
+    "src/curling_score/viewer/app.js": "6e04c47268392c88f79755a34b6f6145eb03ce4fe996fded5fd16355bb662d21"
   }
 }

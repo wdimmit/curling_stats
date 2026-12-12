@@ -8,7 +8,7 @@
  */
 import { GROUPS, TYPE, TYPES } from "./constants.mjs";
 import { FOURS, positionText, shortOf } from "./format.mjs";
-import { isGraded } from "./shots.mjs";
+import { handicapCells, isGraded } from "./shots.mjs";
 import { boardReadable } from "./wire.mjs";
 
 const COLORS = ["red", "yellow"];
@@ -116,14 +116,18 @@ export function byEnd(view) {
     };
   });
   const known = [...earlier, ...ends].filter(e => e.score);
+  // A handicapped game's total starts from its H card, as the chart's does.
+  const start = (readable && view.game.handicap) || {};
   return {
     status: !readable ? "predates" : withheld ? "withheld" : "ok",
     boardRead: !!view.game.scoreboard,
+    handicap: readable ? handicapCells(view.game) : null,
     ends,
     earlier,
     total: {
       score: known.length
-        ? Object.fromEntries(COLORS.map(c => [c, known.reduce((n, e) => n + (e.score[c] || 0), 0)]))
+        ? Object.fromEntries(COLORS.map(c => [c, known.reduce((n, e) => n + (e.score[c] || 0),
+                                                             start[c] || 0)]))
         : null,
       complete: ends.length > 0 && known.length === earlier.length + ends.length,
       shooting: { red: pctOf(team.red), yellow: pctOf(team.yellow) },
