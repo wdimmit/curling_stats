@@ -1,7 +1,7 @@
 """Does the card model read Friday's "H" handicap card -- and only it?
 
     python scripts/cards2627/gate_h.py [--harvest DIR] [--out weights.npz]
-        [--epochs 40] [--copies 8] [--json gate_h.json]
+        [--videos A,B] [--skip-final] [--epochs 40] [--copies 8] [--json gate_h.json]
 
 The H exists on one league night so far (12/11, five handicapped games), so
 `gate2627.py`'s night folds cannot measure it: the night holding every H would
@@ -21,7 +21,9 @@ Scored at the shipped `MIN_CONFIDENCE`, per window:
 
 With `--harvest` (the Friday harvest's out dir) the final model also replays
 each game's board the way `read_game_board` walks it -- latest read first, the
-first that `per_end_from_cards` accepts -- and prints it beside the stones.
+first that `per_end_from_cards` accepts -- and prints it beside the stones; each
+fold model replays its own sheet's games, the boards it never trained on.
+`--videos A,B` runs only those folds; `--skip-final` stops after them.
 """
 import argparse
 import collections
@@ -127,6 +129,30 @@ def replay(model, harvest, manifest):
     return out
 
 
+def print_replay(model, harvest, manifest, video=None):
+    """One line per game: the walk-back's board, H first, then each end
+    (* where it differs from the stones). ``video`` limits it to one video's
+    games, so a fold model replays only the games it never saw."""
+    for (sid, gi), (g, got, stones) in replay(model, harvest, manifest).items():
+        if video is not None and g.get("video_id") != video:
+            continue
+        head = f"  {g['title'][:20]} g{gi} {sid[:8]}"
+        if got is None:
+            print(f"{head}: no usable read")
+            continue
+        t, sc = got
+        ends = []
+        for n in range(1, len(g["ends"]) + 1):
+            b = sc.per_end.get(n)
+            if b is None:
+                ends.append("?")
+                continue
+            cell = (f"R{b['red']}" if b["red"] else f"Y{b['yellow']}" if b["yellow"] else "-")
+            ends.append(cell + ("*" if stones.get(n) and stones[n] != b else ""))
+        hc = ",".join(f"{c[0].upper()}{v}" for c, v in sc.handicap.items() if v) or "none"
+        print(f"{head}: t={t:.0f} H {hc} | " + " ".join(ends) + f" | final {sc.final}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -139,6 +165,9 @@ def main():
     ap.add_argument("--manifest", default="datasets/board-cards-friday/manifest.json")
     ap.add_argument("--out", default=None, help="write the final weights here")
     ap.add_argument("--skip-folds", action="store_true")
+    ap.add_argument("--videos", default=None,
+                    help="comma list: run only these videos' folds")
+    ap.add_argument("--skip-final", action="store_true")
     ap.add_argument("--json", default=None)
     args = ap.parse_args()
 
@@ -159,6 +188,8 @@ def main():
 
     if not args.skip_folds:
         for vid in videos:
+            if args.videos and vid not in args.videos.split(","):
+                continue
             train = [r for r in rows if r[2] != vid]
             x = np.concatenate([xb, np.stack([r[0] for r in train])])
             y = np.concatenate([yb, np.array([int(r[1]) for r in train], int)])
@@ -170,7 +201,15 @@ def main():
             print(f"  fold {vid} ({time.time() - t0:.0f}s)", flush=True)
             print(line("  its sheet", result[f"fold_{vid}"]["held"]))
             print(line("  11/20", result[f"fold_{vid}"]["heldout_1120"]), flush=True)
+            if args.harvest:
+                print("  its games' boards, never seen in training:")
+                print_replay(model, args.harvest, args.manifest, video=vid)
+                sys.stdout.flush()
 
+    if args.skip_final:
+        if args.json:
+            json.dump(result, open(args.json, "w"), indent=1)
+        return
     x = np.concatenate([xb, np.stack([r[0] for r in rows])])
     y = np.concatenate([yb, np.array([int(r[1]) for r in rows], int)])
     t0 = time.time()
@@ -186,23 +225,7 @@ def main():
 
     if args.harvest:
         print("\nboard replay, final model (H = handicap; * = differs from the stones):")
-        for (sid, gi), (g, got, stones) in replay(model, args.harvest, args.manifest).items():
-            head = f"  {g['title'][:20]} g{gi} {sid[:8]}"
-            if got is None:
-                print(f"{head}: no usable read")
-                continue
-            t, sc = got
-            ends = []
-            for n in range(1, len(g["ends"]) + 1):
-                b = sc.per_end.get(n)
-                if b is None:
-                    ends.append("?")
-                    continue
-                cell = (f"R{b['red']}" if b["red"] else f"Y{b['yellow']}" if b["yellow"] else "-")
-                ends.append(cell + ("*" if stones.get(n) and stones[n] != b else ""))
-            hc = ",".join(f"{c[0].upper()}{v}" for c, v in sc.handicap.items() if v) or "none"
-            print(f"{head}: t={t:.0f} H {hc} | " + " ".join(ends)
-                  + f" | final {sc.final}")
+        print_replay(model, args.harvest, args.manifest)
     if args.json:
         json.dump(result, open(args.json, "w"), indent=1)
 
