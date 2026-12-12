@@ -1024,14 +1024,18 @@ CONCEDE_MIN_AFTER_S = 120.0
 
 def score_before_last(game, out_ends, scores) -> dict | None:
     """The score going into a game's last end: the board's where it posted
-    every end before it, else what the detector made of them."""
+    every end before it, else what the detector made of them -- either way
+    from the board's handicap, the start an "H" card gives a team."""
     last = out_ends[-1]["number"]
     per_end = {} if scores is None else scores.per_end
+    hc = timeline.board_handicap({"handicap": getattr(scores, "handicap", None)}) or {}
     if all(per_end.get(n) is not None for n in range(1, last)):
-        return {c: sum(per_end[n].get(c, 0) for n in range(1, last)) for c in rules.COLORS}
+        return {c: hc.get(c, 0) + sum(per_end[n].get(c, 0) for n in range(1, last))
+                for c in rules.COLORS}
     if out_ends[0]["number"] != 1:
         return None
-    return {c: sum((e.get("detected_score") or {}).get(c, 0) for e in out_ends[:-1])
+    return {c: hc.get(c, 0) + sum((e.get("detected_score") or {}).get(c, 0)
+                                  for e in out_ends[:-1])
             for c in rules.COLORS}
 
 

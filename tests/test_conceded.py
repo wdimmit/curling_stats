@@ -105,12 +105,13 @@ def full(number):
     return [shot(n, "red" if n % 2 else "yellow") for n in range(1, 17)]
 
 
-def board_5_7():
-    """Red 5, yellow 7 over ends 1-7."""
+def board_5_7(handicap=None):
+    """Red 5, yellow 7 over ends 1-7 -- plus ``handicap``, an H card's start."""
     per_end = {1: {"red": 0, "yellow": 2}, 2: {"red": 1, "yellow": 0}, 3: {"red": 0, "yellow": 2},
                4: {"red": 0, "yellow": 1}, 5: {"red": 3, "yellow": 0}, 6: {"red": 0, "yellow": 2},
                7: {"red": 1, "yellow": 0}}
-    scores = sb.BoardScores(per_end=per_end, unread_ends=(8,), final=None)
+    scores = sb.BoardScores(per_end=per_end, unread_ends=(8,), final=None,
+                            **({"handicap": handicap} if handicap else {}))
     return analyze.BoardRead(got=sb.GameBoard(scores=scores, read_at_s=0.0, reads=1,
                                               board=sb.CardBoard(red=(), yellow=())),
                              scores=scores, block={"per_end": {str(k): v for k, v in per_end.items()}})
@@ -126,6 +127,25 @@ class TestTheGameIsFinished:
         got = analyze.finish_game(game_of(), self.ends(), board_5_7(), format_mod.FOURS,
                                   recorded_s=8 * 900.0 + 850.0 + 3600.0)
         assert got["ends"][-1]["conceded_after"] == 13
+
+    def test_a_handicap_counts_toward_who_is_behind(self):
+        """Friday's H card: red started on 2, so 5-7 on the ends is 7-7 on the
+        board going into the last end -- a tie, which nobody concedes."""
+        got = analyze.finish_game(game_of(), self.ends(), board_5_7({"red": 2, "yellow": 0}),
+                                  format_mod.FOURS, recorded_s=8 * 900.0 + 850.0 + 3600.0)
+        assert "conceded_after" not in got["ends"][-1]
+
+    def test_the_score_going_into_the_last_end_includes_the_handicap(self):
+        ends = self.ends()
+        assert analyze.score_before_last(game_of(), ends, board_5_7({"red": 2, "yellow": 0}).scores) \
+            == {"red": 7, "yellow": 7}
+        # Without a board that posted every end the detector judges, from the
+        # same start.
+        partial = sb.BoardScores(per_end={}, unread_ends=tuple(range(1, 9)), final=None,
+                                 handicap={"red": 0, "yellow": 3})
+        for e in ends[:7]:
+            e["detected_score"] = {"red": 1, "yellow": 0}
+        assert analyze.score_before_last(game_of(), ends, partial) == {"red": 7, "yellow": 3}
 
     def test_a_recording_that_stopped_with_the_end_is_not_a_concession(self):
         """Kozai Draw 5: the club's feed died mid-end at 16:01."""
