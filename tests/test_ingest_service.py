@@ -200,6 +200,19 @@ class TestDownloadBackoff:
         assert not cache.is_blocked_message("Video unavailable")
 
 
+class TestTheWorkerImage:
+    """What the worker's Dockerfile installs for downloading."""
+
+    def test_yt_dlp_brings_its_own_challenge_solver(self):
+        """yt-dlp floats, and each release wants one exact yt-dlp-ejs (the
+        scripts deno runs to solve YouTube's URL challenge). Its ``default``
+        extra pins that version, so installing through it keeps the two in
+        step; a bare ``yt-dlp`` installs no solver, and the media URLs it
+        falls back to draw 403s (12/12: 0.9.0 wanted, none installed)."""
+        df = (Path(__file__).resolve().parents[1] / "Dockerfile.worker").read_text()
+        assert 'pip install -U "yt-dlp[default]>=' in df
+
+
 class TestPrune:
     def _file(self, root, sub, name, size, age_s, now):
         d = root / sub

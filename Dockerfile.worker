@@ -119,8 +119,12 @@ COPY src ./src
 # installed here, in the layer every code change rebuilds: each deploy still
 # picks up the newest release, as it did when all the dependencies lived in
 # this layer. -U because the pot plugin above may have pulled in an older one.
+# [default] for yt-dlp-ejs, the challenge-solver scripts deno runs: each yt-dlp
+# release wants one exact version, which this extra pins, so a newer yt-dlp
+# brings its own. Without them the URL challenge goes unsolved and the
+# downloads 403 as described above deno (12/12: two 403s at a batch's start).
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --no-deps . \
- && pip install -U "yt-dlp>=2026.8.19"
+ && pip install -U "yt-dlp[default]>=2026.8.19"
 VOLUME /data/cache
 CMD ["python", "-m", "curling_score.service.worker"]
