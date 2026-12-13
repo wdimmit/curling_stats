@@ -1045,9 +1045,15 @@ def finish_game(game, out_ends, board: BoardRead | None, fmt,
 
     A finished game -- ``closed``, and recorded ``CONCEDE_MIN_AFTER_S`` past
     its end (``recorded_s``) -- whose last end stopped short may have been
-    conceded (`timeline.concede`)."""
+    conceded (`timeline.concede`). Before that, an end whose missing rocks the
+    filler put in a pause too short for them, followed by a changeover long
+    enough, has them moved after its last rock seen (`timeline.tail_room`)."""
     scores = board.scores if board is not None else None
     board_block_ = board.block if board is not None else None
+    for n in timeline.tail_room(out_ends, fmt):
+        end = next(e for e in out_ends if e["number"] == n)
+        progress(f"  game {game.index + 1} end {n}: {end['moved_to_tail']} rock(s) "
+                 "thrown after its last one seen -- the next end began that much late")
     if (game.closed and out_ends and recorded_s is not None
             and recorded_s - game.end_s >= CONCEDE_MIN_AFTER_S
             and timeline.concede(out_ends[-1], score_before_last(game, out_ends, scores), fmt)):

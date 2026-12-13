@@ -871,6 +871,160 @@ def concede(end: dict, score_before: dict | None, fmt=None) -> bool:
     return True
 
 
+# A pair of blanks the filler put in a pause between two rocks (`shots.Unseen`
+# "gap") says two rocks were thrown in it, so the pause runs some three of the
+# end's intervals; the filler takes 1.7, because where else they could have
+# gone is beyond one end's sight. The next end shows it: its rock 1 comes as
+# much later after this end's last rock seen as the rocks thrown after it took.
+# 11/17 Tuesday Super League sheet 1 end 6: a red flash after a 1.79x pause was
+# charted as rock 16 with 14 and 15 blank; the user: it was rock 14. End 7
+# began 172 s after it stopped, the game's other ends 26-41 s after theirs.
+# Over the hosted charts (12/12) a complete end runs two of its intervals over
+# the game's usual changeover 1.2% of the time; the three ends with this fault
+# ran 2.2, 3.0 and 3.4 over, the gap blanks with an ordinary tail 0.9 at most.
+# With fewer changeovers than this, what is usual is not known.
+TAIL_MIN_CHANGEOVERS = 3
+
+
+def _time(v) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and v == v else None
+
+
+def _upper_median(values: list) -> float:
+    """The middle value, the higher of two -- as `shots._fill_short_end` takes it."""
+    return sorted(values)[len(values) // 2]
+
+
+def _changeover(end: dict, next_end: dict) -> float | None:
+    """Seconds from ``end``'s last rock seen stopping to ``next_end``'s rock 1
+    being thrown; None when either was not seen."""
+    rests = [_time(s.get("t_rest_s")) for s in end.get("shots") or [] if not s.get("missing")]
+    rests = [t for t in rests if t is not None]
+    first = (next_end.get("shots") or [None])[0]
+    if not rests or first is None or first.get("missing"):
+        return None
+    thrown = _time(first.get("t_release_s"))
+    return None if thrown is None else thrown - rests[-1]
+
+
+def _gap_pairs(shots: list, step: float) -> list:
+    """Each pair of gap blanks in ``shots``, with how many rocks the pause it
+    stands in could hold: the pause less one interval of its own, in
+    intervals. A pause without a timed rock on both sides holds whatever it
+    is asked to -- nothing here can say otherwise."""
+    timed = [(i, _time(s.get("t_enter_s"))) for i, s in enumerate(shots)
+             if not s.get("missing")]
+    timed = [(i, t) for i, t in timed if t is not None]
+    out, i = [], 0
+    while i < len(shots):
+        if not (shots[i].get("missing") and shots[i].get("unseen") == "gap"):
+            i += 1
+            continue
+        j = i
+        while j < len(shots) and shots[j].get("missing") and shots[j].get("unseen") == "gap":
+            j += 1
+        before = next((t for k, t in reversed(timed) if k < i), None)
+        after = next((t for k, t in timed if k >= j), None)
+        holds = (float("inf") if before is None or after is None
+                 else (after - before) / step - 1.0)
+        out += [(shots[k:k + 2], holds) for k in range(i, j - 1, 2)]
+        i = j
+    return out
+
+
+def _recharge(end: dict, shot: dict, after: dict | None) -> None:
+    """``shot``'s thinking time afresh, now that ``after`` is the rock before
+    it -- from that rock coming to rest to this one crossing the tee, as
+    `thinking.for_end` reads it -- with the end's clock to match."""
+    started = None if after is None or after.get("missing") else _time(after.get("t_rest_s"))
+    stopped = None if shot.get("missing") else _time(shot.get("t_tee_s"))
+    secs, odd = None, False
+    if started is not None and stopped is not None:
+        secs = stopped - (started + thinking.GRACE_S)
+        odd = secs < 0
+        secs = round(max(secs, 0.0), 2)
+    old = shot.get("thinking_time_s")
+    shot["thinking_time_s"] = secs
+    clock = end.get("thinking_time")
+    if not isinstance(clock, dict):
+        return
+    for value, sign in ((old, -1), (secs, 1)):
+        if value is None:
+            clock["unmeasured_shots"] = clock.get("unmeasured_shots", 0) + sign
+            continue
+        clock["measured_shots"] = clock.get("measured_shots", 0) + sign
+        clock["estimated_shots"] = (clock.get("estimated_shots", 0)
+                                    + sign * bool(shot.get("t_tee_estimated")))
+        if shot.get("color") in rules.COLORS:
+            clock[shot["color"]] = round(clock.get(shot["color"], 0.0) + sign * value, 2)
+    clock["anomalies"] = clock.get("anomalies", 0) + odd
+
+
+def tail_room(ends: list, fmt=None) -> list:
+    """Move a game's gap blanks to the ends of their ends where the quiet after
+    them says that is where the rocks were thrown; returns the numbers of the
+    ends changed.
+
+    A pair moves when the pause it stands in could not hold two rocks and the
+    quiet after the end's last rock seen -- its changeover, less the game's
+    usual -- could, counted in the end's own intervals between rocks, and the
+    blanks already after that rock taking their room first. The pairs in the
+    shortest pauses go first. The end is renumbered as a reordered one is
+    (`_renumber`, the old numbers kept in ``id``), the rock the house was
+    scored from keeps its place in ``scored_from_shot``, and a rock whose
+    predecessor changed has its thinking time charged afresh. A game's last
+    end has no changeover to read and is left as it is; so is every end of a
+    game with fewer than `TAIL_MIN_CHANGEOVERS` known.
+    """
+    fmt = fmt or format_mod.FOURS
+    quiet = [_changeover(a, b) for a, b in zip(ends, ends[1:])]
+    known = [q for q in quiet if q is not None]
+    if len(known) < TAIL_MIN_CHANGEOVERS:
+        return []
+    usual = _upper_median(known)
+    changed = []
+    for end, q in zip(ends, quiet):
+        shots = end.get("shots") or []
+        if q is None or not any(s.get("unseen") == "gap" for s in shots):
+            continue
+        entered = [_time(s.get("t_enter_s")) for s in shots if not s.get("missing")]
+        entered = [t for t in entered if t is not None]
+        steps = [b - a for a, b in zip(entered, entered[1:])]
+        if len(steps) < 2:
+            continue
+        step = _upper_median(steps)
+        if step <= 0:
+            continue
+        last = max(i for i, s in enumerate(shots) if not s.get("missing"))
+        room = (q - usual) / step - sum(1 for s in shots[last + 1:] if s.get("missing"))
+        moving = []
+        for pair, holds in sorted(_gap_pairs(shots, step), key=lambda p: p[1]):
+            if holds >= len(pair) or room < len(pair):
+                break
+            moving += pair
+            room -= len(pair)
+        if not moving:
+            continue
+        number_was = {id(s): s["number"] for s in shots}
+        before = {id(b): a for a, b in zip(shots, shots[1:])}
+        gone = {id(s) for s in moving}
+        reordered = [s for s in shots if id(s) not in gone] + moving
+        for s in moving:
+            s["unseen"] = "tail"
+        _renumber(reordered, end["number"], set(), fmt)
+        for i, s in enumerate(reordered):
+            after = reordered[i - 1] if i else None
+            if before.get(id(s)) is not after:
+                _recharge(end, s, after)
+        scored = end.get("scored_from_shot")
+        end["scored_from_shot"] = next(
+            (s["number"] for s in reordered if number_was[id(s)] == scored), scored)
+        end["shots"] = reordered
+        end["moved_to_tail"] = len(moving)
+        changed.append(end["number"])
+    return changed
+
+
 def apply_overrides(document: dict, overrides: dict) -> dict:
     """Layer hand corrections over the detected timeline.
 
