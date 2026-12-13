@@ -1034,9 +1034,6 @@ def combine_reads(later: CardBoard, earlier) -> tuple:
         # An H is one per row, an end one per board.
         return (color, end) if end == HANDICAP else end
 
-    def shows_after(board, end):
-        return any(c.end is not None and c.end > end for _, c in board.all_cards())
-
     shown = {claim(color, c.end) for color, c in later.all_cards() if c.end is not None}
     gaps = []   # (color, slot, its card in ``later`` or None, earlier reads of it)
     for color in COLORS:
@@ -1071,7 +1068,7 @@ def combine_reads(later: CardBoard, earlier) -> tuple:
         votes = sum(c.end == card.end for c in seen)
         against = sum(
             1 for board in (later, *earlier)
-            if shows_after(board, card.end)
+            if _shows_after(board, card.end)
             and all(c.slot != slot for c in getattr(board, color)))
         if against > votes:
             continue
@@ -1093,6 +1090,67 @@ def combine_reads(later: CardBoard, earlier) -> tuple:
     board = CardBoard(**{color: tuple(rows[color][s] for s in sorted(rows[color]))
                          for color in COLORS})
     return board, filled, disputed
+
+
+def _shows_after(board: CardBoard, end) -> bool:
+    """Whether ``board`` reads a card for an end after ``end``."""
+    return any(c.end is not None and c.end > end for _, c in board.all_cards())
+
+
+def _another_board(earlier: CardBoard, later: CardBoard) -> bool:
+    """Whether ``earlier`` cannot be an earlier read of ``later``'s board.
+
+    Cards are never moved or taken down mid-game, so an earlier read of the
+    same board agrees with every card a later one read confidently: the same
+    end in a slot both read, each end (an H included) in one place, and no
+    end past the latest ``later`` shows except in a slot ``later`` has a card
+    in, unread. A read that breaks one is the last game's board not yet
+    cleared, a card that was moved, or a misread -- no witness either way.
+    """
+    at = {(color, c.slot): c for color, c in later.all_cards()}
+    where = {}
+    for color, c in later.all_cards():
+        if c.end is not None:
+            where.setdefault(c.end, set()).add((color, c.slot))
+    top = later.highest_end()
+    for color, c in earlier.all_cards():
+        if c.end is None:
+            continue
+        mine = at.get((color, c.slot))
+        if mine is not None and mine.end is not None and mine.end != c.end:
+            return True
+        if c.end in where and (color, c.slot) not in where[c.end]:
+            return True
+        if c.end > top and mine is None:
+            return True
+    return False
+
+
+def _disputed_by_later(board: CardBoard, later, everyone) -> bool:
+    """Whether reads taken after ``board``'s own dispute one of its cards.
+
+    A card is disputed by each later read that shows a later end but nothing
+    in the card's slot, and backed by each read that saw it there; it stands
+    as `combine_reads` would fill it -- no read against it, or
+    `CONFIRM_READS` for it and more for than against. Falling back to an
+    earlier board otherwise scores a card the later reads say is not there:
+    a phantom, or the last game's board. ``later`` and ``everyone`` hold only
+    reads that are witnesses at all.
+    """
+    if any(_another_board(board, b) for b in later):
+        return True
+    for color, c in board.all_cards():
+        if c.end is None:
+            continue
+        against = sum(1 for b in later if _shows_after(b, c.end)
+                      and all(x.slot != c.slot for x in getattr(b, color)))
+        if not against:
+            continue
+        votes = sum(1 for b in everyone
+                    if any(x.slot == c.slot and x.end == c.end for x in getattr(b, color)))
+        if votes < CONFIRM_READS or votes <= against:
+            return True
+    return False
 
 
 def _blank_ends(board: CardBoard) -> bool:
@@ -1123,13 +1181,20 @@ def _contradicts_itself(board: CardBoard) -> bool:
 def _latest_usable(got, n_ends, floor_s):
     """The latest read in ``got`` (``(t, CardBoard)``, latest first) that
     `per_end_from_cards` accepts once `combine_reads` has filled it from the
-    reads before it, with no gap in dispute, or None. Reads before
-    ``floor_s``, and reads that `_contradicts_itself`, are never witnesses."""
+    reads before it, with no gap in dispute and, for any but the latest, no
+    card the reads after it dispute (`_disputed_by_later`); or None. Reads
+    before ``floor_s``, reads that `_contradicts_itself`, and reads of
+    `_another_board` are never witnesses."""
+    witnesses = [(s, b) for s, b in got if not _contradicts_itself(b)]
     for i, (t, board) in enumerate(got):
         earlier = [b for s, b in got[i + 1:]
-                   if s >= floor_s and not _contradicts_itself(b)]
+                   if s >= floor_s and not _contradicts_itself(b)
+                   and not _another_board(b, board)]
         combined, filled, disputed = combine_reads(board, earlier)
         if disputed:
+            continue
+        if i and _disputed_by_later(combined, [b for s, b in witnesses if s > t],
+                                    [b for _, b in witnesses]):
             continue
         try:
             scores = per_end_from_cards(combined, n_ends)

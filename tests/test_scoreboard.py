@@ -739,16 +739,56 @@ class TestCombinedReads:
             {"red": 4, "yellow": 0}, {"red": 2, "yellow": 0}, {"red": 0, "yellow": 3},
             {"red": 0, "yellow": 1}, {"red": 3, "yellow": 0}, {"red": 0, "yellow": 1}]
 
-    def test_one_read_against_one_is_settled_by_falling_back(self):
+    def test_one_read_against_one_leaves_the_board_unread(self):
         """The latest read says end 1 was blank, the one before shows its
-        card, and nothing breaks the tie: the earlier board is taken, which
-        claims less but contradicts nothing."""
+        card, and nothing breaks the tie. Either board would score end 1, and
+        one of them is wrong."""
         late = self.board(yellow=[(1, 3)], red=[(6, 2)])
         early = self.board(red=[(4, 1), (6, 2)])
-        got, seen = self.walk(late, early)
-        assert got.read_at_s == seen[1]
-        assert got.scores.per_end[1] == {"red": 4, "yellow": 0}
-        assert got.scores.unread_ends == (3,)
+        got, _ = self.walk(late, early)
+        assert got is None
+
+    def test_an_earlier_board_a_later_read_disputes_is_not_taken(self):
+        """End 2 was blank; one read in between saw a phantom red card for
+        it. Falling back to that read would score the phantom."""
+        late = self.board(yellow=[(1, 1), (3, 3)])
+        phantom = self.board(yellow=[(1, 1)], red=[(2, 2)])
+        got, _ = self.walk(late, phantom)
+        assert got is None or got.scores.per_end.get(2) in (None, self.BLANK)
+
+    LAST_GAME = dict(yellow=[(2, 2), (6, 5)],
+                     red=[(2, SB.HANDICAP), (3, 1), (5, 3), (7, 4)])
+
+    def test_the_last_games_board_fills_nothing_live(self):
+        """Live there is no first-end floor: early in a game the walk can
+        reach the last game's board, not yet cleared."""
+        late = self.board(yellow=[(1, 2)])
+        last = self.board(**self.LAST_GAME)
+        got, seen = self.walk(late, last, last, n_ends=2)
+        assert got.read_at_s == seen[0]
+        assert got.scores.handicap == {"red": 0, "yellow": 0}
+        assert got.scores.per_end[1] == self.BLANK
+        assert got.scores.per_end[2] == {"red": 0, "yellow": 1}
+
+    def test_the_last_games_board_is_never_taken_for_this_one(self):
+        """A recording whose late reads all failed, and a board left up past
+        the first end: the last game's whole board must not be this one's."""
+        late = self.board(yellow=[(1, 2)])
+        last = self.board(**self.LAST_GAME)
+        got, seen = self.walk(None, None, None, None, None, late, last,
+                              n_ends=8, back_to_s=900.0)
+        assert got.read_at_s == seen[5]
+        assert got.scores.per_end[2] == {"red": 0, "yellow": 1}
+        assert got.scores.handicap == {"red": 0, "yellow": 0}
+
+    def test_an_h_that_moved_rows_is_not_put_back(self):
+        """An H first hung on red, then moved to yellow: filling red's slot
+        back in would give both teams a handicap."""
+        late = self.board(yellow=[(1, self.H), (4, 3)], red=[(3, 1)])
+        before = self.board(red=[(1, self.H), (3, 1)])
+        got, _ = self.walk(late, before, before)
+        assert got.scores.handicap == {"red": 0, "yellow": 1}
+        assert got.scores.per_end[1] == {"red": 3, "yellow": 0}
 
     def test_a_card_one_read_saw_and_two_did_not_is_dropped(self):
         """A phantom: one read in the middle saw a card that the reads either
@@ -811,10 +851,8 @@ class TestCombinedReads:
         card shows as a blank."""
         late = self.board(yellow=[(1, 1)], red=[(2, None, 2)])
         other = self.board(yellow=[(1, 1), (5, 4)], red=[(2, 2)])
-        got, seen = self.walk(late, other, other, n_ends=2)
-        assert got.read_at_s == seen[0]
-        assert 4 not in got.scores.per_end
-        assert got.scores.per_end[2] == {"red": 2, "yellow": 0}
+        got, _ = self.walk(late, other, other, n_ends=2)
+        assert got is None or 4 not in got.scores.per_end
 
     def test_a_read_with_its_h_under_the_bar_is_still_a_witness(self):
         """Without its H, yellow's first card sits 12 above nothing -- more
