@@ -585,6 +585,7 @@ def board_for_game(path, game, progress=log.info, *,
     progress(
         f"  game {game.index + 1}: board says {scores.final} "
         f"in {got.reads} read(s)"
+        + (f", {got.filled} card(s) from earlier reads" if got.filled else "")
         + (f", ends {list(scores.unread_ends)} not posted"
            if scores.unread_ends else "")
     )

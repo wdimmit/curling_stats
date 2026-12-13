@@ -15,7 +15,7 @@ back unread. (Whether cards are showing at all does decide where one game ends
 and the next begins; see ``game/boardsplit.py``.)
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from curling_score.geometry import constants as C
 
@@ -502,13 +502,24 @@ def read_digit(glyph) -> tuple:
     several classes, so its top probability collapses towards uniform, which
     is exactly the signal to refuse it below `MIN_CONFIDENCE`.
     """
+    digit, conf = classify_digit(glyph)
+    return (digit if conf >= MIN_CONFIDENCE else None), conf
+
+
+def classify_digit(glyph) -> tuple:
+    """The classifier's top class for a glyph and its probability, ungated.
+
+    ``(None, 0.0)`` with no glyph. `read_digit` is this behind
+    `MIN_CONFIDENCE`; `read_cards` keeps the top class of a card under the bar
+    as its `Card.guess`.
+    """
     if glyph is None or glyph.size < 4:
         return None, 0.0
     from curling_score.game import digits as D  # deferred: digits imports
                                                   # this module at load time
 
     digit, conf = D.load_default_model().predict(glyph)
-    return (digit if conf >= MIN_CONFIDENCE else None), conf
+    return (None if digit is None else int(digit)), float(conf)
 
 
 def _row_boxes(gray, row_bounds, slot_x, half_w):
@@ -579,6 +590,11 @@ class Card:
     slot: int           # the cumulative score this card marks
     end: "int | None"   # the end that produced it; None when not read
     confidence: float
+    # The classifier's top class whatever its confidence: ``end`` when that
+    # was read, and for a card under `MIN_CONFIDENCE` the one thing it might
+    # be. Never scored on its own; `read_game_board` lets an earlier
+    # confident read of the same slot confirm it.
+    guess: "int | None" = None
 
 
 @dataclass(frozen=True)
@@ -616,8 +632,9 @@ def read_cards(image, geom: BoardGeometry) -> CardBoard:
     for color, slots in (("yellow", present.yellow), ("red", present.red)):
         cards = []
         for slot in sorted(slots):
-            end, confidence = read_digit(_card_glyph(gray, geom, color, slot))
-            cards.append(Card(slot=slot, end=end, confidence=confidence))
+            guess, confidence = classify_digit(_card_glyph(gray, geom, color, slot))
+            end = guess if confidence >= MIN_CONFIDENCE else None
+            cards.append(Card(slot=slot, end=end, confidence=confidence, guess=guess))
         out[color] = tuple(cards)
     return CardBoard(yellow=out["yellow"], red=out["red"])
 
@@ -904,8 +921,10 @@ def median_frame(frames):
 
 # The board accumulates and never resets mid-game, so one good late read
 # encodes the whole game. The sampler therefore walks BACKWARDS from just
-# before the game's end and stops at the first usable state, rather than
-# sweeping the whole game or looking for a late posting after `end_s`.
+# before the game's end and stops at the latest usable state, rather than
+# sweeping the whole game or looking for a late posting after `end_s`. A card
+# stays where it was hung, so a read's gaps -- a card under `MIN_CONFIDENCE`,
+# or one it missed -- are filled from the earlier reads (`combine_reads`).
 # Looking past `end_s` is unsafe: the board is cleared for the next game and
 # then repopulated by it, so a later read risks being silently attributed to
 # this one. The price is that a final end posted right at the buzzer can be
@@ -924,6 +943,7 @@ class GameBoard:
     read_at_s: float
     reads: int
     board: CardBoard
+    filled: int = 0     # cards in ``board`` taken from earlier reads
 
 
 def read_cards_at(video, t_seconds, window_s=90.0, max_frames=40):
@@ -975,6 +995,88 @@ def read_cards_at(video, t_seconds, window_s=90.0, max_frames=40):
     return read_cards(image, geom)
 
 
+# Two reads have to agree before `combine_reads` fills a gap. A gap's own best
+# guess counts as one, so a card read under the bar needs one earlier confident
+# read to confirm it, and a card the read missed outright needs two.
+CONFIRM_READS = 2
+
+
+def combine_reads(later: CardBoard, earlier) -> tuple:
+    """``later`` with its gaps filled from ``earlier`` (latest first), and how
+    many cards that filled.
+
+    A hung card stays put until the board is cleared for the next game, so an
+    earlier read of the same game still describes every card it saw. A slot
+    ``later`` read confidently is kept whatever came before -- a later read
+    wins. A slot it read under the bar, or missed, takes the latest earlier
+    confident read of that slot when `CONFIRM_READS` reads agree on it, the
+    slot's own `Card.guess` counting as one.
+
+    Fails closed: no gap is filled with an end the later read already shows
+    elsewhere (a card that was moved), nor with an end two gaps both claim.
+    ``earlier`` has to be this game's reads only; the caller keeps the last
+    game's board out.
+    """
+    rows = {color: {c.slot: c for c in getattr(later, color)} for color in COLORS}
+
+    def claim(color, end):
+        # An H is one per row, an end one per board.
+        return (color, end) if end == HANDICAP else end
+
+    shown = {claim(color, c.end) for color, c in later.all_cards() if c.end is not None}
+    proposed = {}
+    for color in COLORS:
+        witnesses = {}
+        for board in earlier:
+            for c in getattr(board, color):
+                if c.end is not None:
+                    witnesses.setdefault(c.slot, []).append(c)
+        for slot, seen in sorted(witnesses.items()):
+            mine = rows[color].get(slot)
+            if mine is not None and mine.end is not None:
+                continue
+            card = seen[0]
+            votes = (sum(c.end == card.end for c in seen)
+                     + (mine is not None and mine.guess == card.end))
+            if votes >= CONFIRM_READS and claim(color, card.end) not in shown:
+                proposed[color, slot] = card
+    claims = {}
+    for (color, _), card in proposed.items():
+        key = claim(color, card.end)
+        claims[key] = claims.get(key, 0) + 1
+    filled = 0
+    for (color, slot), card in proposed.items():
+        if claims[claim(color, card.end)] == 1:
+            rows[color][slot] = card
+            filled += 1
+    board = CardBoard(**{color: tuple(rows[color][s] for s in sorted(rows[color]))
+                         for color in COLORS})
+    return board, filled
+
+
+def _blank_ends(board: CardBoard) -> bool:
+    """Whether the board passes over an end: one with no card below its
+    highest. A missed card looks exactly like that."""
+    ends = {c.end for _, c in board.all_cards()}
+    return any(e not in ends for e in range(1, board.highest_end()))
+
+
+def _latest_usable(got, n_ends, floor_s):
+    """The latest read in ``got`` (``(t, CardBoard)``, latest first) that
+    `per_end_from_cards` accepts once `combine_reads` has filled it from the
+    reads before it, or None. Reads before ``floor_s`` are never witnesses."""
+    for i, (t, board) in enumerate(got):
+        earlier = [b for s, b in got[i + 1:] if s >= floor_s]
+        combined, filled = combine_reads(board, earlier)
+        try:
+            scores = per_end_from_cards(combined, n_ends)
+        except ScoreboardError:
+            continue
+        return GameBoard(scores=scores, read_at_s=t, reads=0, board=combined,
+                         filled=filled)
+    return None
+
+
 def read_game_board(video, start_s, end_s, n_ends, *, read_at=None,
                     back_to_s=None):
     """The latest usable board state for one game, or None.
@@ -985,11 +1087,19 @@ def read_game_board(video, start_s, end_s, n_ends, *, read_at=None,
     misattributed, and shows up as a trailing unread end.
 
     A read is "usable" when the board is found, `is_readable` passes, the
-    card set is not blank, and `per_end_from_cards` does not raise. Raising
-    (a `ScoreboardError`) means the board contradicted itself -- two teams
-    scoring one end, or a team's total going backwards -- which is how a
+    card set is not blank, and `per_end_from_cards` does not raise once
+    `combine_reads` has filled its gaps from the reads taken before it.
+    Raising (a `ScoreboardError`) means the board contradicted itself -- two
+    teams scoring one end, or a team's total going backwards -- which is how a
     misread digit or a phantom card surfaces; the response is to step back
     and try another time, never to patch the reading up.
+
+    Where the walk stops: at the latest read when it is usable and passes over
+    no end. Otherwise it takes up to `CONFIRM_READS` more reads behind the
+    latest usable one, since those are what can confirm a doubtful card or
+    find a missed one -- a missed card looks just like a blank end. 11/13
+    sheet 2: late in the game the H card read as an H, but under the bar, and
+    a single-read walk fell back two ends.
 
     ``n_ends`` is a stopping hint only, passed straight through to
     `per_end_from_cards`: it says whether another read is worth spending, but
@@ -998,7 +1108,8 @@ def read_game_board(video, start_s, end_s, n_ends, *, read_at=None,
     ``back_to_s``, when given, lets the walk go on past `MAX_BOARD_READS`, a
     read every `BOARD_STEP_S`, back as far as that: a mid-game board with its
     later ends unread beats none. A recording passes the end of the game's
-    first end -- before it, the board is blank or still the last game's. 10/01
+    first end -- before it, the board is blank or still the last game's, so
+    no read before it fills a gap, and the extra reads stop there too. 10/01
     Thursday Morning sheet 2 had nothing usable in its last 25 minutes, where
     the stream stopped, but the board read cleanly at end 3.
 
@@ -1007,21 +1118,24 @@ def read_game_board(video, start_s, end_s, n_ends, *, read_at=None,
     without decoding any video.
     """
     read_at = read_at or (lambda t: read_cards_at(video, t))
+    floor_s = start_s if back_to_s is None else max(start_s, back_to_s)
+    tried, got, best = [], [], None
     t = end_s - BOARD_LEAD_S
-    reads = 0
     while True:
-        reads += 1
-        if t < start_s or (reads > MAX_BOARD_READS
+        if t < start_s or (len(tried) >= MAX_BOARD_READS
                            and (back_to_s is None or t < back_to_s)):
             break
+        if best is not None:
+            behind = sum(s < best.read_at_s for s in tried)
+            if t < floor_s or behind >= CONFIRM_READS:
+                break
+        tried.append(t)
         board = read_at(t)
         if board is not None and not board.is_blank():
-            try:
-                scores = per_end_from_cards(board, n_ends)
-            except ScoreboardError:
-                scores = None
-            if scores is not None:
-                return GameBoard(scores=scores, read_at_s=t,
-                                  reads=reads, board=board)
+            got.append((t, board))
+            best = _latest_usable(got, n_ends, floor_s)
+            if (best is not None and best.read_at_s == got[0][0]
+                    and not _blank_ends(best.board)):
+                break
         t -= BOARD_STEP_S
-    return None
+    return None if best is None else replace(best, reads=len(tried))

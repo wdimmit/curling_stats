@@ -346,6 +346,26 @@ class TestReadCards:
         assert board.is_blank()
         assert SB.cumulative(board) == {"yellow": 0, "red": 0}
 
+    def test_a_card_read_under_the_bar_keeps_its_best_guess(self, known_frame, monkeypatch):
+        """The guess is what lets a later read's doubtful card be confirmed by
+        an earlier confident one (`read_game_board`)."""
+        from curling_score.game import digits as D
+
+        class Unsure:
+            def predict(self, glyph):
+                return 3, 0.99
+
+        monkeypatch.setattr(D, "load_default_model", lambda: Unsure())
+        img = known_frame("board_sheet2_t11000.png")
+        board = SB.read_cards(img, SB.find_board(img))
+        assert board.yellow
+        assert all(c.end is None and c.guess == 3 for c in board.yellow)
+
+    def test_a_confident_card_guesses_what_it_reads(self, known_frame):
+        img = known_frame("board_sheet2_t11000.png")
+        board = SB.read_cards(img, SB.find_board(img))
+        assert all(c.guess == c.end for _, c in board.all_cards())
+
     def test_highest_end_ignores_cards_whose_digit_was_refused(self, known_frame):
         """An unread digit cannot extend how far the board is known to go."""
         board = SB.CardBoard(
@@ -625,6 +645,133 @@ class TestReadGameBoard:
                                  read_at=lambda t: self.board(yellow=[(1, 1)]))
         assert got.scores.unread_ends == (2, 3, 4)
         assert got.scores.final is None
+
+
+class TestCombinedReads:
+    """A hung card stays put until the board is cleared for the next game, so
+    a read's gaps -- a card read under the bar, or one it missed outright --
+    can be filled from earlier reads of the same game. Two reads have to agree
+    before a gap is filled, the gap's own best guess counting as one, and an
+    earlier read never overrules what a later one read confidently."""
+
+    H = SB.HANDICAP
+
+    def board(self, yellow=(), red=()):
+        """Cards as (slot, end), or (slot, None, guess) for one read under the
+        bar whose best guess was ``guess``."""
+        def card(spec):
+            slot, end, *guess = spec
+            if end is None:
+                return SB.Card(slot, None, 0.99, guess=guess[0] if guess else None)
+            return SB.Card(slot, end, 1.0, guess=end)
+        return SB.CardBoard(yellow=tuple(card(c) for c in yellow),
+                            red=tuple(card(c) for c in red))
+
+    def walk(self, *boards, end_s=3000.0, n_ends=3, **kw):
+        """Read ``boards`` latest first, then nothing."""
+        seen, queue = [], list(boards)
+
+        def read_at(t):
+            seen.append(t)
+            return queue.pop(0) if queue else None
+
+        return SB.read_game_board("v", 0.0, end_s, n_ends, read_at=read_at, **kw), seen
+
+    BLANK = {"red": 0, "yellow": 0}
+
+    def test_an_h_read_under_the_bar_is_taken_from_an_earlier_read(self):
+        """11/13 sheet 2: late in the game the H still read as an H, but at
+        0.992-0.9999, under the bar, and the walk fell back to a read two
+        ends older."""
+        late = self.board(yellow=[(1, None, self.H), (2, 1)], red=[(2, 2), (4, 3)])
+        early = self.board(yellow=[(1, self.H), (2, 1)], red=[(2, 2)])
+        got, seen = self.walk(late, early)
+        assert got.read_at_s == seen[0]
+        assert got.scores.per_end[3] == {"red": 2, "yellow": 0}
+        assert got.scores.handicap == {"red": 0, "yellow": 1}
+        assert got.board.yellow[0].end == self.H
+        assert len(seen) == 2
+
+    def test_a_guess_with_no_confident_read_behind_it_fills_nothing(self):
+        late = self.board(yellow=[(1, None, self.H), (2, 1)], red=[(2, 2), (4, 3)])
+        got, _ = self.walk(late, late, late, late, late, late)
+        assert got is None
+
+    def test_two_earlier_reads_overrule_a_misread_guess(self):
+        """11/20 sheet 4: late in the game red's end-2 card read as a 1 under
+        the bar; the reads before it all had it as a 2."""
+        late = self.board(yellow=[(1, 1), (5, 3)], red=[(3, None, 1)])
+        early = self.board(yellow=[(1, 1)], red=[(3, 2)])
+        got, seen = self.walk(late, early, early)
+        assert got.read_at_s == seen[0]
+        assert got.scores.per_end[2] == {"red": 3, "yellow": 0}
+        assert got.scores.per_end[3] == {"red": 0, "yellow": 4}
+
+    def test_one_earlier_read_cannot_overrule_a_guess(self):
+        late = self.board(yellow=[(1, 1), (5, 3)], red=[(3, None, 1)])
+        early = self.board(yellow=[(1, 1)], red=[(3, 2)])
+        got, seen = self.walk(late, early)
+        assert got.read_at_s == seen[1]
+        assert got.scores.unread_ends == (3,)
+
+    def test_a_card_the_latest_read_missed_is_taken_from_two_earlier_reads(self):
+        """11/20 sheet 3: the latest read missed red's end-1 card, which made
+        end 1 blank and gave red six in end 2."""
+        late = self.board(yellow=[(1, 3)], red=[(6, 2)])
+        early = self.board(red=[(4, 1), (6, 2)])
+        got, seen = self.walk(late, early, early)
+        assert got.read_at_s == seen[0]
+        assert got.scores.per_end[1] == {"red": 4, "yellow": 0}
+        assert got.scores.per_end[2] == {"red": 2, "yellow": 0}
+        assert got.scores.per_end[3] == {"red": 0, "yellow": 1}
+
+    def test_one_earlier_read_cannot_add_a_missing_card(self):
+        late = self.board(yellow=[(1, 3)], red=[(6, 2)])
+        early = self.board(red=[(4, 1), (6, 2)])
+        got, _ = self.walk(late, early)
+        assert got.scores.per_end[1] == self.BLANK
+
+    def test_a_blank_end_is_checked_against_two_earlier_reads(self):
+        """A missed card looks just like a blank end, so a blank costs two
+        more reads; a board with none still costs one."""
+        b = self.board(yellow=[(1, 1), (2, 3)])
+        got, seen = self.walk(b, b, b, b)
+        assert len(seen) == 3
+        assert got.read_at_s == seen[0]
+        assert got.scores.per_end[2] == self.BLANK
+
+    def test_an_earlier_read_never_overrules_a_later_confident_one(self):
+        late = self.board(yellow=[(1, 1), (2, 4)], red=[(3, 2)])
+        early = self.board(yellow=[(1, 1)], red=[(3, 3)])
+        got, _ = self.walk(late, early, early, n_ends=4)
+        assert got.scores.per_end[2] == {"red": 3, "yellow": 0}
+        assert got.scores.per_end[3] == self.BLANK
+
+    def test_a_card_that_moved_is_not_counted_twice(self):
+        """A card hung in the wrong slot and moved: the end is already on the
+        later board, so the earlier slot is not added back."""
+        late = self.board(yellow=[(1, 1), (5, 4)], red=[(2, 2)])
+        early = self.board(yellow=[(1, 1), (4, 4)], red=[(2, 2)])
+        got, _ = self.walk(late, early, early, n_ends=4)
+        assert [c.slot for c in got.board.yellow] == [1, 5]
+        assert got.scores.per_end[4] == {"red": 0, "yellow": 4}
+
+    def test_two_slots_claiming_one_end_fill_neither(self):
+        late = self.board(yellow=[(1, 1), (4, 3)])
+        early = self.board(yellow=[(1, 1)], red=[(2, 2), (3, 2)])
+        got, _ = self.walk(late, early, early)
+        assert got.board.red == ()
+        assert got.scores.per_end[2] == self.BLANK
+
+    def test_no_read_before_the_first_end_is_a_witness(self):
+        """Before the first end is over the board can still be the last
+        game's, and its cards are not this game's."""
+        late = self.board(yellow=[(1, 1), (3, 3)])
+        last_game = self.board(yellow=[(1, 1)], red=[(2, 2)])
+        got, seen = self.walk(late, late, last_game, last_game,
+                              end_s=1000.0, back_to_s=500.0)
+        assert min(seen) >= 500.0
+        assert got.scores.per_end[2] == self.BLANK
 
 
 class TestPersonInFrontOfTheBoard:

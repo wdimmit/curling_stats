@@ -220,3 +220,19 @@ class TestHowFarBackTheBoardIsRead:
         asked = self._asked(monkeypatch)
         live.VideoPipeline(progress=lambda m: None).read_board("rec.ts", self._game())
         assert asked.get("back_to_s") is None
+
+
+class TestBoardLogLine:
+    def _game(self):
+        return SimpleNamespace(index=0, start_s=0.0, end_s=3000.0,
+                               ends=[SimpleNamespace(number=1, end_s=900.0)])
+
+    def test_cards_taken_from_earlier_reads_are_counted(self, monkeypatch):
+        sb = analyze.sb
+        board = sb.CardBoard(yellow=(sb.Card(1, 1, 1.0, guess=1),), red=())
+        got = sb.GameBoard(scores=sb.per_end_from_cards(board, 1), read_at_s=2940.0,
+                           reads=3, board=board, filled=1)
+        monkeypatch.setattr(analyze.sb, "read_game_board", lambda *a, **k: got)
+        said = []
+        analyze.board_for_game("v.mp4", self._game(), progress=said.append)
+        assert "1 card(s) from earlier reads" in said[-1]
