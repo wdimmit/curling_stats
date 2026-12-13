@@ -394,7 +394,14 @@ from pathlib import Path
 # have no board or only end 1). The model now has an H class, the H is the
 # row's start, and a game carries `handicap` -- the running score and final
 # start from it.
-PIPELINE_VERSION = "2026.12.12.1"
+# 2026.12.12.2: a first end the stream joined late no longer keeps the board
+# from being read, however many rocks it missed (the user's rule: league
+# games often start before the stream opens). The board stays as numbered
+# unless it fits the ends -- scores and who threw last -- strictly better one
+# end either way. Of 21 withheld boards on the 2026-27 timelines, 17 come
+# back; the 10/15 Thursday Morning pair (cards a block ahead) and the two
+# 09/29 Supper games (short but not joined late) stay withheld.
+PIPELINE_VERSION = "2026.12.12.2"
 
 
 def model_id(weights) -> str:

@@ -827,21 +827,121 @@ class TestWhenTheBoardCannotBePlaced:
         assert ends[0]["score"] == {"red": 0, "yellow": 1}
         assert block["scores_withheld"] is None
 
-    def test_an_end_the_stream_joined_late_reads_as_short_as_it_was_seen(self):
-        """Its missing rocks are blanks before the first one seen, so the list
-        is sixteen long -- but a practice block at a stream's start is joined
-        late too, and eight blanks must not switch the guard off. Past
-        shots.MAX_FILL it reads as short as it did before it was padded."""
+    def test_eight_missed_at_the_start_no_longer_hold_the_board_back(self):
+        """The user's rule (12/12): a league game often starts before its
+        stream opens, and missing its first rocks must not keep the board
+        from being read. Nothing here says the numbering is off, so it
+        stands."""
         ends, block = self._ends(16), {}
         for s in ends[0]["shots"][:8]:
             s["missing"] = True
         ends[0]["joined_late"] = 8
-        assert timeline.settle_board_scores(ends, block, highest_end=2) is False
+        assert timeline.settle_board_scores(ends, block, highest_end=2) is True
+        assert block["scores_withheld"] is None
 
     def test_a_few_missed_at_the_start_read_full_as_the_filler_always_made_them(self):
         ends, block = self._ends(16), {}
         ends[0]["joined_late"] = 4
         assert timeline.settle_board_scores(ends, block, highest_end=2) is True
+
+    @staticmethod
+    def _score(cell):
+        """'R2' / 'Y1' / '-' as a score; None for an end the board never posted."""
+        if cell is None:
+            return None
+        n = 0 if cell == "-" else int(cell[1:])
+        return {"red": n if cell[0] == "R" else 0, "yellow": n if cell[0] == "Y" else 0}
+
+    def _joined_late(self, board, stones, missed=5, hammers=None):
+        """A game whose stream opened ``missed`` rocks into end 1 (the 7 pm
+        league openings), with the board's and the stones' scores per end and
+        who threw last in each ("R"/"Y")."""
+        ends = self._ends(16, n_ends=len(stones))
+        for s in ends[0]["shots"][:missed]:
+            s["missing"] = True
+        ends[0]["joined_late"] = missed
+        for i, h in enumerate(hammers or ()):
+            ends[i]["hammer"] = {"R": "red", "Y": "yellow"}[h]
+        for end, b, st in zip(ends, board, stones):
+            end["score"] = self._score(b)
+            end["score_source"] = None if b is None else "board"
+            end["detected_score"] = self._score(st)
+        return ends
+
+    def test_a_late_join_keeps_a_board_that_fits_the_ends_as_numbered(self):
+        # 12/10 Thursday Mens S3 (s_0Gvrw6pxaIN6rFr2l): five rocks missed, end
+        # 8 conceded with no card. The board fits 6 of 7 ends as numbered and
+        # none shifted either way -- and its end 4 is the steal the hammer says.
+        ends = self._joined_late(["Y1", "R2", "Y2", "Y1", "R1", "Y1", "Y2", None],
+                                 ["Y1", "R2", "Y2", "R2", "R1", "Y1", "Y2", "Y1"],
+                                 hammers="YRYRRYRR")
+        block = {}
+        assert timeline.settle_board_scores(ends, block, highest_end=7) is True
+        assert ends[3]["score"] == {"red": 0, "yellow": 1}
+        assert ends[3]["score_source"] == "board"
+        assert block["scores_withheld"] is None
+
+    def test_a_board_that_fits_one_end_later_still_means_practice_in_front(self):
+        # Each card matches the stones of the end after its own: the first
+        # block was practice, and keying by detected number would put every
+        # score one end early.
+        ends = self._joined_late(["R1", "Y1", "R2", None], ["Y2", "R1", "Y1", "R2"],
+                                 hammers="RYYR")
+        block = {}
+        assert timeline.settle_board_scores(ends, block, highest_end=3) is False
+        assert [e["score"] for e in ends] == [None] * 4
+        assert block["scores_withheld"]
+
+    def test_a_board_that_fits_one_end_earlier_is_still_withheld(self):
+        # 10/15 Thursday Morning S3 (s_0ZSnNWg0FGjJXVdOD): the stream came up
+        # inside end 2, so each card is one end ahead of detection's numbering.
+        ends = self._joined_late(["R1", "Y1", "R1", "Y3", None],
+                                 ["Y1", "R1", "Y3", "Y2", "R2"], missed=8, hammers="YRYRR")
+        block = {}
+        assert timeline.settle_board_scores(ends, block, highest_end=4) is False
+        assert [e["score"] for e in ends] == [None] * 5
+
+    def test_the_hammer_settles_a_tie_in_the_scores(self):
+        # 09/29 Super League S5 (s_15fQx9C6ZeDMd7HKK): one end's score fits as
+        # numbered and one fits shifted; who threw last next fits as numbered.
+        ends = self._joined_late(["R1", "Y1", None, None], ["R1", "R3", "Y1", "R1"],
+                                 hammers="YYRR")
+        assert timeline.settle_board_scores(ends, {}, highest_end=2) is True
+        assert ends[0]["score"] == {"red": 1, "yellow": 0}
+
+    def test_a_misread_blank_cannot_shift_a_board_the_hammer_agrees_with(self):
+        # 10/27 Super League S5 (s_0nTN3an45bKaIwOc...): the stones read the
+        # blank end 2 as R1, which lines their R1, Y1 up with the cards one
+        # end ahead (2 to 1). The hammer passes exactly as the board says in
+        # every end as numbered, and in none shifted.
+        ends = self._joined_late(["Y2", "-", "R1", "Y1", None, None, None],
+                                 ["Y2", "R1", "Y1", "Y4", "Y4", "Y1", "Y5"],
+                                 hammers="YRRYRRR")
+        assert timeline.settle_board_scores(ends, {}, highest_end=4) is True
+        assert ends[1]["score"] == {"red": 0, "yellow": 0}
+
+    def test_in_doubles_a_blank_passes_the_hammer(self):
+        # Who threw last follows doubles' rule as numbered: Y1 hands it to
+        # red, the blank passes it back, R1 (a steal) leaves it with yellow.
+        # Read with fours' rule the blank looks wrong, and the stones' two
+        # matches one end later would win; with doubles' rule they do not.
+        import copy
+        from curling_score.game import format as F
+        ends = self._joined_late(["Y1", "-", "R1", None], ["R9", "Y1", "-", "R9"],
+                                 missed=8, hammers="YRYY")
+        doubles = copy.deepcopy(ends)
+        for e in doubles:
+            e["shots_expected"] = 10
+        assert timeline.settle_board_scores(ends, {}, highest_end=3) is False
+        assert timeline.settle_board_scores(doubles, {}, highest_end=3,
+                                            fmt=F.DOUBLES) is True
+
+    def test_a_short_first_end_the_stream_did_not_join_late_still_withholds(self):
+        # Practice that starts after the stream opens is not a late join.
+        ends = self._joined_late(["R1", "Y1", None], ["R1", "Y1", "R1"])
+        ends[0]["joined_late"] = 0
+        ends[0]["shots"] = ends[0]["shots"][5:]
+        assert timeline.settle_board_scores(ends, {}, highest_end=2) is False
 
     def test_a_board_that_covers_every_end_cannot_be_shifted(self):
         ends, block = self._ends(6), {}

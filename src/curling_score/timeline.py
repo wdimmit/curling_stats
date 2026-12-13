@@ -1167,6 +1167,51 @@ def reads_short(end: dict) -> bool:
     return listed < end.get("shots_expected", C.STONES_PER_END)
 
 
+def _board_fits_as_numbered(ends: list, fmt=None) -> bool:
+    """Whether the board's scores, attached by detected end number, fit the
+    detected ends at least as well as they would one end either way.
+
+    One end later is a practice block in front: each card then belongs to
+    the end after its own. One end earlier is a stream that came up inside
+    end 2 (10/15 Thursday Morning), each card a block ahead. A numbering's
+    fit counts two things per card: its score equals the stones' score for
+    that end, and it hands the hammer on the way the next end was thrown
+    (`rules.next_hammer`, with the format's blank rule). The hammer is the
+    sturdier of the two -- the stones misread an end now and then, and one
+    misread blank once lined the stones up with the cards a block ahead
+    (10/27 Super League S5). Either other numbering fitting strictly better
+    says this one is off; a tie, or no evidence at all, leaves it."""
+    blank_passes = (fmt or format_mod.FOURS).blank_passes_hammer
+    board = [e.get("score") if e.get("score_source") == "board" else None for e in ends]
+    stones = [e.get("detected_score") for e in ends]
+    hammers = [e.get("hammer") for e in ends]
+
+    def same(a, b):
+        return (isinstance(a, dict) and isinstance(b, dict)
+                and int(a.get("red") or 0) == int(b.get("red") or 0)
+                and int(a.get("yellow") or 0) == int(b.get("yellow") or 0))
+
+    def hands_on(score, i):
+        if not (0 <= i and i + 1 < len(hammers)) or not (hammers[i] and hammers[i + 1]):
+            return False
+        try:
+            return rules.next_hammer(hammers[i], score, blank_passes) == hammers[i + 1]
+        except ValueError:
+            return False
+
+    def fits(shift):
+        n = 0
+        for i, b in enumerate(board):
+            j = i + shift
+            if b is None or not 0 <= j < len(ends):
+                continue
+            n += same(b, stones[j]) + hands_on(b, j)
+        return n
+
+    here = fits(0)
+    return here >= fits(1) and here >= fits(-1)
+
+
 def settle_board_scores(ends: list, block: dict, highest_end: int,
                         fmt=None) -> bool:
     """Whether the board's scores may stay on these ends. Fails closed.
@@ -1189,13 +1234,22 @@ def settle_board_scores(ends: list, block: dict, highest_end: int,
     did not account for every end" was previously visible only as a
     suppressed ``final``, where it read as ordinary conservatism.
 
+    A short first end the stream *joined late* is the exception (the user's
+    rule, 2026-12-12): a league game often starts before its stream opens,
+    and missing its first rocks must not keep the board from being read. A
+    practice block at the stream's start is joined late too, though, so the
+    board stays as numbered only while it fits the stones at least as well
+    as numbered one end either way, by score and by who threw last
+    (:func:`_board_fits_as_numbered`).
+
     ``fmt`` is the game's :class:`format.GameFormat` (None is fours); it only
     words the reason. The short-end test reads each end's ``shots_expected``.
     """
     covers_every_end = int(highest_end) >= (ends[-1]["number"] if ends else 0)
     first_short = bool(ends) and reads_short(ends[0])
     block["accounts_for_every_end"] = covers_every_end
-    if covers_every_end or not first_short:
+    if (covers_every_end or not first_short
+            or (int(ends[0].get("joined_late") or 0) and _board_fits_as_numbered(ends, fmt))):
         block["scores_withheld"] = None
         return True
     block["scores_withheld"] = (
