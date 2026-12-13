@@ -401,7 +401,14 @@ from pathlib import Path
 # end either way. Of 21 withheld boards on the 2026-27 timelines, 17 come
 # back; the 10/15 Thursday Morning pair (cards a block ahead) and the two
 # 09/29 Supper games (short but not joined late) stay withheld.
-PIPELINE_VERSION = "2026.12.12.2"
+# 2026.12.13.1: a board read that is missing a card fills it from the game's
+# earlier reads -- a card under the confidence bar needs one earlier confident
+# read that agrees with its own best guess, an empty slot needs two earlier
+# reads that outnumber the ones against -- and the card model was retrained
+# with the 11/06-11/20 Friday H cards (H read 617 of 668 with each night held
+# out, vs 388). On the 27 Friday games of 11/06-11/20: board ends 128 -> 144,
+# agreeing with the house read 108 -> 127, no end's score changed.
+PIPELINE_VERSION = "2026.12.13.1"
 
 
 def model_id(weights) -> str:
