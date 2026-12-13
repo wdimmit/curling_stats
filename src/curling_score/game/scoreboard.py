@@ -1002,20 +1002,29 @@ CONFIRM_READS = 2
 
 
 def combine_reads(later: CardBoard, earlier) -> tuple:
-    """``later`` with its gaps filled from ``earlier`` (latest first), and how
-    many cards that filled.
+    """``later`` with its gaps filled from ``earlier`` (latest first): the
+    board, how many cards that filled, and whether a gap is in dispute.
 
     A hung card stays put until the board is cleared for the next game, so an
     earlier read of the same game still describes every card it saw. A slot
     ``later`` read confidently is kept whatever came before -- a later read
-    wins. A slot it read under the bar, or missed, takes the latest earlier
-    confident read of that slot when `CONFIRM_READS` reads agree on it, the
-    slot's own `Card.guess` counting as one.
+    wins. A slot it read under the bar takes the latest earlier confident read
+    of that slot when `CONFIRM_READS` reads agree on it, the slot's own
+    `Card.guess` counting as one.
+
+    A slot ``later`` shows empty is weighed: each read that saw the card there
+    is a vote for it, and each read that shows a later end but nothing in the
+    slot -- ``later`` included -- a vote against. It is filled when
+    `CONFIRM_READS` votes for outnumber those against, dropped when those
+    against outnumber the votes for, and otherwise in dispute: an empty slot
+    is how a missed card looks, so the board is not to be scored as it
+    stands. 11/20 sheet 3: the latest read missed red's end-1 card, which
+    made end 1 blank and gave red six in end 2.
 
     Fails closed: no gap is filled with an end the later read already shows
-    elsewhere (a card that was moved), nor with an end two gaps both claim.
-    ``earlier`` has to be this game's reads only; the caller keeps the last
-    game's board out.
+    elsewhere (a card that was moved), and two gaps claiming one end are both
+    left, and in dispute. ``earlier`` has to be this game's reads only; the
+    caller keeps the last game's board out.
     """
     rows = {color: {c.slot: c for c in getattr(later, color)} for color in COLORS}
 
@@ -1023,8 +1032,11 @@ def combine_reads(later: CardBoard, earlier) -> tuple:
         # An H is one per row, an end one per board.
         return (color, end) if end == HANDICAP else end
 
+    def shows_after(board, end):
+        return any(c.end is not None and c.end > end for _, c in board.all_cards())
+
     shown = {claim(color, c.end) for color, c in later.all_cards() if c.end is not None}
-    proposed = {}
+    proposed, disputed = {}, False
     for color in COLORS:
         witnesses = {}
         for board in earlier:
@@ -1036,10 +1048,23 @@ def combine_reads(later: CardBoard, earlier) -> tuple:
             if mine is not None and mine.end is not None:
                 continue
             card = seen[0]
+            if claim(color, card.end) in shown:
+                continue
             votes = (sum(c.end == card.end for c in seen)
                      + (mine is not None and mine.guess == card.end))
-            if votes >= CONFIRM_READS and claim(color, card.end) not in shown:
-                proposed[color, slot] = card
+            if mine is None:
+                against = sum(
+                    1 for board in (later, *earlier)
+                    if shows_after(board, card.end)
+                    and all(c.slot != slot for c in getattr(board, color)))
+                if against > votes:
+                    continue
+                if votes < CONFIRM_READS or votes == against:
+                    disputed = True
+                    continue
+            elif votes < CONFIRM_READS:
+                continue
+            proposed[color, slot] = card
     claims = {}
     for (color, _), card in proposed.items():
         key = claim(color, card.end)
@@ -1049,9 +1074,11 @@ def combine_reads(later: CardBoard, earlier) -> tuple:
         if claims[claim(color, card.end)] == 1:
             rows[color][slot] = card
             filled += 1
+        elif slot not in rows[color]:
+            disputed = True
     board = CardBoard(**{color: tuple(rows[color][s] for s in sorted(rows[color]))
                          for color in COLORS})
-    return board, filled
+    return board, filled, disputed
 
 
 def _blank_ends(board: CardBoard) -> bool:
@@ -1061,13 +1088,35 @@ def _blank_ends(board: CardBoard) -> bool:
     return any(e not in ends for e in range(1, board.highest_end()))
 
 
+def _contradicts_itself(board: CardBoard) -> bool:
+    """Whether a read's confident cards break the board's rules on their own:
+    an end shown twice, or a row whose ends do not rise slot by slot (an H
+    counting as end 0). Such a read -- a grid anchored half a slot off reads
+    one card in two windows -- is no witness for `combine_reads`. The step
+    limit is not checked: with the H under the bar, a row's first card can
+    sit more than `MAX_SCORE_PER_END` above nothing."""
+    ends = [c.end for _, c in board.all_cards() if c.end not in (None, HANDICAP)]
+    if len(ends) != len(set(ends)):
+        return True
+    for color in COLORS:
+        row = sorted((c for c in getattr(board, color) if c.end is not None),
+                     key=lambda c: c.slot)
+        if any(a.end >= b.end for a, b in zip(row, row[1:])):
+            return True
+    return False
+
+
 def _latest_usable(got, n_ends, floor_s):
     """The latest read in ``got`` (``(t, CardBoard)``, latest first) that
     `per_end_from_cards` accepts once `combine_reads` has filled it from the
-    reads before it, or None. Reads before ``floor_s`` are never witnesses."""
+    reads before it, with no gap in dispute, or None. Reads before
+    ``floor_s``, and reads that `_contradicts_itself`, are never witnesses."""
     for i, (t, board) in enumerate(got):
-        earlier = [b for s, b in got[i + 1:] if s >= floor_s]
-        combined, filled = combine_reads(board, earlier)
+        earlier = [b for s, b in got[i + 1:]
+                   if s >= floor_s and not _contradicts_itself(b)]
+        combined, filled, disputed = combine_reads(board, earlier)
+        if disputed:
+            continue
         try:
             scores = per_end_from_cards(combined, n_ends)
         except ScoreboardError:

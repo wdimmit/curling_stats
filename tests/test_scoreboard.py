@@ -725,11 +725,39 @@ class TestCombinedReads:
         assert got.scores.per_end[2] == {"red": 2, "yellow": 0}
         assert got.scores.per_end[3] == {"red": 0, "yellow": 1}
 
-    def test_one_earlier_read_cannot_add_a_missing_card(self):
+    def test_a_missed_card_is_found_past_an_unreadable_read(self):
+        """11/20 sheet 3 as it read: the latest read missed red's end-1 card
+        and had yellow's last card under the bar, the read before was not
+        readable, and the H was under the bar in every read in between."""
+        late = self.board(yellow=[(2, self.H), (5, 3), (6, 4), (7, None, 6)],
+                          red=[(6, 2), (9, 5)])
+        mid = self.board(yellow=[(2, None, self.H), (5, 3), (6, 4), (7, 6)],
+                         red=[(4, 1), (6, 2), (9, 5)])
+        got, seen = self.walk(late, None, mid, mid, n_ends=7)
+        assert got.read_at_s == seen[0]
+        assert [got.scores.per_end[e] for e in range(1, 7)] == [
+            {"red": 4, "yellow": 0}, {"red": 2, "yellow": 0}, {"red": 0, "yellow": 3},
+            {"red": 0, "yellow": 1}, {"red": 3, "yellow": 0}, {"red": 0, "yellow": 1}]
+
+    def test_one_read_against_one_is_settled_by_falling_back(self):
+        """The latest read says end 1 was blank, the one before shows its
+        card, and nothing breaks the tie: the earlier board is taken, which
+        claims less but contradicts nothing."""
         late = self.board(yellow=[(1, 3)], red=[(6, 2)])
         early = self.board(red=[(4, 1), (6, 2)])
-        got, _ = self.walk(late, early)
-        assert got.scores.per_end[1] == self.BLANK
+        got, seen = self.walk(late, early)
+        assert got.read_at_s == seen[1]
+        assert got.scores.per_end[1] == {"red": 4, "yellow": 0}
+        assert got.scores.unread_ends == (3,)
+
+    def test_a_card_one_read_saw_and_two_did_not_is_dropped(self):
+        """A phantom: one read in the middle saw a card that the reads either
+        side of it, which both show a later end, do not."""
+        late = self.board(yellow=[(1, 1), (3, 3)])
+        phantom = self.board(yellow=[(1, 1), (3, 3)], red=[(2, 2)])
+        got, seen = self.walk(late, phantom, late)
+        assert got.read_at_s == seen[0]
+        assert got.scores.per_end[2] == self.BLANK
 
     def test_a_blank_end_is_checked_against_two_earlier_reads(self):
         """A missed card looks just like a blank end, so a blank costs two
@@ -756,12 +784,34 @@ class TestCombinedReads:
         assert [c.slot for c in got.board.yellow] == [1, 5]
         assert got.scores.per_end[4] == {"red": 0, "yellow": 4}
 
-    def test_two_slots_claiming_one_end_fill_neither(self):
+    def test_a_read_that_contradicts_itself_is_no_witness(self):
+        """Two cards for one end: a grid anchored half a slot off reads one
+        card in two windows. Neither is evidence of anything."""
         late = self.board(yellow=[(1, 1), (4, 3)])
         early = self.board(yellow=[(1, 1)], red=[(2, 2), (3, 2)])
         got, _ = self.walk(late, early, early)
         assert got.board.red == ()
         assert got.scores.per_end[2] == self.BLANK
+
+    def test_two_gaps_claiming_one_end_are_in_dispute(self):
+        """Earlier reads that keep putting one card in two slots, and a latest
+        read that missed it: neither slot can be chosen, so the latest board
+        is not scored."""
+        late = self.board(yellow=[(1, 1), (4, 3)])
+        here = self.board(yellow=[(1, 1)], red=[(3, 2)])
+        there = self.board(yellow=[(1, 1)], red=[(2, 2)])
+        got, seen = self.walk(late, here, there, here, there)
+        assert got.read_at_s != seen[0]
+        assert 3 not in got.scores.per_end
+
+    def test_a_read_with_its_h_under_the_bar_is_still_a_witness(self):
+        """Without its H, yellow's first card sits 12 above nothing -- more
+        than one end can score, but not a contradiction in the read."""
+        late = self.board(yellow=[(4, self.H), (12, None, 1)], red=[(1, 2)])
+        early = self.board(yellow=[(4, None, self.H), (12, 1)])
+        got, seen = self.walk(late, early, n_ends=2)
+        assert got.read_at_s == seen[0]
+        assert got.scores.per_end[1] == {"red": 0, "yellow": 8}
 
     def test_no_read_before_the_first_end_is_a_witness(self):
         """Before the first end is over the board can still be the last
