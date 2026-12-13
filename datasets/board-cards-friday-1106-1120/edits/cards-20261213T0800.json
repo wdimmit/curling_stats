@@ -1,0 +1,15 @@
+{
+ "by": "claude, checked against contact sheets of every window (2026-12-13)",
+ "labels": {
+  "s_063qVCJN6SlIzCWq3_g0_r04": "H",
+  "s_0ftMYUyNtdicgtzC9_g0_r01": "H",
+  "s_0MzAUqDfWCEUyJJl7_g0_y01": "H"
+ },
+ "bad_reads": [
+  "3KTI93qJwoc_002235_r04",
+  "3KTI93qJwoc_003675_r04",
+  "lRkrzGSqtdM_001092_r01",
+  "lRkrzGSqtdM_001332_r01",
+  "lRkrzGSqtdM_001812_r01"
+ ]
+}

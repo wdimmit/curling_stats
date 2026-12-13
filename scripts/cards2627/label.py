@@ -403,8 +403,9 @@ def export(root, out):
         if c["id"] not in labels:
             continue
         lab = labels[c["id"]]
-        # "H" is Friday's handicap card, stored as the letter (`digits.label_of`).
-        end = "no_card" if lab == "x" else "H" if str(lab) == "H" else str(int(lab))
+        # "H" is Friday's handicap card, stored as the letter (`digits.label_of`)
+        # whether a person typed it or the model read it, as class 0.
+        end = "no_card" if lab == "x" else "H" if str(lab) in ("H", "0") else str(int(lab))
         for rid in c["reads"]:
             r = reads[rid]
             if rid in bad:

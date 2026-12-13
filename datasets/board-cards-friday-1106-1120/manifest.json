@@ -1,0 +1,2137 @@
+[
+ {
+  "source_id": "s_1eWlEMImNHOxMc5mj",
+  "video_id": "IxwNjl4bvo8",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/20 - Sheet 4 - Friday Evening League 2026-2027",
+  "sheet": 4,
+  "played_at": "2026-11-21T02:30:12+00:00",
+  "game_index": 0,
+  "start_s": 65.0,
+  "end_s": 6980.0,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 3,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 5
+    },
+    "board": null
+   },
+   {
+    "number": 7,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_09qoEguC9VkBLnhR9",
+  "video_id": "IxwNjl4bvo8",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/20 - Sheet 4 - Friday Evening League 2026-2027",
+  "sheet": 4,
+  "played_at": "2026-11-21T02:30:12+00:00",
+  "game_index": 1,
+  "start_s": 7512.5,
+  "end_s": 12815.0,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 0,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 5,
+     "yellow": 0
+    },
+    "board": {
+     "red": 8,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_079sl38RERqCQsJlc",
+  "video_id": "n-duaxStJH0",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/20 - Sheet 5 - Friday Evening League 2026-2027",
+  "sheet": 5,
+  "played_at": "2026-11-21T02:30:11+00:00",
+  "game_index": 0,
+  "start_s": 82.5,
+  "end_s": 6975.0,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 4,
+     "yellow": 0
+    },
+    "board": {
+     "red": 4,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 3
+    },
+    "board": {
+     "red": 0,
+     "yellow": 3
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": null
+   },
+   {
+    "number": 7,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_1L1IIbj9rHv81wUeQ",
+  "video_id": "wO_ryvlNxMQ",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/20 - Sheet 3 - Friday Evening League 2026-2027",
+  "sheet": 3,
+  "played_at": "2026-11-21T02:30:10+00:00",
+  "game_index": 1,
+  "start_s": 7530.0,
+  "end_s": 14160.0,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 3,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 3,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 7,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0oZCRbEMBPqkmsx49",
+  "video_id": "wO_ryvlNxMQ",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/20 - Sheet 3 - Friday Evening League 2026-2027",
+  "sheet": 3,
+  "played_at": "2026-11-21T02:30:10+00:00",
+  "game_index": 0,
+  "start_s": 95.0,
+  "end_s": 6662.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 4,
+     "yellow": 0
+    },
+    "board": {
+     "red": 4,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 3
+    },
+    "board": {
+     "red": 0,
+     "yellow": 3
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": null
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": null
+   },
+   {
+    "number": 7,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_16g1wXsvdhusrcfUI",
+  "video_id": "WxJ1u6fWeBQ",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/20 - Sheet 2 - Friday Evening League 2026-2027",
+  "sheet": 2,
+  "played_at": "2026-11-21T02:30:09+00:00",
+  "game_index": 0,
+  "start_s": 105.0,
+  "end_s": 6182.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 3,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0I4efLn0WncbF4gn8",
+  "video_id": "WxJ1u6fWeBQ",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/20 - Sheet 2 - Friday Evening League 2026-2027",
+  "sheet": 2,
+  "played_at": "2026-11-21T02:30:09+00:00",
+  "game_index": 1,
+  "start_s": 7490.0,
+  "end_s": 14512.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 4,
+     "yellow": 0
+    },
+    "board": {
+     "red": 4,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 7,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0tOiEsjl9aOK8jOez",
+  "video_id": "PS6xt4k4COQ",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/20 - Sheet 1 - Friday Evening League 2026-2027",
+  "sheet": 1,
+  "played_at": "2026-11-21T02:30:06+00:00",
+  "game_index": 0,
+  "start_s": 60.0,
+  "end_s": 5957.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 5
+    },
+    "board": {
+     "red": 0,
+     "yellow": 5
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0JO4QjcAxJHAXAhQq",
+  "video_id": "PS6xt4k4COQ",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/20 - Sheet 1 - Friday Evening League 2026-2027",
+  "sheet": 1,
+  "played_at": "2026-11-21T02:30:06+00:00",
+  "game_index": 1,
+  "start_s": 7462.5,
+  "end_s": 14032.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 3,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0jvQjoZvCvCgrHqpR",
+  "video_id": "5y-iDqyylao",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/13 - Sheet 5 - Friday Evening League 2026-2027",
+  "sheet": 5,
+  "played_at": "2026-11-14T02:30:16+00:00",
+  "game_index": 1,
+  "start_s": 7752.5,
+  "end_s": 13235.0,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 3
+    },
+    "board": {
+     "red": 0,
+     "yellow": 3
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_08SVEW9Y8wmDITqy4",
+  "video_id": "5y-iDqyylao",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/13 - Sheet 5 - Friday Evening League 2026-2027",
+  "sheet": 5,
+  "played_at": "2026-11-14T02:30:16+00:00",
+  "game_index": 0,
+  "start_s": 7.5,
+  "end_s": 6812.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 3
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 4,
+     "yellow": 0
+    },
+    "board": {
+     "red": 4,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 7,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_1ZEFTppOIQkxQ1Jse",
+  "video_id": "3BEb6QQkzDY",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/13 - Sheet 3 - Friday Evening League 2026-2027",
+  "sheet": 3,
+  "played_at": "2026-11-14T02:30:13+00:00",
+  "game_index": 0,
+  "start_s": 32.5,
+  "end_s": 7022.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 3
+    },
+    "board": {
+     "red": 0,
+     "yellow": 3
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 3,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 7,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 8,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0nuqBZQ81Q92MI9RY",
+  "video_id": "3BEb6QQkzDY",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/13 - Sheet 3 - Friday Evening League 2026-2027",
+  "sheet": 3,
+  "played_at": "2026-11-14T02:30:13+00:00",
+  "game_index": 1,
+  "start_s": 7562.5,
+  "end_s": 13267.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 4
+    },
+    "board": {
+     "red": 0,
+     "yellow": 4
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": null
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_01tdIyoNGqrdLQLl4",
+  "video_id": "bvZ3s3p2nXw",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/13 - Sheet 4 - Friday Evening League 2026-2027",
+  "sheet": 4,
+  "played_at": "2026-11-14T02:30:12+00:00",
+  "game_index": 0,
+  "start_s": 30.0,
+  "end_s": 7047.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": null
+   },
+   {
+    "number": 7,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_00ALSmwQ3knSVwAhL",
+  "video_id": "bvZ3s3p2nXw",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/13 - Sheet 4 - Friday Evening League 2026-2027",
+  "sheet": 4,
+  "played_at": "2026-11-14T02:30:12+00:00",
+  "game_index": 1,
+  "start_s": 7705.0,
+  "end_s": 12867.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 4
+    },
+    "board": {
+     "red": 0,
+     "yellow": 3
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 5
+    },
+    "board": {
+     "red": 0,
+     "yellow": 5
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0RnP1jnUdiKNOJXGM",
+  "video_id": "9lXIC6kZ00c",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/13 - Sheet 1 - Friday Evening League 2026-2027",
+  "sheet": 1,
+  "played_at": "2026-11-14T02:30:10+00:00",
+  "game_index": 1,
+  "start_s": 7130.0,
+  "end_s": 13010.0,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 3,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 3,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": null
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0MzAUqDfWCEUyJJl7",
+  "video_id": "9lXIC6kZ00c",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/13 - Sheet 1 - Friday Evening League 2026-2027",
+  "sheet": 1,
+  "played_at": "2026-11-14T02:30:10+00:00",
+  "game_index": 0,
+  "start_s": 35.0,
+  "end_s": 5982.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": null
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 0,
+     "yellow": 3
+    },
+    "board": null
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": null
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0ftMYUyNtdicgtzC9",
+  "video_id": "lRkrzGSqtdM",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/13 - Sheet 2 - Friday Evening League 2026-2027",
+  "sheet": 2,
+  "played_at": "2026-11-14T02:30:09+00:00",
+  "game_index": 0,
+  "start_s": 72.5,
+  "end_s": 7302.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 3
+    },
+    "board": {
+     "red": 0,
+     "yellow": 3
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 3,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   },
+   {
+    "number": 7,
+    "detected": {
+     "red": 0,
+     "yellow": 3
+    },
+    "board": null
+   },
+   {
+    "number": 8,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_1YlWgYXKsMTMcFziz",
+  "video_id": "AP8h9VwexkY",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/06 - Sheet 5 - Friday Evening League 2026-2027",
+  "sheet": 5,
+  "played_at": "2026-11-07T02:30:15+00:00",
+  "game_index": 0,
+  "start_s": 30.0,
+  "end_s": 6207.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0wKBLJZcKRaa2XbPG",
+  "video_id": "AP8h9VwexkY",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/06 - Sheet 5 - Friday Evening League 2026-2027",
+  "sheet": 5,
+  "played_at": "2026-11-07T02:30:15+00:00",
+  "game_index": 1,
+  "start_s": 7175.0,
+  "end_s": 12625.0,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_063qVCJN6SlIzCWq3",
+  "video_id": "3KTI93qJwoc",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/06 - Sheet 4 - Friday Evening League 2026-2027",
+  "sheet": 4,
+  "played_at": "2026-11-07T02:30:13+00:00",
+  "game_index": 0,
+  "start_s": 15.0,
+  "end_s": 6610.0,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 5
+    },
+    "board": {
+     "red": 0,
+     "yellow": 5
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 3,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_1JpxXljgZJ7vQvI1G",
+  "video_id": "rGEArIeGaiE",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/06 - Sheet 3 - Friday Evening League 2026-2027",
+  "sheet": 3,
+  "played_at": "2026-11-07T02:30:12+00:00",
+  "game_index": 1,
+  "start_s": 7142.5,
+  "end_s": 14102.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   },
+   {
+    "number": 7,
+    "detected": {
+     "red": 4,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0lEtk9R3Co1cmtSSt",
+  "video_id": "rGEArIeGaiE",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/06 - Sheet 3 - Friday Evening League 2026-2027",
+  "sheet": 3,
+  "played_at": "2026-11-07T02:30:12+00:00",
+  "game_index": 0,
+  "start_s": 55.0,
+  "end_s": 6082.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 0,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": null
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 5,
+     "yellow": 0
+    },
+    "board": null
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0P2dBbNJcFrc9VBUZ",
+  "video_id": "DzFf9TG68ag",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/06 - Sheet 2 - Friday Evening League 2026-2027",
+  "sheet": 2,
+  "played_at": "2026-11-07T02:30:10+00:00",
+  "game_index": 1,
+  "start_s": 7055.0,
+  "end_s": 13945.0,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 3
+    },
+    "board": null
+   },
+   {
+    "number": 7,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_03rrCU9bFxEH1FkUg",
+  "video_id": "DzFf9TG68ag",
+  "root": "/data/wdd/standin-cache",
+  "title": "11/06 - Sheet 2 - Friday Evening League 2026-2027",
+  "sheet": 2,
+  "played_at": "2026-11-07T02:30:10+00:00",
+  "game_index": 0,
+  "start_s": 0.0,
+  "end_s": 6342.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 2,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 3,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 2,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 7,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0YFday5miosMDunfO",
+  "video_id": "hN9GnPrEiOw",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/06 - Sheet 1 - Friday Evening League 2026-2027",
+  "sheet": 1,
+  "played_at": "2026-11-07T02:30:08+00:00",
+  "game_index": 0,
+  "start_s": 25.0,
+  "end_s": 5607.5,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": {
+     "red": 0,
+     "yellow": 2
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 3
+    },
+    "board": {
+     "red": 0,
+     "yellow": 3
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 1,
+     "yellow": 0
+    },
+    "board": {
+     "red": 1,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 2
+    },
+    "board": null
+   }
+  ]
+ },
+ {
+  "source_id": "s_0KnZYmhuOl4Jpxx15",
+  "video_id": "hN9GnPrEiOw",
+  "root": "/data/wdd/standin-cache-2",
+  "title": "11/06 - Sheet 1 - Friday Evening League 2026-2027",
+  "sheet": 1,
+  "played_at": "2026-11-07T02:30:08+00:00",
+  "game_index": 1,
+  "start_s": 7085.0,
+  "end_s": 12695.0,
+  "ends": [
+   {
+    "number": 1,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 2,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 3,
+    "detected": {
+     "red": 3,
+     "yellow": 0
+    },
+    "board": {
+     "red": 3,
+     "yellow": 0
+    }
+   },
+   {
+    "number": 4,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": {
+     "red": 0,
+     "yellow": 1
+    }
+   },
+   {
+    "number": 5,
+    "detected": {
+     "red": 0,
+     "yellow": 1
+    },
+    "board": null
+   },
+   {
+    "number": 6,
+    "detected": {
+     "red": 0,
+     "yellow": 3
+    },
+    "board": null
+   }
+  ]
+ }
+]

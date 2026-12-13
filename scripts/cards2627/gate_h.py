@@ -24,9 +24,15 @@ each game's board the way `read_game_board` walks it -- latest read first, the
 first that `per_end_from_cards` accepts -- and prints it beside the stones; each
 fold model replays its own sheet's games, the boards it never trained on.
 `--videos A,B` runs only those folds; `--skip-final` stops after them.
+
+`--fold night` (the default since 12/13, when 11/06, 11/13 and 11/20 joined
+12/11 as `--friday` sets) holds out a whole Friday night at a time instead of
+a sheet: a night's five sheets share a scorekeeper and a set of cards, so a
+sheet fold still trains on that night's H. `--fold video` is the 12/12 gate.
 """
 import argparse
 import collections
+import datetime
 import glob
 import json
 import os
@@ -43,7 +49,10 @@ import train_conv_torch as T     # noqa: E402
 from curling_score.game import digits as D            # noqa: E402
 from curling_score.game import scoreboard as SB       # noqa: E402
 
-FRIDAY = "datasets/board-cards-friday/cards.npz"
+FRIDAY = ("datasets/board-cards-friday/cards.npz",
+          "datasets/board-cards-friday-1106-1120/cards.npz")
+MANIFESTS = ("datasets/board-cards-friday/manifest.json",
+             "datasets/board-cards-friday-1106-1120/manifest.json")
 HELDOUT = "datasets/board-cards-friday/heldout-1120.npz"
 TRAIN_SETS = (G.COLLECTED, "datasets/board-cards-2627/cards.npz")
 H = str(D.HANDICAP)
@@ -162,7 +171,12 @@ def main():
     ap.add_argument("--copies", type=int, default=8)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--harvest", default=None)
-    ap.add_argument("--manifest", default="datasets/board-cards-friday/manifest.json")
+    ap.add_argument("--manifest", default="datasets/board-cards-friday/manifest.json",
+                    help="the --harvest's manifest, for the board replay")
+    ap.add_argument("--friday", nargs="+", default=list(FRIDAY))
+    ap.add_argument("--manifests", nargs="+", default=list(MANIFESTS),
+                    help="every Friday set's manifest: which night each video is")
+    ap.add_argument("--fold", choices=("night", "video"), default="night")
     ap.add_argument("--out", default=None, help="write the final weights here")
     ap.add_argument("--skip-folds", action="store_true")
     ap.add_argument("--videos", default=None,
@@ -171,14 +185,27 @@ def main():
     ap.add_argument("--json", default=None)
     args = ap.parse_args()
 
-    rows, phantoms = G.load_cards(FRIDAY)
+    rows, phantoms = [], []
+    for path in args.friday:
+        r, ph = G.load_cards(path)
+        rows += r
+        phantoms += ph
     friday = rows + phantoms
+    night = {}
+    for path in args.manifests:
+        for g in json.load(open(path)):
+            # played_at is UTC; a Friday evening's games start after 00:00 UTC.
+            t = datetime.datetime.fromisoformat(g["played_at"]) - datetime.timedelta(hours=8)
+            night[g["video_id"]] = t.date().isoformat()
+
+    def fold_of(vid):
+        return night[vid] if args.fold == "night" else vid
     held_rows, held_ph = G.load_cards(HELDOUT)
     heldout = held_rows + held_ph
     xb, yb = base(args)
-    videos = sorted({r[2] for r in friday})
+    videos = sorted({fold_of(r[2]) for r in friday})
     print(f"Friday set: {len(rows)} rows ({sum(r[1] == H for r in rows)} H) over "
-          f"{len(videos)} sheets; 11/20 held out: {len(heldout)} "
+          f"{len(videos)} {args.fold} folds; 11/20 S2 clips: {len(heldout)} "
           f"({sum(r[1] == H for r in heldout)} H); base {len(xb)} glyphs", flush=True)
 
     result = {"shipped": {"friday": score(D.load_default_model(), friday),
@@ -190,18 +217,20 @@ def main():
         for vid in videos:
             if args.videos and vid not in args.videos.split(","):
                 continue
-            train = [r for r in rows if r[2] != vid]
+            train = [r for r in rows if fold_of(r[2]) != vid]
             x = np.concatenate([xb, np.stack([r[0] for r in train])])
             y = np.concatenate([yb, np.array([int(r[1]) for r in train], int)])
             t0 = time.time()
             model = T.fit(x, y, args.seed, epochs=args.epochs, copies=args.copies)
-            held = [r for r in friday if r[2] == vid]
+            held = [r for r in friday if fold_of(r[2]) == vid]
             result[f"fold_{vid}"] = {"held": score(model, held),
+                                     "shipped": score(D.load_default_model(), held),
                                      "heldout_1120": score(model, heldout)}
             print(f"  fold {vid} ({time.time() - t0:.0f}s)", flush=True)
+            print(line("  shipped, same windows", result[f"fold_{vid}"]["shipped"]))
             print(line("  its sheet", result[f"fold_{vid}"]["held"]))
             print(line("  11/20", result[f"fold_{vid}"]["heldout_1120"]), flush=True)
-            if args.harvest:
+            if args.harvest and args.fold == "video":
                 print("  its games' boards, never seen in training:")
                 print_replay(model, args.harvest, args.manifest, video=vid)
                 sys.stdout.flush()
