@@ -1019,7 +1019,9 @@ def combine_reads(later: CardBoard, earlier) -> tuple:
     against outnumber the votes for, and otherwise in dispute: an empty slot
     is how a missed card looks, so the board is not to be scored as it
     stands. 11/20 sheet 3: the latest read missed red's end-1 card, which
-    made end 1 blank and gave red six in end 2.
+    made end 1 blank and gave red six in end 2. Only an end below the
+    highest ``later`` shows is weighed: a missed card shows as a blank end,
+    and an earlier read with a later end than a later one is another board.
 
     Fails closed: no gap is filled with an end the later read already shows
     elsewhere (a card that was moved), and two gaps claiming one end are both
@@ -1036,7 +1038,7 @@ def combine_reads(later: CardBoard, earlier) -> tuple:
         return any(c.end is not None and c.end > end for _, c in board.all_cards())
 
     shown = {claim(color, c.end) for color, c in later.all_cards() if c.end is not None}
-    proposed, disputed = {}, False
+    gaps = []   # (color, slot, its card in ``later`` or None, earlier reads of it)
     for color in COLORS:
         witnesses = {}
         for board in earlier:
@@ -1047,24 +1049,36 @@ def combine_reads(later: CardBoard, earlier) -> tuple:
             mine = rows[color].get(slot)
             if mine is not None and mine.end is not None:
                 continue
-            card = seen[0]
-            if claim(color, card.end) in shown:
+            if claim(color, seen[0].end) in shown:
                 continue
-            votes = (sum(c.end == card.end for c in seen)
-                     + (mine is not None and mine.guess == card.end))
-            if mine is None:
-                against = sum(
-                    1 for board in (later, *earlier)
-                    if shows_after(board, card.end)
-                    and all(c.slot != slot for c in getattr(board, color)))
-                if against > votes:
-                    continue
-                if votes < CONFIRM_READS or votes == against:
-                    disputed = True
-                    continue
-            elif votes < CONFIRM_READS:
-                continue
+            gaps.append((color, slot, mine, seen))
+
+    proposed, disputed = {}, False
+    # A card read under the bar: the read itself says a card hangs there.
+    for color, slot, mine, seen in gaps:
+        card = seen[0]
+        if mine is not None and (sum(c.end == card.end for c in seen)
+                                 + (mine.guess == card.end)) >= CONFIRM_READS:
             proposed[color, slot] = card
+    # A slot ``later`` shows empty, only ever below the highest end it shows:
+    # a missed card shows as a blank there, and an earlier read with a later
+    # end than a later read is another board -- the last game's, not cleared.
+    top = max([later.highest_end()] + [c.end for c in proposed.values()])
+    for color, slot, mine, seen in gaps:
+        card = seen[0]
+        if mine is not None or (card.end != HANDICAP and card.end >= top):
+            continue
+        votes = sum(c.end == card.end for c in seen)
+        against = sum(
+            1 for board in (later, *earlier)
+            if shows_after(board, card.end)
+            and all(c.slot != slot for c in getattr(board, color)))
+        if against > votes:
+            continue
+        if votes < CONFIRM_READS or votes == against:
+            disputed = True
+            continue
+        proposed[color, slot] = card
     claims = {}
     for (color, _), card in proposed.items():
         key = claim(color, card.end)

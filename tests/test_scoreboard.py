@@ -804,6 +804,18 @@ class TestCombinedReads:
         assert got.read_at_s != seen[0]
         assert 3 not in got.scores.per_end
 
+    def test_no_end_past_the_later_reads_last_is_added(self):
+        """An earlier read cannot have a later end than a later read, unless
+        it is another board -- the last game's, not yet cleared -- so a gap is
+        only ever filled below the later read's highest end, where a missed
+        card shows as a blank."""
+        late = self.board(yellow=[(1, 1)], red=[(2, None, 2)])
+        other = self.board(yellow=[(1, 1), (5, 4)], red=[(2, 2)])
+        got, seen = self.walk(late, other, other, n_ends=2)
+        assert got.read_at_s == seen[0]
+        assert 4 not in got.scores.per_end
+        assert got.scores.per_end[2] == {"red": 2, "yellow": 0}
+
     def test_a_read_with_its_h_under_the_bar_is_still_a_witness(self):
         """Without its H, yellow's first card sits 12 above nothing -- more
         than one end can score, but not a contradiction in the read."""
