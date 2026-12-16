@@ -10,7 +10,10 @@ it stops.
 
 That needs the stream to keep its whole DVR window, as the club's do. A
 stream whose playlist does not begin at segment 0 is refused rather than
-recorded on a clock that does not match the video's.
+recorded on a clock that does not match the video's. yt-dlp is told the very
+format whose playlist was checked: left to choose, it took YouTube's muxed
+1080p, whose playlist keeps only the last 30 s, and every recording from
+12/13/2026 to 12/15 began minutes after segment 0 (``hls.pick_format``).
 
 The recorder runs as a subprocess, never in-process: the pipeline's decoding
 threads and a second thread doing PyAV work have deadlocked before (see
@@ -25,7 +28,7 @@ import threading
 import time
 from pathlib import Path
 
-from curling_score.ingest import cache, source
+from curling_score.ingest import source
 from curling_score.live import hls
 from curling_score.live.hls import first_media_sequence  # noqa: F401 - where callers look
 from curling_score.live.session import LiveError
@@ -47,6 +50,9 @@ STALL_S = 600.0
 EXIT_GRACE_S = 240.0
 # While waiting that out, YouTube is asked at most this often.
 LIVE_ASK_S = 30.0
+# What yt-dlp records when no playlist was checked (a recording on a clock of
+# its own): video-only, never the muxed formats with their 30 s playlists.
+LIVE_FORMAT = "bv[height<=1080][vcodec^=avc1]/bv[height<=1080]"
 _TIME_RE = re.compile(r"time=(\d+):(\d\d):(\d\d(?:\.\d+)?)")
 
 
@@ -102,6 +108,7 @@ class YtDlpRecorder:
         self.require_first_segment = require_first_segment
         self.pot_provider, self.cookies = pot_provider, cookies
         self._resolve = resolve or self._resolve_hls
+        self._format_id = None                 # the format whose playlist was checked
         self._fetch = fetch or self._fetch_text
         self._popen, self._is_live = popen, is_live or self._still_live
         self.max_s, self.clock, self.exit_grace_s = max_s, clock, exit_grace_s
@@ -143,7 +150,7 @@ class YtDlpRecorder:
         with self._lock:
             path = self.dir / f"rec.{len(self._parts)}.ts"
         cmd = [sys.executable, "-m", "yt_dlp", "--no-part", "--newline", "--no-warnings",
-               *self._extractor_args(), "-f", cache.FORMAT, "--hls-use-mpegts",
+               *self._extractor_args(), "-f", self._format_id or LIVE_FORMAT, "--hls-use-mpegts",
                "--downloader-args", "ffmpeg_i:-live_start_index 0",
                "-o", str(path), source.canonical_url(self.video_id)]
         proc = self._popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -266,8 +273,11 @@ class YtDlpRecorder:
         return hls.info(self.video_id, pot_provider=self.pot_provider, cookies=self.cookies)
 
     def _resolve_hls(self):
-        """The media playlist yt-dlp will record, to check where it begins."""
-        return hls.pick_playlist(self._info())
+        """The media playlist yt-dlp will record, to check where it begins;
+        its format is the one yt-dlp is then told to record."""
+        f = hls.pick_format(self._info())
+        self._format_id = f.get("format_id") if f else None
+        return f["url"] if f else None
 
     @staticmethod
     def _fetch_text(url):

@@ -104,12 +104,29 @@ def info(video_id: str, *, pot_provider=None, cookies=None) -> dict:
         return ydl.extract_info(source.canonical_url(video_id), download=False)
 
 
-def pick_playlist(meta: dict) -> str | None:
-    """The media playlist yt-dlp records: the tallest HLS video up to 1080p."""
+def pick_format(meta: dict) -> dict | None:
+    """The HLS format a live stream is recorded from: the tallest video-only
+    one up to 1080p, H.264 before anything else.
+
+    Video-only, because YouTube's muxed live formats (itags 91-96, from
+    12/13/2026 at the latest) serve a playlist of the last 30 s
+    (``playlist_duration/30``) where the video-only ones keep the whole rewind
+    window: a recording of a muxed one starts where it joined, not at
+    segment 0. None when the stream has no video-only HLS format."""
     formats = [f for f in meta.get("formats", [])
                if str(f.get("protocol", "")).startswith("m3u8")
-               and (f.get("height") or 0) <= 1080 and f.get("vcodec", "none") != "none"]
-    return max(formats, key=lambda f: f.get("height") or 0)["url"] if formats else None
+               and (f.get("height") or 0) <= 1080 and f.get("vcodec", "none") != "none"
+               and f.get("acodec", "none") == "none"]
+    if not formats:
+        return None
+    return max(formats, key=lambda f: (f.get("height") or 0,
+                                       str(f.get("vcodec", "")).startswith("avc1")))
+
+
+def pick_playlist(meta: dict) -> str | None:
+    """The media playlist the recorder records (:func:`pick_format`)."""
+    f = pick_format(meta)
+    return f["url"] if f else None
 
 
 def media_playlist_url(video_id: str, *, pot_provider=None, cookies=None) -> str | None:

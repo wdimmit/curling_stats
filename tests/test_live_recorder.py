@@ -259,3 +259,28 @@ def test_a_recording_is_cut_off_by_the_wall_clock_too(tmp_path):
     clock.t = 3600.0 + recorder.WALL_MARGIN_S + 1
     rec.check()
     assert rec.ended()
+
+
+def test_it_records_the_very_playlist_it_checked(tmp_path):
+    """yt-dlp left to choose took YouTube's muxed 1080p, whose playlist keeps
+    only 30 s: every recording from 12/13 began where the recorder joined,
+    minutes after segment 0, while the check passed on the video-only one."""
+    from tests.test_live_hls import LADDERS
+
+    rec, spawned = make(tmp_path, [Proc(["00:00:05.00"])])
+    rec._resolve = rec._resolve_hls
+    rec._info = lambda: LADDERS
+    fetched = []
+    rec._fetch = lambda url: fetched.append(url) or PLAYLIST.format(seq=0)
+    rec.start()
+    (cmd,) = spawned
+    assert fetched == ["https://m/itag/270/playlist_duration/3600/play"]
+    assert cmd[cmd.index("-f") + 1] == "270"
+
+
+def test_without_a_checked_playlist_it_still_records_video_only(tmp_path):
+    rec, spawned = make(tmp_path, [Proc(["00:00:05.00"])])
+    rec.start()
+    (cmd,) = spawned
+    fmt = cmd[cmd.index("-f") + 1]
+    assert all(alt.startswith("bv[") for alt in fmt.split("/")), fmt

@@ -81,3 +81,30 @@ def test_the_recorder_still_reads_where_a_playlist_begins():
 
     assert recorder.first_media_sequence(PLAYLIST.format(seq=900)) == 900
     assert hls.first_media_sequence(PLAYLIST.format(seq=0)) == 0
+
+
+# What YouTube served a live stream from 12/13 on (measured 12/16 on a 24/7
+# stream): a video-only ladder whose playlist keeps the whole rewind window,
+# and a muxed one whose playlist keeps the last 30 s.
+LADDERS = {"formats": [
+    {"format_id": "234", "protocol": "m3u8_native", "vcodec": "none", "acodec": "mp4a.40.2",
+     "url": "https://m/itag/234/playlist_duration/3600/manifest_duration/3600/play"},
+    {"format_id": "232", "protocol": "m3u8_native", "height": 720, "vcodec": "avc1.4D401F",
+     "acodec": "none", "url": "https://m/itag/232/playlist_duration/3600/play"},
+    {"format_id": "270", "protocol": "m3u8_native", "height": 1080, "vcodec": "avc1.640028",
+     "acodec": "none", "url": "https://m/itag/270/playlist_duration/3600/play"},
+    {"format_id": "96", "protocol": "m3u8_native", "height": 1080, "vcodec": "avc1.640028",
+     "acodec": "mp4a.40.2", "url": "https://m/itag/96/playlist_duration/30/play"},
+]}
+
+
+def test_the_recorded_playlist_is_the_video_only_one_with_the_whole_window():
+    for meta in (LADDERS, {"formats": list(reversed(LADDERS["formats"]))}):
+        f = hls.pick_format(meta)
+        assert f["format_id"] == "270"
+        assert hls.pick_playlist(meta) == f["url"]
+
+
+def test_a_stream_with_only_muxed_playlists_has_none_to_record():
+    meta = {"formats": [f for f in LADDERS["formats"] if f["format_id"] == "96"]}
+    assert hls.pick_format(meta) is None and hls.pick_playlist(meta) is None
