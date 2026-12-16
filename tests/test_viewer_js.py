@@ -887,6 +887,27 @@ class TestVideoTiming:
                                      video={"id": "SUPPER", "shift_s": 7199.0})])) + js)
         assert isinstance(got[0], (int, float)) and got[1] is None
 
+    def test_a_late_recordings_shift_moves_links_into_its_own_video_only(self):
+        # 12/13-12/15/2026: recordings that began minutes after their
+        # stream (source.video_shift_s). The chart's times stay as they are;
+        # only a link into the game's own video moves onto YouTube's clock.
+        js = ("state.leadIn = 5; state.doc.source.video_shift_s = 155;"
+              "const own = merge(g, e, e.shots[0]), other = merge(g, e, e.shots[1]);"
+              "out([videoShift(state.doc), videoShift({source: {}}), shotVideoTime(own),"
+              " shotLink(own, 'DOC', videoShift(state.doc)), shotLink(own, 'DOC'),"
+              " shotLink(other, 'DOC', videoShift(state.doc))]);")
+        got = run_js(setup(doc([shot(1, "red", "lead", t_release_s=100.0),
+                                shot(2, "yellow", "lead", t_release_s=-300.0,
+                                     video={"id": "SUPPER", "shift_s": 7199.0})])) + js)
+        assert got == [155, 0, 95.0, "https://youtu.be/DOC?t=250",
+                       "https://youtu.be/DOC?t=95", "https://youtu.be/SUPPER?t=6894"]
+
+    def test_a_flag_names_the_moment_on_youtubes_clock(self):
+        js = ("state.doc.source.video_shift_s = 170;"
+              "out(flagPlace(buildGameView(state.doc, 0, {}), 0, 0).place.t_video_s);")
+        got = run_js(setup(doc([shot(1, "red", "lead", t_release_s=100.0)])) + js)
+        assert got == 100.0 - 5 + 170
+
     def test_a_shot_with_no_entry_time_falls_back_further_behind_its_rest(self):
         # Without an entry time the throw is somewhere before the stone
         # stopped, so the lead-in has to cover the flight as well.
@@ -7245,3 +7266,46 @@ class TestTheTabletBranch:
         for needle in ('id="missSheet"', 'id="noteSheet"', 'id="orderSheet"', "{...miss}", "{...note}",
                        "miss.onChange({ target: { value: r } })"):
             assert needle in bar, needle
+
+
+PLAYER = Path(__file__).resolve().parents[1] / "frontend/runtime/player.mjs"
+
+
+def test_the_player_seeks_its_own_video_on_youtubes_clock():
+    """The page speaks the chart's clock; the player alone adds a late
+    recording's shift going in and drops it coming out -- for the game's own
+    video, never a neighbouring stream's."""
+    script = f"""
+const calls = [];
+let now = 0;
+const el = {{ appendChild() {{}} }};
+globalThis.document = {{ createElement: () => ({{}}), head: {{ appendChild() {{}} }} }};
+globalThis.window = globalThis;
+globalThis.location = {{ origin: "https://x" }};
+globalThis.YT = {{ Player: class {{
+  constructor(id, o) {{ this.o = o; setTimeout(() => o.events.onReady(), 0); }}
+  seekTo(t) {{ calls.push(["seek", t]); }}
+  playVideo() {{}} pauseVideo() {{}}
+  loadVideoById(a) {{ calls.push(["load", a.videoId, a.startSeconds]); }}
+  cueVideoById(a) {{ calls.push(["cue", a.videoId, a.startSeconds]); }}
+  getCurrentTime() {{ return now; }}
+  getPlayerState() {{ return 1; }}
+}} }};
+const P = await import({PLAYER.as_uri()!r});
+P.mount(el, "OWN", {{ shift: 155 }});
+window.onYouTubeIframeAPIReady();
+await new Promise(r => setTimeout(r, 5));
+P.seek(100, false);
+now = 300; const own = P.currentTime();
+P.show("OTHER", 50, true);
+now = 60; const other = P.currentTime();
+P.show("OWN", 100, false);
+console.log(JSON.stringify({{ calls, own, other }}));
+process.exit(0);
+"""
+    proc = subprocess.run([node, "--input-type=module", "-e", script],
+                          capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    got = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert got == {"calls": [["seek", 255], ["load", "OTHER", 50], ["cue", "OWN", 255]],
+                   "own": 145, "other": 60}

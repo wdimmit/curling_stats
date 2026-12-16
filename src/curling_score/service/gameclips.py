@@ -106,9 +106,21 @@ def camera_feed_spec(run, doc: dict | None) -> dict | None:
     return {"kind": "cameras", "sheet": int(sheet), "clock": clock}
 
 
-def _spec(calibration, rocks, feed=None, **extra) -> dict:
+def video_shift(doc: dict | None) -> float:
+    """How far YouTube's clock of the video runs ahead of the rocks' times:
+    ``source.video_shift_s``, on a game read from a live recording that began
+    after its stream did (live/recorder, 12/13-12/15/2026); else 0."""
+    v = ((doc or {}).get("source") or {}).get("video_shift_s")
+    return float(v) if isinstance(v, (int, float)) else 0.0
+
+
+def _spec(calibration, rocks, feed=None, shift_s: float = 0.0, **extra) -> dict:
+    # ``video_shift_s`` is for a cut from YouTube's copy of the video
+    # (game/clips.find_source): the late recording the rocks were read from
+    # is on their own clock.
     return {"calibration": clip_calibration(calibration), "rocks": rocks,
-            **({"feed": feed} if feed else {}), **extra}
+            **({"feed": feed} if feed else {}),
+            **({"video_shift_s": shift_s} if shift_s else {}), **extra}
 
 
 def rock_spec(game: dict, end: dict, shot: dict) -> dict:
@@ -244,7 +256,8 @@ def shot_state(repo, run, name: str, now) -> dict:
 
 
 def ask_shot(repo, run, source_id: str, user_id: str, rock: dict,
-             calibration: dict | None, now, *, feed: dict | None = None) -> dict:
+             calibration: dict | None, now, *, feed: dict | None = None,
+             shift_s: float = 0.0) -> dict:
     """Ask for a clip of one shot, ``rock`` as `find_rock` gives it, unless
     one is made, on its way or cannot be: a failed one is asked for again.
     Where it then stands, as `shot_state` says. One asked for while its
@@ -259,7 +272,7 @@ def ask_shot(repo, run, source_id: str, user_id: str, rock: dict,
     repo.put_clip_job(ClipJob(
         id=shot_job_id(run.id, name), play_id="", user_id=user_id, source_id=source_id,
         run_id=run.id, video_id=run.video_id, state="queued", created_at=now, run_after=now,
-        spec=_spec(calibration, [rock], feed,
+        spec=_spec(calibration, [rock], feed, shift_s,
                    **({"live": True} if run.status == "live" else {}))))
     return shot_state(repo, run, name, now)
 
@@ -299,7 +312,7 @@ def recut(state: dict, name: str) -> bool:
 
 
 def ensure(repo, play, run, rocks: list[dict], calibration: dict | None, now, *,
-           again: bool = False, feed: dict | None = None) -> dict:
+           again: bool = False, feed: dict | None = None, shift_s: float = 0.0) -> dict:
     """Ask for clips of those of ``rocks`` this play has nothing for on
     ``run`` yet -- none twice, and a failed one not again on that run -- and
     say where they all stand. ``again`` asks too for those whose clip is cut
@@ -318,7 +331,7 @@ def ensure(repo, play, run, rocks: list[dict], calibration: dict | None, now, *,
             id=slug.new_slug(slug.SHORT_BYTES, "cj_"), play_id=play.id, user_id=play.user_id,
             source_id=play.source_id, run_id=run.id, video_id=run.video_id, state="done",
             created_at=now, run_after=now, finished_at=now,
-            spec=_spec(calibration, [r for r in todo if r["name"] in elsewhere], feed),
+            spec=_spec(calibration, [r for r in todo if r["name"] in elsewhere], feed, shift_s),
             rocks=elsewhere))
         todo = [r for r in todo if r["name"] not in elsewhere]
     if not todo:
@@ -326,7 +339,7 @@ def ensure(repo, play, run, rocks: list[dict], calibration: dict | None, now, *,
     repo.put_clip_job(ClipJob(
         id=slug.new_slug(slug.SHORT_BYTES, "cj_"), play_id=play.id, user_id=play.user_id,
         source_id=play.source_id, run_id=run.id, video_id=run.video_id, state="queued",
-        created_at=now, run_after=now, spec=_spec(calibration, todo, feed)))
+        created_at=now, run_after=now, spec=_spec(calibration, todo, feed, shift_s)))
     return state_for(repo, play.id, run)
 
 

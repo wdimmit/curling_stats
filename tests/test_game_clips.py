@@ -1,5 +1,6 @@
 """A claimed rock's clip, cut from the game's video (game/clips.py)."""
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -360,6 +361,40 @@ class TestFindSource:
         (tmp_path / "videos" / "VID.mp4").write_bytes(b"x")
         got = gc.find_source("VID", [tmp_path])
         assert (got.kind, got.path) == ("youtube", tmp_path / "videos" / "VID.mp4")
+
+
+class TestALateRecordingsShift:
+    """12/13-12/15/2026 live charts were read from recordings that began
+    minutes after their streams (source.video_shift_s)."""
+
+    def _video(self, root, data=b"recording"):
+        (root / "videos").mkdir(parents=True, exist_ok=True)
+        (root / "videos" / "VID.mp4").write_bytes(data)
+
+    def _kept(self, root, size, whole=True):
+        (root / "kept").mkdir(parents=True, exist_ok=True)
+        (root / "kept" / "VID.json").write_text(
+            json.dumps({"kept_at": 1.0, "whole": whole, "size": size}))
+
+    def test_the_kept_recording_itself_is_on_the_rocks_clock(self, tmp_path):
+        self._video(tmp_path)
+        self._kept(tmp_path, len(b"recording"))
+        got = gc.find_source("VID", [tmp_path], video_shift_s=155.0)
+        assert (got.kind, got.shift_s, got.t0_at(400.0)) == ("youtube", 0.0, 0.0)
+
+    def test_a_download_in_its_place_is_cut_that_much_later(self, tmp_path):
+        self._video(tmp_path, b"a download of the video")
+        self._kept(tmp_path, len(b"recording"))         # the marker of what was there
+        got = gc.find_source("VID", [tmp_path], video_shift_s=155.0)
+        assert (got.shift_s, got.t0_at(400.0)) == (155.0, -155.0)
+        self._kept(tmp_path, len(b"a download of the video"), whole=False)
+        assert gc.find_source("VID", [tmp_path], video_shift_s=155.0).shift_s == 155.0
+        (tmp_path / "kept" / "VID.json").unlink()
+        assert gc.find_source("VID", [tmp_path], video_shift_s=155.0).shift_s == 155.0
+
+    def test_a_game_without_one_is_cut_where_it_always_was(self, tmp_path):
+        self._video(tmp_path)
+        assert gc.find_source("VID", [tmp_path]).t0_at(400.0) == 0.0
 
 
 class TestTheLayoutAGameWasReadWith:

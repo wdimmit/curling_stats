@@ -21,6 +21,11 @@ let container = null;
 let ownId = null;
 let currentId = null;
 let overlay = null;          // "No stream for this shot", over the player
+// How far YouTube's clock of the game's own video runs ahead of the chart's
+// (core/shots videoShift). Everything outside this module speaks the chart's
+// clock; seeks into the own video add it and the playhead read back drops it.
+let shift = 0;
+const toVideo = (id, t) => (id === ownId ? t + shift : t);
 
 /* Written into #video rather than rendered by React. `.fallback` is styled
  * `height:100%` to fill the video box, and React must own no children there:
@@ -38,10 +43,11 @@ function fail(why) {
   container.replaceChildren(box);
 }
 
-export function mount(el, videoId, { autoplay = () => true } = {}) {
+export function mount(el, videoId, { autoplay = () => true, shift: shiftS = 0 } = {}) {
   if (player || !el) return;                 // already mounted, or already failed
   container = el;
   ownId = currentId = videoId;
+  shift = Number.isFinite(shiftS) ? shiftS : 0;
 
   const slot = document.createElement("div");
   slot.id = "player";
@@ -79,7 +85,7 @@ export function seek(t, autoplay) {
   // session seeks before the iframe is ready and asks not to start playing,
   // which the "play on jump" preference must not override.
   if (!ready) { pending = { t, autoplay }; return; }
-  player.seekTo(t, true);
+  player.seekTo(toVideo(currentId, t), true);
   if (autoplay) player.playVideo();
 }
 
@@ -91,7 +97,7 @@ export function show(id, t, autoplay) {
   if (!id || id === currentId) { seek(t, autoplay); return; }
   if (!ready) { pending = { t, autoplay, id }; return; }
   currentId = id;
-  const args = { videoId: id, startSeconds: t };
+  const args = { videoId: id, startSeconds: toVideo(id, t) };
   if (autoplay) player.loadVideoById(args); else player.cueVideoById(args);
 }
 
@@ -122,7 +128,8 @@ export function onOwnVideo() {
 export function currentTime() {
   if (!player || player === "none" || !ready) return null;
   const t = player.getCurrentTime();
-  return typeof t === "number" && Number.isFinite(t) ? t : null;
+  if (typeof t !== "number" || !Number.isFinite(t)) return null;
+  return currentId === ownId ? t - shift : t;
 }
 
 /* Whether it is actually playing. A paused video should not pull the list

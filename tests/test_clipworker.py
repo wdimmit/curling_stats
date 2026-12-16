@@ -86,6 +86,19 @@ class TestOneJob:
                                  cut=made, hold=True)
         assert got["0.3.5"]["clip"] is True and api.held == []
 
+    def test_a_download_of_a_late_recordings_game_is_cut_that_much_later(self, cache, tmp_path):
+        seen = []
+
+        def cut(plan, views, out, **kw):
+            seen.append(kw.get("t0_s"))
+            return made(plan, views, out, **kw)
+
+        job = a_job()
+        job["spec"]["video_shift_s"] = 195.0
+        api = FakeClipApi([])
+        got = clipworker.process(job, api, "w", sources=cache, workdir=tmp_path / "w", cut=cut)
+        assert got["0.3.5"]["clip"] is True and seen == [-195.0]
+
     def test_a_hold_an_older_api_refuses_spends_a_try_not_the_job(self, tmp_path):
         import httpx
 

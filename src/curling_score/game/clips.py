@@ -186,7 +186,9 @@ class ClipSource:
     ``composite``: a camera game's YouTube copy -- the club's composite, the
     game's view-local rects placed by the sheet layout.
     ``cameras``: a camera game's directory of camera files, each view cut from
-    its camera; ``clock`` maps the rocks' times onto the files'."""
+    its camera; ``clock`` maps the rocks' times onto the files'.
+    ``shift_s``: a YouTube copy whose clock runs that far ahead of the rocks'
+    (a game read from a late live recording, `find_source`)."""
 
     kind: str
     path: Path
@@ -195,12 +197,27 @@ class ClipSource:
     # A kept game's layout as it was read with (live/manager), else None: the
     # sheet's layout as it is now.
     layout: dict | None = None
+    shift_s: float = 0.0
 
     def t0_at(self, v: float) -> float:
         """Where the files begin on the rocks' clock, for a rock at ``v``."""
+        if self.kind == "youtube":
+            return -self.shift_s
         if self.kind != "cameras" or not self.clock:
             return 0.0
         return timeline.clock_offset_for(self.clock, v)
+
+
+def is_kept_recording(path, video_id: str) -> bool:
+    """Whether ``path`` (a cache's ``videos/<id>.mp4``) is the live recording
+    that cache kept (ingest/cache.keep_recording), not a download: its
+    ``kept/<id>.json`` marker is whole and names this very file's size."""
+    path = Path(path)
+    try:
+        meta = json.loads((path.parent.parent / "kept" / f"{video_id}.json").read_text())
+        return bool(meta.get("whole")) and meta.get("size") == path.stat().st_size
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def _kept_cameras(cams, video_id: str) -> ClipSource | None:
@@ -239,16 +256,24 @@ def _live_cameras(cams, video_id: str, sheet, clock) -> ClipSource | None:
     return None
 
 
-def find_source(video_id: str, roots, cams_roots=(), *, feed: dict | None = None
-                ) -> ClipSource | None:
+def find_source(video_id: str, roots, cams_roots=(), *, feed: dict | None = None,
+                video_shift_s: float = 0.0) -> ClipSource | None:
     """What a game's clips are cut from. A camera game (``feed``, the clip
     job's word on its cameras) is cut from its kept cameras, else the cameras
     still recording it, else its YouTube copy; with none of them it is not
     ready (`NotReady`), and the API says when that becomes gone. A YouTube
-    game is cut from its video, as `find_video` finds it, or None."""
+    game is cut from its video, as `find_video` finds it, or None.
+
+    ``video_shift_s`` (the clip job's ``spec.video_shift_s``): the rocks were
+    read from a live recording that began that much after its stream. The
+    recording itself, while kept, is on their clock; any other copy is on
+    YouTube's, and is cut that much later."""
     if not feed:
         path = find_video(video_id, roots)
-        return None if path is None else ClipSource("youtube", path)
+        if path is None:
+            return None
+        late = video_shift_s and path.suffix == ".mp4" and not is_kept_recording(path, video_id)
+        return ClipSource("youtube", path, shift_s=float(video_shift_s) if late else 0.0)
     sheet, clock = feed.get("sheet"), feed.get("clock")
     for cams in cams_roots:
         got = _kept_cameras(cams, video_id)

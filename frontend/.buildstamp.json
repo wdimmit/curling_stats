@@ -6,7 +6,7 @@
     "frontend/core/charts.mjs": "30eec1a0654d5fd43b547bbb0523b194c5f257d8ef7d7021849b6c3f48688d2e",
     "frontend/core/constants.mjs": "75dbbd3fde48603275eb80bc3a1d28844da45cec3ddbcb4be70053a6f968954c",
     "frontend/core/delivery.mjs": "99994a37c0597dec132d29359cfb41c7d2aba469a7b89f2766bfece5ee448144",
-    "frontend/core/flag.mjs": "61002c1dd367a4665463f8f363d0eafb6cbcdc0be5fa669b747afc9c659ae7cc",
+    "frontend/core/flag.mjs": "8265be23ffe897199e5e48962f598b83a7e84e95b2c1b518022373b82f3896c5",
     "frontend/core/format.mjs": "5b6852a008aa5b3ac6d6b426ccaea7e02b710bfe6e633eb1725c3aef7d6a2076",
     "frontend/core/hitsim-contact.mjs": "67ede1e259257c1809170bc8941578edee52a4e1c74f0a60bfec9956817f9868",
     "frontend/core/hitsim-draw.mjs": "f680f711d7f66d608df26055f38dd89634fa4e26bf73d1f1672d915c2491e3cb",
@@ -31,7 +31,7 @@
     "frontend/core/report.mjs": "298afebf5967280ea60d2b77b0cceffda9b0e3b275151500c196f48a80a1e760",
     "frontend/core/rocklines.mjs": "4427b60c347e5e102396a90041dca59935a58ee4cd2cbf9921434f2f12672ee1",
     "frontend/core/shotclip.mjs": "9733a9280cd2f9b9741c33ed466507de81d998ff15c2f35985f0cff1df5ee34a",
-    "frontend/core/shots.mjs": "aa7893ac6139f94e961df6fa503f0f387d743af36b6c6fe943c36606539441d2",
+    "frontend/core/shots.mjs": "153d60b77a898e1e2d1260e9863650b4860e0bd4f9e1ab25d9dbd067567195fd",
     "frontend/core/speed.mjs": "99ef2edf1f96624b44954fca8c3fb688fc3681621b4a6cf0e08e4652c9abecc6",
     "frontend/core/stats.mjs": "e46d873b7c0f52055162813df60f9cfab5a4d526115fbbba60c973dd27325d07",
     "frontend/core/tablet.mjs": "9458c37883d15605f583ad07dc89a9d736935afd903da99cd779afe48f8e594d",
@@ -47,7 +47,7 @@
     "frontend/runtime/flag.mjs": "5be5eeb900c2056f6666966b5485709ca21ea3eaceabb5a5b2dc3559d3732f3c",
     "frontend/runtime/houseImage.mjs": "e00bb227ea4f748ebcf19a24d7b3660aa2b459152a13a30a261815ed018cd535",
     "frontend/runtime/overridesStore.mjs": "49a03e77ef091e4e3eceb0ce78565f31d513e9cc4f511995dc8a947f93c5408e",
-    "frontend/runtime/player.mjs": "e358f7f0a307fbaf563ae5edcad9a584958bba7cefb284ce5b2dc93d596e9ced",
+    "frontend/runtime/player.mjs": "d60bfb902d7994ecf8d0f5b6e243b65aa770285068a8f1f2f790776a514856a9",
     "frontend/runtime/plays.mjs": "0cf2559467795e374ea78dd2652567b756d0b94963cf34b73e57c02dca2c6462",
     "frontend/runtime/prefs.mjs": "5c039c2d8f351769e34c22d4c94fbdfc898c4336e269e49c1fe1a43fe99260d6",
     "frontend/runtime/scores.mjs": "51f0984f02f825dcc93ed3bc375e47130ec4026984b1fdab9c643ffe91b6deed",
@@ -86,7 +86,7 @@
     "frontend/site/signinState.mjs": "341882fcb8e3c1e3412ca51c5e582597f078818a3b860f8beb82a3df7522a46e",
     "frontend/site/ui.jsx": "04a340c4c9cbbaebfb7d3516d7d6233c1cef25c91d84b1b4e59ab7488bc4a1c5",
     "frontend/site/useAuth.js": "637bd013b9d2171273d9b04d4d12482866a9ef008b3db63329ca0dc848952118",
-    "frontend/viewer/App.jsx": "88406e9c7d29b35977c21b612e5c4a2a940db2f3b28aaa36e489945cbbbd1b69",
+    "frontend/viewer/App.jsx": "253fad0f872636dd1be6bdd852c9ca5a506f58438aacfb06540afc3d8dc8a549",
     "frontend/viewer/ChartPanel.jsx": "71e1b09f522687d13aff264442585c05aff8c50ca59bccf019c385f7a6f523cf",
     "frontend/viewer/Charts.jsx": "31d5cbfa2ec2a23d36691a085970069e7c5e433c910024b8238f98c1d7f1b172",
     "frontend/viewer/Delivery.jsx": "3207f9bdfc9d56b0bbf5222d136dde05327fd98c60a499be9269bfc51f23d1a9",
@@ -112,6 +112,6 @@
   },
   "outputs": {
     "src/curling_score/service/static/site.js": "3fabcc9afe0075bd53dda5c876699c038c001eab2f72dfa1d3cfcb5a69433f08",
-    "src/curling_score/viewer/app.js": "6e04c47268392c88f79755a34b6f6145eb03ce4fe996fded5fd16355bb662d21"
+    "src/curling_score/viewer/app.js": "787e36951e9d0a18c24f01e44cadc0b9808b8855f951bae266c01dd08cd5c9fb"
   }
 }

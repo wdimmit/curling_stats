@@ -2820,7 +2820,8 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
             rocks = gameclips.player_rocks(doc, play.color, play.slot)
             clip_queue_stirred()
             return gameclips.ensure(repo, play, run, rocks, doc.get("calibration"), now(),
-                                    again=again, feed=gameclips.camera_feed_spec(run, doc))
+                                    again=again, feed=gameclips.camera_feed_spec(run, doc),
+                                    shift_s=gameclips.video_shift(doc))
         except Exception:  # noqa: BLE001
             log.exception("clips for play %s were not asked for", play.id)
             return None
@@ -2956,7 +2957,8 @@ def create_app(repo, store, youtube, settings: Settings, now=utcnow, auth=None) 
             clip_queue_stirred()
             state = gameclips.ask_shot(repo, run, sid or "", user.id, spec,
                                        doc.get("calibration"), t,
-                                       feed=gameclips.camera_feed_spec(run, doc))
+                                       feed=gameclips.camera_feed_spec(run, doc),
+                                       shift_s=gameclips.video_shift(doc))
         return shot_clip_answer(run, rock, sid, state)
 
     @app.get("/api/me/plays/{source_id}/clips/{rock}")

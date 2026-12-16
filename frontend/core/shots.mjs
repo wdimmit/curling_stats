@@ -57,10 +57,23 @@ export function shotVideo(s, leadIn, docVideoId) {
   return { id: docVideoId, t: Math.max(0, t) };
 }
 
-/* A shot's YouTube link, or null when no stream shows it. */
-export function shotLink(s, leadIn, docVideoId) {
+/* How far YouTube's clock of the game's own video runs ahead of the chart's:
+ * `source.video_shift_s`, on a chart read from a live recording that began
+ * after the stream did (12/13-12/15/2026, live/recorder). 0 everywhere else.
+ * Only the player and the links to the video add it: every other time on
+ * the page stays on the chart's clock. */
+export function videoShift(doc) {
+  const v = doc?.source?.video_shift_s;
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+
+/* A shot's YouTube link, or null when no stream shows it. `shift`
+ * (videoShift) moves a link into the game's own video onto YouTube's clock. */
+export function shotLink(s, leadIn, docVideoId, shift = 0) {
   const v = shotVideo(s, leadIn, docVideoId);
-  return v ? `https://youtu.be/${v.id}?t=${Math.floor(v.t)}` : null;
+  if (!v) return null;
+  const t = s.video ? v.t : v.t + shift;
+  return `https://youtu.be/${v.id}?t=${Math.floor(t)}`;
 }
 
 /* One cell of the score table. An end with no board score is not a zero: the

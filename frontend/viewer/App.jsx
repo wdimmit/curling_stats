@@ -15,7 +15,7 @@ import {
   buildGameView, chartedNotice, cumulativeThinking, cursor as cursorOf, endKey, flagPlace,
   gatherStats, gatherThinking, formatWarning,
   identity, isBlank, isGraded, liveGame, nextBlankAfter, chartedNext, blankQueue, peekMode,
-  renumberNotice, shotLink, shotVideo, overrides as edit,
+  renumberNotice, shotLink, shotVideo, videoShift, overrides as edit,
   stepRock, parseHash, formatHash, cursorFromHash, withHash, teamNames, typedTeamNames, shortOf,
   shotClipName, shotClipsOffered, bundledClip, houseImageCaption, houseImageName, endChoices, switchedEnds,
   chartSwapOff, endIdentity, restPassed,
@@ -492,14 +492,15 @@ export function App({ doc, config, cursor, reload }) {
 
   const videoRef = useRef(null);
   useEffect(() => {
-    player.mount(videoRef.current, doc.source.video_id, { autoplay: () => ui.autoplay });
+    player.mount(videoRef.current, doc.source.video_id,
+                 { autoplay: () => ui.autoplay, shift: videoShift(doc) });
     // Mounted once and never torn down: YT.Player replaces the element it is
     // given with a cross-origin iframe, and a remount costs the player and
     // the seek. The phone hides it behind the editor with CSS instead.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const href = shot ? (shotLink(shot, ui.leadIn, doc.source.video_id)
+  const href = shot ? (shotLink(shot, ui.leadIn, doc.source.video_id, videoShift(doc))
                       ?? (shot.video === undefined ? shot.youtube_url : null)) : null;
 
   const others = view.ends[ui.ei]?.shots.filter(x => shot && identity(x) !== identity(shot)) ?? [];

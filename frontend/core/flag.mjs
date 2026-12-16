@@ -4,7 +4,7 @@
  * bare node -- see tests/test_viewer_js.py. */
 import { NOTE_MAX, VIDEO_LEAD_IN_S } from "./constants.mjs";
 import { FOURS, positionText } from "./format.mjs";
-import { shotVideoTime } from "./shots.mjs";
+import { shotVideoTime, videoShift } from "./shots.mjs";
 import { cursor, endIdentity, identity } from "./timeline.mjs";
 
 /* The rock the cursor is on, as a flag records it, and the line the dialog
@@ -17,6 +17,8 @@ import { cursor, endIdentity, identity } from "./timeline.mjs";
  * a flag records is the one an edit to that rock is saved under. `fmt` is the
  * chart's format, which only changes how the thrower reads: "red, player B"
  * in doubles, "red, lead" as ever in fours. */
+const onYouTube = (t, doc) => (t == null ? t : t + videoShift(doc));
+
 export function flagPlace(view, ei, si, fmt = FOURS) {
   const { end: e, shot, raw, key } = cursor(view, ei, si);
   const label = shot
@@ -31,8 +33,9 @@ export function flagPlace(view, ei, si, fmt = FOURS) {
     key,
     // The time the viewer seeks to: the release less the lead-in, as the
     // pipeline's t_video_s, and for a rock never seen arriving, its rest or
-    // its guess -- those are the rocks most likely to be flagged.
-    t_video_s: shotVideoTime(shot, VIDEO_LEAD_IN_S),
+    // its guess -- those are the rocks most likely to be flagged. On
+    // YouTube's clock (videoShift): it is read as a link into the video.
+    t_video_s: onYouTube(shotVideoTime(shot, VIDEO_LEAD_IN_S), view.doc),
     label,
   };
   // A hosted page holds one game, whose number here would be 1 whichever game

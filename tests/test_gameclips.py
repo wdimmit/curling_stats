@@ -157,6 +157,25 @@ class TestEnsure:
         gameclips.ensure(repo, play, run, rocks, CAL, T + timedelta(seconds=5))
         assert len(repo.clip_jobs_for_play("p1")) == 1
 
+    def test_a_late_recordings_shift_goes_with_the_job(self):
+        repo, run, play = world()
+        doc = a_doc([shot(13, "red", 4)])
+        assert gameclips.video_shift(doc) == 0.0
+        doc["source"] = {"video_id": "VID", "video_shift_s": 170}
+        rocks = gameclips.player_rocks(doc, "red", 4)
+        gameclips.ensure(repo, play, run, rocks, CAL, T, shift_s=gameclips.video_shift(doc))
+        (job,) = repo.clip_jobs_for_play("p1")
+        assert job.spec["video_shift_s"] == 170.0
+        gameclips.ask_shot(repo, run, "s1", "u2", rocks[0], CAL, T, shift_s=170.0)
+        assert repo.get_clip_job(gameclips.shot_job_id("r1", "1.2.13")).spec["video_shift_s"] == 170.0
+
+    def test_a_job_without_one_says_nothing_of_it(self):
+        repo, run, play = world()
+        rocks = gameclips.player_rocks(a_doc([shot(13, "red", 4)]), "red", 4)
+        gameclips.ensure(repo, play, run, rocks, CAL, T)
+        (job,) = repo.clip_jobs_for_play("p1")
+        assert "video_shift_s" not in job.spec
+
     def test_only_rocks_with_nothing_yet(self):
         repo, run, play = world()
         queued(repo, ["1.2.13"], state="done", results={"1.2.13": {"clip": True}})

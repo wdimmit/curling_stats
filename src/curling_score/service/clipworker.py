@@ -75,7 +75,8 @@ def _process(job, api, worker_id, sources, cams, scratch, cut, sleep, hold) -> d
     rocks = job["spec"].get("rocks", [])
     try:
         video = game_clips.find_source(job["video_id"], sources, cams,
-                                       feed=job["spec"].get("feed"))
+                                       feed=job["spec"].get("feed"),
+                                       video_shift_s=job["spec"].get("video_shift_s") or 0.0)
     except game_clips.NotReady as exc:
         if hold:
             return _hold(api, job, worker_id, str(exc))
