@@ -72,6 +72,13 @@ def pin_mtime(path) -> None:
     os.utime(path, ns=(PINNED_MTIME_NS, PINNED_MTIME_NS))
 
 
+def pin_mtime_read_now(path) -> None:
+    """The pinned mtime, but a fresh atime: pin_mtime's would make a file just
+    fetched the oldest-read one in the cache, the first the pruner lets go --
+    and a reader through a read-only mount (the clips service) never moves it."""
+    os.utime(path, ns=(time.time_ns(), PINNED_MTIME_NS))
+
+
 def _ytdlp_download(url: str, opts: dict) -> None:
     import yt_dlp
 
@@ -156,7 +163,7 @@ def ensure_cached(url: str, root: Path | None = None, progress: bool = True, *,
         if not (tmp.is_file() and tmp.stat().st_size > 0):
             raise RuntimeError(f"download did not produce a usable file at {tmp}")
         tmp.replace(dest)
-        pin_mtime(dest)
+        pin_mtime_read_now(dest)
     finally:
         # yt-dlp writes to ``<name>.part`` (and a ``.ytdl`` sidecar) and only
         # renames on success, so a failed attempt leaves those, not ``tmp``.
@@ -192,9 +199,7 @@ def keep_recording(recording, vid: str, root: Path | None = None, *,
     dest = video_path(vid, root)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp.replace(dest)
-    # The pinned mtime, but a fresh atime: pin_mtime's would make it the
-    # oldest-read file in the cache, the first the pruner lets go.
-    os.utime(dest, ns=(time.time_ns(), PINNED_MTIME_NS))
+    pin_mtime_read_now(dest)
     mark_kept(vid, root, whole=True, size=dest.stat().st_size)
     return dest
 

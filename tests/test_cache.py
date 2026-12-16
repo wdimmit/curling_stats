@@ -61,6 +61,24 @@ class TestAFailedDownloadLeavesNothingBehind:
         assert got.read_bytes() == b"video"
         assert [p.name for p in (tmp_path / "videos").iterdir()] == ["abcdefghijk.mp4"]
 
+    def test_a_download_is_fresh_to_the_pruner_not_the_oldest_file_there(self, tmp_path):
+        """The clips service reads the caches through a read-only mount, which
+        never moves a file's atime: a download fetched for it must not wear the
+        pinned one, or the budget lets it go first (CLu5, 12/16)."""
+        import time
+
+        from curling_score.ingest import cache
+
+        def ok(url, opts):
+            from pathlib import Path as P
+            P(opts["outtmpl"]).write_bytes(b"video")
+
+        got = cache.ensure_cached("https://www.youtube.com/watch?v=abcdefghijk",
+                                  root=tmp_path, downloader=ok)
+        st = got.stat()
+        assert st.st_mtime_ns == cache.PINNED_MTIME_NS
+        assert time.time() - st.st_atime < 60
+
 
 class TestKeepingALiveRecording:
     """A whole live recording is filed as the video's cached copy, so
