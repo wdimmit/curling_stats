@@ -251,6 +251,13 @@ recording while any live stream is in hand. A recording already being
 processed when a stream goes live is handed back (`/yield`) and resumes from
 its detection cache afterwards.
 
+- An end is built once it has settled, about 5 min into the next one, and is on
+  the site 8-10 min after its last rock. `LIVE_EARLY_ENDS=1` (off by default)
+  builds it as soon as its house has been empty for 20 s, if every rock was
+  seen arriving; an end with a hogged or missed rock still waits. When an early
+  end settles, the board is read again and it is confirmed, or built again if
+  it moved. The worker's log says "posted early", then "confirmed", "built
+  again" or "withdrawn".
 - Each stream is ~2.5 Mbps; five need ~13 Mbps down and ~6 GB of disk an hour,
   deleted when the stream completes (and at worker start).
 - The stream has to be recorded from its first segment, which YouTube's live

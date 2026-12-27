@@ -9,6 +9,7 @@ ended. Everything here runs on the main thread, the only one that decodes.
 
 import json
 import logging
+import os
 import time
 from pathlib import Path
 
@@ -490,6 +491,7 @@ def video_sessions(weights, *, imgsz: int = 448, device=None,
                                         progress=progress, house_weights=house_weights,
                                         club=club),
             sheet=_sheet(job), models=models, publish=publish, progress=progress,
-            fp_recorder=recorder_for(job))
+            fp_recorder=recorder_for(job),
+            early_ends=os.environ.get("LIVE_EARLY_ENDS") == "1")
 
     return make

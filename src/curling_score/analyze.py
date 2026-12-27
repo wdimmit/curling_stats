@@ -346,6 +346,10 @@ class EndContext:
     # front of the tee (clubs.Club.far_hog_from_long, guards_from_long_m).
     far_hog_from_long: bool = False
     guards_from_long_m: float | None = None
+    # A live end that has not settled yet (`live.session`, early ends): built
+    # only if every rock of it was seen arriving, and given up, as
+    # ``(None, None)``, before the side views are read if not.
+    whole_only: bool = False
 
 
 @dataclass
@@ -631,7 +635,8 @@ def build_one_end(ctx: EndContext, game, end, prev_end_s, board_score):
 
     Returns ``(built, closed_s)``: the end's timeline dict, and when its last
     rock came to rest, which is where the next end's run-up begins. Nothing
-    else carries from one end to the next.
+    else carries from one end to the next. ``(None, None)`` under
+    ``ctx.whole_only`` when not every rock was seen arriving.
     """
     rec = fp_record.active()
     if rec is not None:
@@ -752,6 +757,19 @@ def build_one_end(ctx: EndContext, game, end, prev_end_s, board_score):
             per_end=fmt.delivered_per_end, per_team=fmt.delivered_per_team)
 
     deliveries, kept = by_the_rules(unaccounted)
+    if ctx.whole_only:
+        # A release with no arrival does not count here -- it may be a hogged
+        # rock, or no rock at all with the last one still to come -- unless
+        # the rock itself was followed to where it stopped or ran through.
+        not_arrived = {id(d) for d in unaccounted
+                       if d.reason not in (release.REASON_REST, release.REASON_THROUGH)}
+        n_arrived = sum(id(d) not in not_arrived for d in kept)
+        if n_arrived < fmt.delivered_per_end or (
+                fmt.placed_per_team and (placed is None or not placed.complete)):
+            stages.mark("rules")
+            progress(f"    end {end.number}: {n_arrived}/{fmt.delivered_per_end} rocks seen "
+                     f"arriving, not posted early ({stages.line()})")
+            return None, None
     # A rock seen at neither end: a hogged rock whose thrower also hid its
     # release from above leaves this end one short and nothing to say where,
     # and the blank then goes last -- which, for a missed rock 1, names every

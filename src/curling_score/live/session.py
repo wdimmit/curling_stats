@@ -25,6 +25,12 @@ there is to do, and says what it did:
   (:func:`boardsplit.split_games`); and an end in which nothing was thrown is
   published only once a real end follows it (:func:`timeline.nothing_thrown`),
   all as ``analyze`` does for a recording.
+* **Build an end early**, with ``early_ends``: the end just played, once its
+  house is cleared (:data:`segment.EARLY_CLEAR_S`), if every one of its rocks
+  was seen arriving. It is posted some six minutes sooner, and still has to
+  settle: when it does, the board is read again and it is confirmed, or, if
+  the footage since has moved it, dropped and built again as any end is.
+  An end missing a rock waits to settle, as without this.
 * **Finish** when the stream ends: settle and build what is left, take the
   final board reads, publish the last document.
 
@@ -72,6 +78,10 @@ PROFILE_EVERY_S = 30.0
 # An open game's board is read this far behind the write head: a board read
 # looks 90 s either side of a moment 60 s before the end it is given.
 BOARD_BEHIND_S = 90.0
+# An end that was not whole when it was tried early is tried again only once
+# its house has been in play this much longer: a takeout had emptied it, and
+# more rocks came. A stone passing through moves it by less.
+EARLY_RETRY_S = 30.0
 
 
 class LiveError(RuntimeError):
@@ -144,8 +154,11 @@ class LiveSession:
     def __init__(self, video_id, url, recording, fmt, pipeline, *, sheet=None,
                  models=None, publish=None, progress=log.info,
                  now=lambda: datetime.now(timezone.utc), fp_recorder=None,
-                 start_s: float = 0.0):
-        """``start_s``: where in the recording the game's stream began. A
+                 start_s: float = 0.0, early_ends: bool = False):
+        """``early_ends``: post an end once its house is cleared and all its
+        rocks were counted, before it settles.
+
+        ``start_s``: where in the recording the game's stream began. A
         camera game's cameras are recorded from its league's schedule start
         (``playlists.standbys``), ahead of its stream; nothing before
         ``start_s`` is read, and every wait counts from it, as if the
@@ -176,6 +189,9 @@ class LiveSession:
         self.ends = {}              # (game, end) -> EndSegment it was built from
         self.built_with = {}        # (game, end) -> `_worth` of its calibration
         self.run_up = {}            # (game, end) -> prev_end_s it was built with
+        self.early_ends = bool(early_ends)
+        self.early = {}             # (game, end) -> EndSegment posted before it settled
+        self.early_tried = {}       # (game, end) -> end_s it was last tried early at
         self._quick_tries = 0
         self.boards = {}            # game index -> newest BoardRead
         self.board_windows = {}     # (t0, t1) -> the board across a pause
@@ -262,7 +278,10 @@ class LiveSession:
         if self.done or self.calibration is None:
             return None
         self._extend_profile()
-        end = self._next_end()
+        settled = self._early_settled()
+        if settled is not None:
+            return self.early[settled[0]].end_s
+        end = self._next_end() or self._next_early()
         return None if end is None else end[1].end_s
 
     def needs_calibration(self) -> bool:
@@ -288,10 +307,19 @@ class LiveSession:
             return None
         self._extend_profile()
         self._decide_own_until()
+        # An early end is settled before anything after it is built: the next
+        # end's run-up begins where this one closed.
+        settled = self._early_settled()
+        if settled is not None:
+            return self._settle_early(*settled)
         nxt = self._next_end()
         if nxt is not None:
             self._build(*nxt)
             return "end"
+        nxt = self._next_early()
+        if nxt is not None:
+            self._build(*nxt, early=True)
+            return "early"
         again = self._next_rebuild()
         if again is not None:
             self._build(*again)
@@ -376,13 +404,94 @@ class LiveSession:
             self.profiled_to = self.start_s
 
     def _settled(self):
-        ended = self.recording.ended()
-        games = segment.settled_ends(self.samples, self.min_end_s, ended=ended)
-        games = boardsplit.join_games(self._decidable(games), self._board_across)
-        games = [self._unparked(g) for g in boardsplit.split_games(games, self._board_across)]
+        games = self._numbered(segment.settled_ends(
+            self.samples, self.min_end_s, ended=self.recording.ended()))
         for game in games:
-            self.games[game.index] = game
+            self.games[game.index] = self._with_early(game)
         return games
+
+    def _numbered(self, games):
+        """``games`` as they are published: joined and split by the board."""
+        games = boardsplit.join_games(self._decidable(games), self._board_across)
+        return [self._unparked(g) for g in boardsplit.split_games(games, self._board_across)]
+
+    # --- ends posted before they settle ---------------------------------------
+
+    def _with_early(self, game):
+        """``game`` with the end posted early that it has not settled yet, so
+        that a document published meanwhile keeps it."""
+        for (index, number), end in self.early.items():
+            if index == game.index and not game.closed and number > game.ends[-1].number:
+                game = dataclasses.replace(game, ends=[*game.ends, end], end_s=end.end_s)
+        return game
+
+    def _next_early(self):
+        """The end just played, if it may be posted before it settles. Asked
+        only once every settled end is built. Never while this game is finding
+        where its span of the sheet ends: the end could be the next game's."""
+        if (not self.early_ends or self.floor_pending or self.recording.ended()
+                or self.deciding() or self.own_until_s is not None):
+            return None
+        for game in self._numbered(segment.settled_ends(
+                self.samples, self.min_end_s, early_clear_s=segment.EARLY_CLEAR_S)):
+            for end in game.ends:
+                key = (game.index, end.number)
+                if key in self.built:
+                    continue
+                tried = self.early_tried.get(key)
+                if tried is not None and end.end_s - tried <= EARLY_RETRY_S:
+                    return None
+                return game, end
+        return None
+
+    def _early_settled(self):
+        """``(key, game, end)`` for an end posted early that later footage has
+        now decided: its game and itself as settled, ``end`` None when it is
+        not an end after all. None while there is nothing to say."""
+        if not self.early:
+            return None
+        games = {g.index: g for g in self._settled()}
+        for key in sorted(self.early):
+            index, number = key
+            game = games.get(index)
+            if game is None:
+                if self.recording.ended() or any(i > index for i in games):
+                    return key, None, None
+                continue
+            end = next((e for e in game.ends if e.number == number), None)
+            if end is not None or game.closed or game.ends[-1].number > number:
+                return key, game, end
+        return None
+
+    def _settle_early(self, key, game, end):
+        """Confirm an end posted early, or drop it to be built again."""
+        was = self.early.pop(key)
+        name = f"game {key[0] + 1} end {key[1]}"
+        if (end is not None and end.house == was.house and end.start_s == was.start_s
+                and not segment.held_after(self.samples, was.house, was.end_s, end.end_s)):
+            self.games[game.index] = game
+            self.ends[key] = end
+            self.built[key]["end_s"] = round(float(end.end_s), 2)
+            # Its score is often posted only now; and a game that has closed
+            # says so.
+            self.progress(f"{name}: posted early, confirmed")
+            self._read_board(game)
+            self._publish()
+            return "confirmed"
+        self.prev_end_s = self.run_up.pop(key)
+        for kept in (self.built, self.ends, self.built_with):
+            kept.pop(key)
+        if game is not None:
+            self.games[game.index] = game
+        if end is None:
+            self.progress(f"{name}: posted early, but not an end; withdrawn")
+            self._publish()
+        else:
+            # Next in line to be built, and published again then.
+            self.progress(f"{name}: posted early at {was.start_s:.0f}-{was.end_s:.0f} s "
+                          f"({was.house}), settled at {end.start_s:.0f}-{end.end_s:.0f} s "
+                          f"({end.house}); built again")
+        return "withdrawn"
 
     def _unparked(self, game):
         """``game`` without the ends at its head found to be stones parked in
@@ -467,9 +576,10 @@ class LiveSession:
                     return game, end
         return None
 
-    def _build(self, game, end):
+    def _build(self, game, end, early=False):
         """Build an end and publish -- or build it again, from the run-up it
-        was first given, with a calibration that has what it lacked."""
+        was first given, with a calibration that has what it lacked.
+        ``early``: it has not settled, and is built only if it is whole."""
         key = (game.index, end.number)
         again = key in self.built
         if again:
@@ -487,12 +597,21 @@ class LiveSession:
             far_hog_from_long=bool(getattr(getattr(self.pipeline, "club", None),
                                            "far_hog_from_long", False)),
             guards_from_long_m=getattr(getattr(self.pipeline, "club", None),
-                                       "guards_from_long_m", None))
+                                       "guards_from_long_m", None),
+            whole_only=early)
         run_up = self.run_up[key] if again else self.prev_end_s
         # The recorder only notes what the checks reject; the frames are cut
         # later, on the manager's keep thread, never inside an end's build.
         with record.recording(self.fp_recorder):
             built, closed = self.pipeline.build_end(ctx, game, end, run_up)
+        if early:
+            self.early_tried[key] = end.end_s
+            if built is None:
+                return              # not whole: it waits to settle
+            self.early[key] = end
+            self.games[game.index] = game
+            self.progress(f"game {game.index + 1} end {end.number}: posted early, "
+                          f"{self.recording.head_s() - closed:.0f} s after its last rock")
         if (not again and end.number == game.ends[0].number and timeline.nothing_thrown(built)
                 and analyze.leaves_off_head(game, end, run_up, self.start_s)):
             # Stones parked in a house ahead of this game's first end, which

@@ -91,6 +91,14 @@ STRAY_CLUSTER_KEYFRAMES = 3
 # stretch that only just cleared ``MIN_END_S`` back under it; a minute is many
 # samples even at the sparsest keyframes seen.
 CONFIRM_MARGIN_S = 60.0
+# An end a live stream may post ahead of that (`settled_ends`' ``early_clear_s``)
+# has run as long as a whole end (WHOLE_END_FACTOR) and its house has then shown
+# no stone for this long, in at least this many keyframes. More keyframes than
+# the smoothing reaches (SMOOTH_SAMPLES // 2), so where the end finishes no
+# longer moves with what comes next. It says only that the end may be over: a
+# takeout empties a house too, so its rocks are counted before it is posted.
+EARLY_CLEAR_S = 20.0
+EARLY_CLEAR_KEYFRAMES = 3
 
 
 @dataclass(frozen=True)
@@ -366,8 +374,42 @@ def segment_games(samples, min_end_s: float = MIN_END_S) -> list[GameSegment]:
     return games
 
 
-def settled_ends(samples, min_end_s: float = MIN_END_S, *,
-                 ended: bool = False) -> list[GameSegment]:
+def _cleared(samples, end, min_end_s: float, clear_s: float) -> bool:
+    """Whether ``end`` ran as long as a whole end and its house then stood
+    empty for ``clear_s``: some stretch after it, not the newest, since the
+    next end's first rock slides back out through this house."""
+    if end.end_s - end.start_s < WHOLE_END_FACTOR * min_end_s:
+        return False
+    since, seen = None, 0
+    for s in samples:
+        if s.t <= end.end_s:
+            continue
+        stones, playable = ((s.top_stones, s.top_playable) if end.house == "top"
+                            else (s.bottom_stones, s.bottom_playable))
+        if stones or not playable:
+            since, seen = None, 0
+            continue
+        since, seen = s.t if since is None else since, seen + 1
+        if s.t - since >= clear_s and seen >= EARLY_CLEAR_KEYFRAMES:
+            return True
+    return False
+
+
+def held_after(samples, house: str, from_s: float, until_s: float) -> bool:
+    """Whether ``house`` held a stone between the two times, for more
+    keyframes in a row than one passing through it is seen in."""
+    run = 0
+    for s in samples:
+        if not from_s < s.t <= until_s:
+            continue
+        run = run + 1 if (s.top_stones if house == "top" else s.bottom_stones) else 0
+        if run > PASSING_KEYFRAMES:
+            return True
+    return False
+
+
+def settled_ends(samples, min_end_s: float = MIN_END_S, *, ended: bool = False,
+                 early_clear_s: float | None = None) -> list[GameSegment]:
     """The ends of a stream still being recorded that no later footage can move.
 
     Each game keeps only its settled ends, and a game with none is left out.
@@ -380,6 +422,11 @@ def settled_ends(samples, min_end_s: float = MIN_END_S, *,
     Every settled end is exactly the end ``segment_games`` gives for the whole
     video, including the boundaries, which is what lets a live timeline post
     an end without ever taking it back.
+
+    ``early_clear_s`` also gives the first end that has not settled, once it
+    has run as long as a whole end and its house has been empty that long
+    (`_cleared`). That one is a candidate, not settled: later footage can
+    still move it.
     """
     samples = list(samples)
     games = segment_games(samples, min_end_s)
@@ -408,6 +455,9 @@ def settled_ends(samples, min_end_s: float = MIN_END_S, *,
         keep = len(game.ends) - 1
         if keep and last.end_s - last.start_s < min_end_s + CONFIRM_MARGIN_S:
             keep -= 1
+        if (early_clear_s is not None and keep < len(game.ends)
+                and _cleared(samples, game.ends[keep], min_end_s, early_clear_s)):
+            keep += 1
         if keep:
             game.ends = game.ends[:keep]
             game.end_s = game.ends[-1].end_s

@@ -618,7 +618,7 @@ def _live_replay(args) -> int:
         models=live.Models(detector=detector, broom_model=broom_model,
                            line_model=line_model, release_model=release_model,
                            house_detector=house_detector),
-        publish=publish, progress=print)
+        publish=publish, progress=print, early_ends=args.early_ends)
     session.clock = clock
     try:
         runner.run_session(session)
@@ -859,6 +859,9 @@ def main(argv=None) -> int:
                    help="skip the side views (hog times, brooms, lines)")
     p.add_argument("--no-line", action="store_true",
                    help="skip measuring where each rock's line passed the broom")
+    p.add_argument("--early-ends", action="store_true",
+                   help="post an end once its house is cleared and all its rocks were "
+                        "counted, as a worker with LIVE_EARLY_ENDS=1 does")
     p.set_defaults(func=_live_replay)
     live_replay = p
 
