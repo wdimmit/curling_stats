@@ -83,7 +83,7 @@ export function Watch({ view, ui, config, series, think, here, actions }) {
         <div className="wpane" {...swipe}><Detail shot={shot} doc={view.doc} /></div>
       ) : null}
       {ui.tab === "delivery" ? (
-        <div className="wpane" {...swipe}><Delivery shot={shot} doc={view.doc} /></div>
+        <div className="wpane" {...swipe}><Delivery shot={shot} doc={view.doc} onSlide={actions.openSlide} /></div>
       ) : null}
       {/* The House tab has no element of its own: #houseCard is promoted by CSS
           between the pager and the tabs -- one <House> in the page, so one #house. */}

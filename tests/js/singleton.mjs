@@ -143,6 +143,7 @@ export const deliveryReadable = core.deliveryReadable;
 export const deliveryReason = core.deliveryReason;
 export const deliveryPoints = core.deliveryPoints;
 export const deliveryGeometry = core.deliveryGeometry;
+export const slideGeometry = core.slideGeometry;
 export const deliveryRelease = core.deliveryRelease;
 export const dotColor = core.dotColor;
 export const aimFrame = core.aimFrame;

@@ -19,7 +19,8 @@ import { aimFigures, clipState, curlText, leftOut, leftOutText, lengthText, line
          weightText } from "../core/practice.mjs";
 import { DELIVERYBOX, deliveryGeometry } from "../core/index.mjs";
 import { ClipPlayer } from "./clip.jsx";
-import { DeliveryChart, dotColours } from "../viewer/Delivery.jsx";
+import { DeliveryChart, SlideButton, dotColours } from "../viewer/Delivery.jsx";
+import { SlideDialog } from "../viewer/SlideDialog.jsx";
 
 const POLL_MS = 3000;
 // How long "Throw N hidden · Undo" stays up.
@@ -95,11 +96,17 @@ function House({ rest, broom }) {
 }
 
 /* The viewer's Delivery chart: the rock from the hack to past the hog line,
- * the release marked on it when it was read (line.release). */
-function Delivery({ t, n }) {
+ * the release marked on it when it was read (line.release). A tap opens the
+ * slide close up. */
+function Delivery({ t, n, onSlide }) {
   if (!(t.line?.delivery?.length >= 2)) return null;
-  const g = deliveryGeometry({ line: t.line, target_broom: t.broom }, DELIVERYBOX);
-  return g ? <DeliveryChart g={g} fluid label={`Throw ${n}: the delivery from the hack${dotColours(g)}`} /> : null;
+  const shot = { line: t.line, target_broom: t.broom };
+  const g = deliveryGeometry(shot, DELIVERYBOX);
+  return g ? (
+    <SlideButton onOpen={() => onSlide({ shot, who: `Throw ${n}` })}>
+      <DeliveryChart g={g} fluid label={`Throw ${n}: the delivery from the hack${dotColours(g)}`} />
+    </SlideButton>
+  ) : null;
 }
 
 /* What the person's own sensors timed this throw at, on a session an app
@@ -189,6 +196,9 @@ function SensorFigures({ t, sensors }) {
 
 function Latest({ t, n, sid, live, newest, sensors, onHide }) {
   const clip = clipState(t, { live, newest });
+  // The throw whose slide is open: it stays, though the card moves to a new one.
+  const [sliding, setSliding] = useState(null);
+  const closeSliding = useCallback(() => setSliding(null), []);
   // A throw recorded before the three lines were stored keeps its rows.
   const figures = aimFigures(t);
   return (
@@ -202,7 +212,8 @@ function Latest({ t, n, sid, live, newest, sensors, onHide }) {
                     overlay={t.overlay} autoPlay={live && newest} />
       )}
       {clip === "wait" && <p className="muted">Clip on its way…</p>}
-      <Delivery t={t} n={n} />
+      <Delivery t={t} n={n} onSlide={setSliding} />
+      <SlideDialog sliding={sliding} onClose={closeSliding} />
       {!t.arrived ? (
         <>
           <p><strong>Released, didn't arrive</strong> (hogged?)</p>

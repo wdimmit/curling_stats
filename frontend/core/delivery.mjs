@@ -7,7 +7,7 @@
  * sideways before it lets go.
  *
  * Pure -- core/** may not touch the DOM. */
-import { DELIVERY_COLORS, OVERLAYBOX, R, STRIPE_HALF_M } from "./constants.mjs";
+import { DELIVERY_COLORS, OVERLAYBOX, R, SLIDEBOX, STRIPE_HALF_M } from "./constants.mjs";
 import { HACK_X_M, HACK_Y, TEE_Y, hackAimX, hackOf, lineNumbers, lineReason, median, sideNames } from "./line.mjs";
 
 export const DELIVERY_SCHEMA = 8;
@@ -162,7 +162,7 @@ export function deliveryGeometry(shot, box) {
     const a = pt(x0, yp), b = pt(x0 + win.span, yp);
     return { x1: a.x, y1: a.y, x2: b.x, y2: b.y, kind };
   };
-  const lines = [[HACK_PAST, "hack"], [0, "tee"], [HOG_PAST, "hog"]]
+  const lines = [[HACK_PAST, "hack"], ...(box.back ? [[R.back, "back"]] : []), [0, "tee"], [HOG_PAST, "hog"]]
     .filter(([yp]) => yp >= from && yp <= to).map(([yp, k]) => acrossLine(yp, k));
   if (x0 < 0 && x0 + win.span > 0) {
     const a = pt(0, from), b = pt(0, to);
@@ -269,6 +269,33 @@ export function deliveryGeometry(shot, box) {
     every: dotEvery(perSecond),
     start: start && start.yp >= from && start.yp <= to ? pt(start.x, start.yp) : null,
     points: pts.length,
+  };
+}
+
+/* The slide close up: deliveryGeometry over the hack to the tee, with that
+ * stretch as `band` to shade, and `released`, where the hand let go when it is
+ * off the top of the picture -- as it is for most rocks, some 13 ft past the
+ * tee. In whole feet: a release is not read to the inch. The key to the dots'
+ * two colours goes with the release, since without it they are all one. */
+const FOOT_M = 0.3048;
+export function slideGeometry(shot) {
+  const g = deliveryGeometry(shot, SLIDEBOX);
+  if (!g) return null;
+  const y = kind => g.lines.find(l => l.kind === kind).y1;
+  const rel = deliveryRelease(shot);
+  const past = !!rel && rel.yp > SLIDEBOX.to;
+  // The path leaves by the top edge close to the aim line, whose words go on
+  // the other side of the line from it.
+  const top = g.dots.at(-1), end = g.aim && +g.aim.split(" ")[1].split(",")[0];
+  const left = !!top && top.x > end;
+  return {
+    ...g,
+    aimLabel: g.aimLabel && { ...g.aimLabel, x: r1(end + (left ? -4 : 4)), anchor: left ? "end" : "start" },
+    dotR: r1(g.dotR * 1.6),
+    legend: past ? [] : g.legend,
+    band: { x: g.plot.x, y: y("tee"), w: g.plot.w, h: r1(y("hack") - y("tee")) },
+    released: past ? { x: r1(g.plot.x + g.plot.w / 2), y: g.plot.y - 9,
+                       text: `released ${Math.round(rel.yp / FOOT_M)} ft past the tee` } : null,
   };
 }
 

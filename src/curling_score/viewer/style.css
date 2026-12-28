@@ -1809,3 +1809,23 @@ body[data-mode="view"] dialog.sheet #note { pointer-events: auto; opacity: 1; }
                    justify-content: center; background: rgb(0 0 0 / 0.82); color: #fff;
                    font-weight: 600; text-align: center; padding: 1rem; }
 #video .nostream[hidden] { display: none; }
+
+/* The slide close up (spec 2026-12-28): the delivery chart is a button, and it
+   opens the hack to the tee over the whole screen. The same rules are in service/static/site.css. */
+.dlv-open { position: relative; display: block; width: 100%; max-width: 358px; margin: 0; padding: 0; border: 0;
+            background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dlv-open .dlv-grow { position: absolute; left: 8px; top: 8px; width: 18px; height: 18px; color: #6d6455; }
+#slideDialog { width: 100vw; max-width: 560px; height: 100vh; height: 100dvh; max-height: none; margin: 0 auto;
+               padding: 0; border: 0; background: var(--panel); color: var(--ink); box-sizing: border-box;
+               overflow: hidden; }
+#slideDialog::backdrop { background: rgb(20 16 10 / .55); }
+.sz-body { display: flex; flex-direction: column; gap: 8px; height: 100%; box-sizing: border-box;
+           padding: calc(8px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom)); }
+.sz-head { display: flex; align-items: center; gap: 10px; }
+.sz-head h2 { margin: 0; font-size: 16px; }
+.sz-who { flex: 1; min-width: 0; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden;
+          text-overflow: ellipsis; }
+.sz-head form { margin: 0; }
+.sz-close { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; }
+.sz-body svg.sz-chart { display: block; flex: 1 1 0; min-height: 0; width: 100%; }
+.sz-body .dcap { flex: none; font-size: 11px; color: var(--muted); margin: 0; }

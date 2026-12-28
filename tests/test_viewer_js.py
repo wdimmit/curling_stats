@@ -3269,7 +3269,8 @@ class TestTheTabShell:
 
     def test_the_delivery_pane_swipes_like_the_detail_pane(self):
         src = (self.JSX / "Watch.jsx").read_text()
-        assert ('<div className="wpane" {...swipe}><Delivery shot={shot} doc={view.doc} /></div>') in src
+        assert ('<div className="wpane" {...swipe}><Delivery shot={shot} doc={view.doc} '
+                'onSlide={actions.openSlide} /></div>') in src
 
     def test_tapping_the_pager_s_end_and_rock_picks_an_end(self):
         pager = (self.JSX / "Pager.jsx").read_text()
@@ -4445,6 +4446,143 @@ class TestDeliveryGeometry:
         assert g["every"] == {"short": "frame (30 a second)", "words": "frame, thirty a second"}
         assert g["dotR"] == 1.3
         assert g["points"] > 2.5 * self.geom(delivery_shot())["points"]
+
+
+class TestSlideGeometry:
+    """The slide close up: the hack to the tee line, with the back line."""
+
+    def geom(self, shot):
+        return run_js(f"out(slideGeometry({json.dumps(shot)}));")
+
+    def test_the_back_line_is_between_the_hack_and_the_tee_and_the_band_spans_them(self):
+        g = self.geom(delivery_shot())
+        y = {l["kind"]: l["y1"] for l in g["lines"] if l["kind"] != "centre"}
+        assert set(y) == {"hack", "back", "tee"}
+        assert y["hack"] > y["back"] > y["tee"]
+        # The back line is 1.829 m of the 3.658 m from the tee to the hack: half way.
+        assert y["back"] == pytest.approx((y["hack"] + y["tee"]) / 2, abs=0.2)
+        assert g["band"]["y"] == y["tee"]
+        assert g["band"]["y"] + g["band"]["h"] == pytest.approx(y["hack"], abs=0.1)
+        assert {t["text"] for t in g["labels"]} == {"hack", "back", "tee"}
+
+    def test_it_is_about_four_times_the_phone_chart_along_and_twice_across(self):
+        small, g = run_js(f"const s = {json.dumps(delivery_shot())};"
+                          "out([deliveryGeometry(s, DELIVERYBOX), slideGeometry(s)]);")
+        gap = lambda q: (next(l["y1"] for l in q["lines"] if l["kind"] == "hack")
+                         - next(l["y1"] for l in q["lines"] if l["kind"] == "tee"))
+        assert 3.8 < gap(g) / gap(small) < 4.6
+        assert 1.6 < (g["plot"]["w"] / g["win"]["span"]) / (small["plot"]["w"] / small["win"]["span"]) < 2.2
+
+    def test_no_other_chart_has_a_back_line_or_a_band(self):
+        for box in ("DELIVERYBOX", "DESKDELIVERYBOX", "BIGDELIVERYBOX", "TABLETDELIVERYBOX"):
+            g = run_js(f"out(deliveryGeometry({json.dumps(delivery_shot())}, {box}));")
+            assert "back" not in {l["kind"] for l in g["lines"]}, box
+            assert "band" not in g, box
+
+    def slid(self, yp, **kw):
+        s = delivery_shot(**kw)
+        s["line"]["release"] = [0.0, TEE_Y - yp, 0.0]
+        return self.geom(s)
+
+    def test_a_release_past_the_picture_is_said_in_whole_feet(self):
+        g = self.slid(4.09)
+        assert g["released"]["text"] == "released 13 ft past the tee"
+        assert g["released"]["y"] < g["plot"]["y"]
+        assert g["release"] is None and g["legend"] == []
+
+    def test_a_release_in_the_picture_is_marked_on_it_and_not_said(self):
+        g = self.slid(-0.5)
+        assert g["released"] is None and g["release"]["label"]["text"] == "Release"
+        assert len(g["legend"]) == 2
+
+    def test_with_no_release_read_nothing_is_said_of_one(self):
+        g = self.geom(delivery_shot())
+        assert g["released"] is None and g["release"] is None and g["legend"] == []
+
+    def test_the_aim_line_s_words_are_on_the_side_away_from_the_path(self):
+        for x, anchor in ((0.25, "end"), (-0.35, "start")):
+            pts = [[-3 + i / 10, TEE_Y + 3.2 - i * 0.12, x * i / 40 - 0.1] for i in range(40)]
+            g = self.geom(delivery_shot(points=pts))
+            end = float(g["aim"].split(" ")[1].split(",")[0])
+            assert g["aimLabel"]["anchor"] == anchor
+            assert (g["aimLabel"]["x"] < end) == (g["dots"][-1]["x"] > end)
+
+    def test_a_rock_with_no_broom_is_still_drawn(self):
+        g = self.geom(delivery_shot(target_broom=None))
+        assert g["aim"] is None and g["dots"]
+
+    def test_every_dot_is_inside_the_picture_even_for_a_rock_well_off_to_one_side(self):
+        shots = [*ROCKS.values(),
+                 delivery_shot(points=[[-3 + i / 10, TEE_Y + 3.2 - i * 0.12, 0.7 + i * 0.01] for i in range(40)])]
+        for s in shots:
+            g = self.geom(s)
+            p = g["plot"]
+            assert g["dots"]
+            assert all(p["x"] <= d["x"] <= p["x"] + p["w"] and p["y"] <= d["y"] <= p["y"] + p["h"] for d in g["dots"])
+
+
+class TestBackCloses:
+    """runtime/backClose.mjs against a window that keeps a history, and calls its
+    listeners in the order they were added whether capturing or not, as Chrome does."""
+
+    def run(self, body):
+        return run_js("""
+const { backCloser } = await import(%s);
+const L = [], h = ["/g/x#s=1"]; const later = [];
+const w = {
+  location: { get href() { return h[h.length - 1]; } },
+  history: { pushState: (a, b, u) => h.push(u), replaceState: (a, b, u) => { h[h.length - 1] = u; },
+             back: () => later.push(() => { const old = h.pop(); fire("popstate", {});
+                                            if (old !== h[h.length - 1]) fire("hashchange", { oldURL: old }); }) },
+  addEventListener: (t, f) => L.push({ t, f }),
+  removeEventListener: (t, f) => { const i = L.findIndex(q => q.t === t && q.f === f); if (i >= 0) L.splice(i, 1); },
+  setTimeout: f => later.push(f),
+};
+const fire = (t, e) => { let stop = false; e.stopImmediatePropagation = () => { stop = true; };
+  for (const q of L.filter(q => q.t === t)) { if (stop) break; q.f(e); } };
+const settle = () => { while (later.length) later.shift()(); };
+let went = 0, closed = 0;
+const pushBack = backCloser(w);              // as the module loads
+w.addEventListener("hashchange", () => { went++; });   // the viewer's, as it mounts
+const undo = pushBack(() => { closed++; });
+%s
+out({ h, went, closed, left: L.length });""" % (
+            json.dumps((Path(__file__).resolve().parents[1] / "frontend/runtime/backClose.mjs").as_uri()), body))
+
+    def test_back_closes_and_leaves_nothing_behind(self):
+        assert self.run("w.history.back(); settle(); undo(); settle();") == {
+            "h": ["/g/x#s=1"], "went": 0, "closed": 1, "left": 2}
+
+    def test_closing_another_way_takes_the_entry_off(self):
+        assert self.run("undo(); settle();")["h"] == ["/g/x#s=1"]
+
+    def test_a_rock_stepped_to_while_open_is_not_undone_by_closing(self):
+        for how in ("w.history.back(); settle(); undo();", "undo();"):
+            got = self.run('w.history.replaceState(null, "", "/g/x#s=4");' + how + "settle();")
+            assert got["h"] == ["/g/x#s=4"] and got["went"] == 0 and got["left"] == 2, how
+
+    def test_a_link_followed_once_it_has_closed_reaches_the_viewer(self):
+        got = self.run('undo(); settle(); h.push("/g/x#s=9"); fire("hashchange", { oldURL: "/g/x#s=1" });')
+        assert got["went"] == 1 and got["h"][-1] == "/g/x#s=9"
+
+
+class TestTheSlideCloseUp:
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def test_a_tap_on_either_delivery_chart_opens_it(self):
+        tab = (self.ROOT / "frontend/viewer/Delivery.jsx").read_text()
+        assert "<SlideButton onOpen={() => onSlide(shot)}>" in tab
+        assert "onSlide={actions.openSlide}" in (self.ROOT / "frontend/viewer/Watch.jsx").read_text()
+        assert "<SlideDialog sliding={ui.sliding}" in (self.ROOT / "frontend/viewer/App.jsx").read_text()
+        page = (self.ROOT / "frontend/site/Practice.jsx").read_text()
+        assert "<SlideButton onOpen={() => onSlide({ shot, who: `Throw ${n}` })}>" in page
+        assert "<SlideDialog sliding={sliding}" in page
+
+    def test_both_stylesheets_carry_its_rules(self):
+        for rel in ("src/curling_score/viewer/style.css", "src/curling_score/service/static/site.css"):
+            css = (self.ROOT / rel).read_text()
+            for rule in ("#slideDialog {", ".dlv-open {", ".sz-body svg.sz-chart {"):
+                assert rule in css, (rel, rule)
 
 
 class TestTheDeliveryChart:

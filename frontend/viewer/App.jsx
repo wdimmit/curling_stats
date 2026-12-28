@@ -39,12 +39,13 @@ import { FlagDialog } from "./Flag.jsx";
 import { PlayedDialog } from "./Played.jsx";
 import { TeamsDialog } from "./Teams.jsx";
 import { ShotClipDialog } from "./ShotClip.jsx";
-import { DeliveryDialog } from "./DeliveryDialog.jsx";
+import { DeliveryDialog, typeName } from "./DeliveryDialog.jsx";
 import { ThinkingDialog } from "./ThinkingDialog.jsx";
 import { EndDialog } from "./EndDialog.jsx";
 import { Watch } from "./Watch.jsx";
 import { ViewOnly } from "./ViewOnly.jsx";
 import { useSwipe } from "./Pager.jsx";
+import { SlideDialog } from "./SlideDialog.jsx";
 
 const phone = () => matchMedia(PHONE_QUERY).matches;
 const tabletNow = () => matchMedia(TABLET_QUERY).matches;
@@ -98,7 +99,7 @@ export function App({ doc, config, cursor, reload }) {
       gi: 0, ei: 0, si: 0, selStone: null, placeColor: "red", openGroup: null,
       sheet: "peek", houseMode: "", menu: undefined, reporting: false, flagging: null, playing: null,
       naming: null, clipping: null, delivering: null, thinking: false, ending: null, prefs: false,
-      notice: null,
+      sliding: null, notice: null,
       following: true,
       // A link or a restored session names a rock the video is not at yet:
       // seen once, on mount, to seek the player there (below). Not a pref
@@ -157,6 +158,7 @@ export function App({ doc, config, cursor, reload }) {
   const closeNaming = useCallback(() => dispatch({ type: "set", patch: { naming: null } }), []);
   const closeClipping = useCallback(() => dispatch({ type: "set", patch: { clipping: null } }), []);
   const closeDelivering = useCallback(() => dispatch({ type: "set", patch: { delivering: null } }), []);
+  const closeSliding = useCallback(() => dispatch({ type: "set", patch: { sliding: null } }), []);
   const closeThinking = useCallback(() => dispatch({ type: "set", patch: { thinking: false } }), []);
   const closeEnding = useCallback(() => dispatch({ type: "set", patch: { ending: null } }), []);
   // Leaving the desk layouts unmounts the two dialogs only they render, and
@@ -267,6 +269,9 @@ export function App({ doc, config, cursor, reload }) {
     openGroup: g => dispatch({ type: "set", patch: { openGroup: g } }),
     setType: id => patch({ shot_type: id, shot_type_source: "manual" }),
     selectStone: i => dispatch({ type: "stone", i }),
+    // The rock as it is now: the video moves on under the open picture.
+    openSlide: s => dispatch({ type: "set", patch: { sliding: { shot: s,
+      who: [s.label || `shot ${s.number}`, typeName(s)].filter(Boolean).join(" · ") } } }),
     openHouseEditor: () => dispatch({ type: "set", patch: { houseMode: "edit" } }),
     toggleSheet: () => dispatch({ type: "set",
       patch: { sheet: ui.sheet === "open" ? "peek" : "open" } }),
@@ -731,6 +736,9 @@ export function App({ doc, config, cursor, reload }) {
       <PlayedDialog playing={ui.playing} onClose={closePlayed} onSaved={reload} />
       <TeamsDialog naming={ui.naming} onClose={closeNaming} onSaved={reload} />
       <ShotClipDialog clipping={ui.clipping} onClose={closeClipping} />
+      {/* Opened from the phone's Delivery tab; here so that turning the phone,
+          which hides the tabs, does not hide it while it is open. */}
+      <SlideDialog sliding={ui.sliding} onClose={closeSliding} />
       {/* Both are opened only from the desk layouts, so the narrow and phone
           DOM never carries them (spec: byte-identical to before). */}
       {/* The tablet's drawing is narrower; undefined takes the dialog's own defaults. */}

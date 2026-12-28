@@ -96,6 +96,11 @@ export const SPEEDBOX = { w: 1000, h: 170, from: -4.0, to: 8.05, pad: { l: 10, r
  * the 8-unit labels draw at 11.5 px. The shared from/to/pads keep their x. */
 export const TABLETDELIVERYBOX = { ...BIGDELIVERYBOX, w: 480, h: 160 };
 export const TABLETSPEEDBOX = { ...SPEEDBOX, w: 480, h: 115 };
+/* The slide close up (spec 2026-12-28), a phone's whole screen: the hack to
+ * just past the tee, with the back line, at some x4 the phone chart's scale
+ * along and x2 across. The top pad holds the note of a release past the edge. */
+export const SLIDEBOX = { w: 358, h: 590, side: false, from: -4.0, to: 0.4, across: 0.9, minorInches: 2,
+                          paint: true, back: true, pad: { l: 34, r: 10, t: 24, b: 26 } };
 export const SPEED_GRID_M_S = 0.5;
 /* The wide layout's line chart (core/linechart.mjs): a default size -- the
  * card measures its own box and passes w and h -- the band the funnel takes,

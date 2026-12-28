@@ -10,7 +10,7 @@ import { PAINT } from "../core/constants.mjs";
 const MUTED = "#6d6455";
 const HOUSE = { twelve: PAINT.twelve, eight: PAINT.ice, four: PAINT.four, button: PAINT.ice };
 const STRIPE = { fill: "#b9c9da", edge: "#8fa6bd" };
-const LINE = { hack: [PAINT.rail, 1], tee: [PAINT.iceLine, 1], hog: [PAINT.red, 1.2], centre: [PAINT.iceLine, 0.7] };
+const LINE = { hack: [PAINT.rail, 1], back: [MUTED, 1.6], tee: [PAINT.iceLine, 1], hog: [PAINT.red, 1.2], centre: [PAINT.iceLine, 0.7] };
 const LEGEND_ROW = 11;
 
 /* The key to the dots' two colours, before the release and after it; none
@@ -86,8 +86,11 @@ export function DeliveryChart({ g, label, fluid, className = "dlv", at }) {
           ))}
         </svg>
       ) : null}
+      {g.band ? <rect className="dlv-band" x={g.band.x} y={g.band.y} width={g.band.w} height={g.band.h}
+                      fill={STRIPE.edge} fillOpacity={0.2} /> : null}
       {g.lines.map((l, i) => {
-        const [stroke, width] = LINE[l.kind] ?? LINE.tee;
+        // Over the close up's tint the tee is drawn as dark as the back line.
+        const [stroke, width] = LINE[g.band && l.kind === "tee" ? "back" : l.kind] ?? LINE.tee;
         return <line key={`l${i}`} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={stroke} strokeWidth={width}
                      {...(l.kind === "centre" ? { strokeDasharray: "3 3" } : {})} />;
       })}
@@ -118,6 +121,10 @@ export function DeliveryChart({ g, label, fluid, className = "dlv", at }) {
       {g.dots.map((d, i) => <circle key={`d${i}`} cx={d.x} cy={d.y} r={g.dotR} fill={d.fill} />)}
       {g.start ? <circle cx={g.start.x} cy={g.start.y} r={4.2} fill="none" stroke={PAINT.accent} strokeWidth={1.3} /> : null}
       {g.release ? <Release r={g.release} /> : null}
+      {g.released ? (
+        <text x={g.released.x} y={g.released.y} fontSize={11} fontWeight={700} textAnchor="middle"
+              fill={PAINT.accent}>↑ {g.released.text}</text>
+      ) : null}
       <Legend g={g} />
     </svg>
   );
@@ -181,17 +188,33 @@ export function SpeedChart({ sg, label }) {
   );
 }
 
+/* A delivery chart that opens the slide close up (SlideDialog.jsx) when it is
+ * tapped. The arrows sit in the chart's empty top left corner, over its
+ * labels' margin, so they cover nothing. */
+export function SlideButton({ onOpen, children }) {
+  return (
+    <button type="button" className="dlv-open" onClick={onOpen}>
+      {children}
+      <svg className="dlv-grow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} role="img"
+           aria-label="Open the slide close up"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
+    </button>
+  );
+}
+
 /* The phone's Delivery tab. Fluid: 358 px is the pane at 390 wide, and a
  * narrower phone scales the whole chart rather than scrolling it sideways. */
-export function Delivery({ shot, doc }) {
+export function Delivery({ shot, doc, onSlide }) {
   if (!shot) return <p className="dnone">No rocks were detected in this end</p>;
   const reason = deliveryReason(shot, doc);
   if (reason) return <p className="dnone">{reason}</p>;
   const g = deliveryGeometry(shot, DELIVERYBOX);
   return (
     <>
-      <DeliveryChart g={g} label={deliveryLabel(shot, false, g)} fluid />
+      <SlideButton onOpen={() => onSlide(shot)}>
+        <DeliveryChart g={g} label={deliveryLabel(shot, false, g)} fluid />
+      </SlideButton>
       <p className="dcap">From above, thrower at the bottom · across ×{g.stretch} · a dot every {g.every.short}{dotColours(g)}</p>
+      <p className="dcap">Tap the chart for the slide close up, hack to tee line.</p>
     </>
   );
 }

@@ -427,6 +427,8 @@ detector could not read and grade the shot as a coach would.
 
   Under it, the delivery chart follows the rock from the hack to 1.5 m past the
   hog line. On the desktop both sit under the video, with the sheet on its side.
+  On a phone a tap on it opens the slide close up: the hack to the tee line over
+  the whole screen, with the back line drawn in.
 
 - **Shot types.** The detector offers only `draw`, `guard`, `hit`,
   `draw_through`, `flashed`, `hogged` or `unknown`. It reads them from where the
